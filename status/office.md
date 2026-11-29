@@ -46,6 +46,11 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 - Anatomy docx now appears 3 times (orignal name, ORIGINAL, crcfixed): all OK; the two broken-CRC copies are repaired (76-93 ms). PDF export of that doc is reproducibly slow: 175, 176, 193 s.
 - Everything else matches the first run (loads, tiles, slides, exports); WordWithAttachments.docx was not reached (run interrupted), it was OK in the first run.
 
+## P0 results, fourth run (0.0.8 typing-only, 5 Writer docs)
+- Key -> cursor callback 30-38 ms p50 on 4 small/medium docs (p90 32-38), bug59058 (62 pages) p50 35 / p90 178 / max 376 ms; `postKeyEvent` 0.2-0.4 ms p50. User saw typed letters in the small `.typed.png` thumbnails (4 docs); could not tell for the anatomy file, whose probe produced no cursor callbacks at all (probably the click landed on a scanned page image; inference).
+- Tile-invalidation callbacks still NOT delivered after priming (source reading: invalidations are cropped to the painted-tiles box kept per [part][mode]; painting is recorded via `updateViewsForPaintedTile` only for the current view's flush handler; root cause not found). Open item, not a blocker for P1 (use cursor rectangles / own dirty tracking meanwhile).
+- Recommendation written in `docs/tracks/OFFICE.md` ("P0 outcome").
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 

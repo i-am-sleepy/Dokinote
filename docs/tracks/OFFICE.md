@@ -36,6 +36,25 @@ Baselines on the same docs: Collabora Office, LibreOffice Viewer, WPS (time to f
 Cheap extra: docxjs-in-WebView fast-open experiment on the same corpus.
 Deliver a numbers table plus a recommendation: bundle vs companion APK vs download, page source choice, reflow R1/R2/R3.
 
+## P0 outcome (2026-11-28; phone vivo V2434, 8 cores, 7.6 GB, Android 16; engine only: no UI, no IPC, no scrolling)
+Measured (V) with the TDF Viewer 26.2.7.3 native libs inside our app, LOK in `:lok`, 25 public fixtures + the user's MRCP.docx (10 pages, 3 MB) and anatomy .docx (59 pages, 5 MB, scanned pages). Full tables: `status/office.md`.
+- Start: engine init 0.55-0.8 s (about 2 s after a force stop), one-off 0.2 s asset unpack (11 MB); bind -> first screen of a 234 KB .docx 1.5-1.8 s (3 cold runs). 100 MB PSS idle, about 155 MB at first screen.
+- Writer open: documentLoad 0.1-0.8 s typical, 1.3 s for 10 pages, 2.2-2.8 s for 59 pages, 17-22 s for a 178-page stress file. Layout is finished at load (jump to last page cost 1-26 ms, height never changed), so open time grows with page count and there is no early first page.
+- Writer paint: 256 px tile p50 0.4-12 ms, one screen of 21 tiles 10-260 ms (image-heavy pages are the slow end). Tile latency is far below a 16 ms frame budget per tile, so live LOK tiles are viable on this phone (decision 3 stands; the PDF-cache fallback is not needed).
+- Typing (30 keys, 40 ms apart): `postKeyEvent` returns in 0.2-0.4 ms; key -> cursor callback 30-38 ms p50 on small docs (nearly constant, probably LOK's callback batching timer; 62 pages: p50 35, p90 178, max 376 ms). Typed letters were visible in the thumbnails the user checked (4 docs). Tile-invalidation callbacks were NOT delivered even after priming painted tiles (cause unknown); the app can use the cursor rectangle meanwhile. End-to-end key -> pixels is therefore an estimate (about 35-50 ms on small docs), not a measurement.
+- Impress: load 1-11 s (10-48 slides), then 13-73 ms p50 per slide (worst 1.1 s), revisits 2-6x faster.
+- Memory: 160-330 MB loaded for Writer, 200-680 MB for Impress; 160-450 MB stays in the process after closing, so kill `:lok` when idle. Android also killed `:lok` once under low memory (phone call), so the app must restart it and reopen the document from its own journal.
+- Exports: save-as docx 0.02-3 s (0.85 s for the 59-page file), PDF 0.02-3 s typical, but PDF of the image-heavy 59-page file takes 175-193 s (reproducible; desktop 24.2 does the whole file in 2.6 s) and a 48-slide deck 27-31 s: exports need background, cancellable jobs.
+- Compatibility: 26/27 fixtures loaded first time; the one failure class is zip entries with a wrong CRC-32 (Word opens them, LibreOffice refuses; on Android LOK blocks forever in `documentLoad`). Our zip preflight (check 4-90 ms, rewrite only if needed) fixes it; a 120 s watchdog that kills `:lok` is the second line of defence.
+- R1: `.uno:Web` did not change the document size in any of 19 Writer files (0/19), so the browse layout does not reflow through LOK this way. Not a proof that no route exists.
+
+### Recommendation (needs the user's approval)
+1. Packaging: BUNDLE the engine in the app (about 90-100 MB, like the TDF Viewer's 83-87 MB). Reasons: offline with no INTERNET permission, no companion-APK install friction or extra IPC hop, avoids the Android 14/17 read-only-library rules for downloaded code and F-Droid's consent rule for downloaded binaries. Revisit size later via module stripping or building LibreOffice from source in CI (feasibility UNVERIFIED).
+2. Page source: live LOK tiles behind the pluggable interface (P1). Keep the client painting visible tiles (LOK only announces changes inside painted areas).
+3. Reflow: take R3 (page-faithful viewing/editing first). Keep R1/R2 open; one more R1 experiment is cheap (page-style width / other `.uno:` routes) but not a blocker.
+4. Product requirements discovered: zip preflight, watchdog + restart + reopen, open-progress UI (17 s files exist), background exports, kill-when-idle, background engine pre-warm at app start.
+5. Still unmeasured: baselines against Collabora Office, LibreOffice Viewer and WPS on the same files (user-run), the reference device if it differs from the V2434, Word-side validity of saved .docx, docxjs fast-first-paint experiment, concurrency (skipped on purpose: single-threaded by design).
+
 ## Risks and gated decisions
 - R1: does LibreOffice's web/browse layout reflow through LOK? (test) R2: our own reflow editor from exported content (big, lossy). R3: ship page-faithful editing first, reflow later.
 - Single-threaded engine, cold start, memory, size, dialogs need our own UI, DOCX round-trip fidelity, fonts (Calibri/Cambria need metric-compatible Carlito/Caladea).
