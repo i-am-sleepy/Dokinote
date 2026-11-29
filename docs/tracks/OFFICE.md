@@ -55,6 +55,18 @@ Measured (V) with the TDF Viewer 26.2.7.3 native libs inside our app, LOK in `:l
 4. Product requirements discovered: zip preflight, watchdog + restart + reopen, open-progress UI (17 s files exist), background exports, kill-when-idle, background engine pre-warm at app start.
 5. Still unmeasured: baselines against Collabora Office, LibreOffice Viewer and WPS on the same files (user-run), the reference device if it differs from the V2434, Word-side validity of saved .docx, docxjs fast-first-paint experiment, concurrency (skipped on purpose: single-threaded by design).
 
+### Decisions after P0 (user, 2026-11-28)
+- Bundle the engine in the app: APPROVED.
+- The vivo V2434 (Snapdragon 685) IS the reference device, so the P0 numbers stand as reference numbers.
+- No screen-recording baselines (recording loads the phone and skews the result). Our own numbers come from in-app instrumentation; other apps are compared by feel or later with a lighter method.
+- User is open to modifying the engine or replacing parts with Rust "if it makes it good enough".
+
+### Engine modification plan (assessment, in order of value for effort)
+1. Do first, no engine change: P1 viewer; keep measuring on the reference device. The engine is already good enough for viewing typical documents; the weak spots are open time of large files and decks (up to 22 s), memory (160-680 MB), app size (about 100 MB) and PDF export of image-heavy files.
+2. Rust where we own the code, not inside LibreOffice: tile cache and compositor, shared-memory pipeline, zip preflight, search index, a possible fast first-look preview, and later P4 (native lite engine). LibreOffice's slow paths (OOXML import -> document model -> layout -> render) are one tightly coupled C++ body; replacing parts of it with Rust means rewriting, not swapping, and would risk the compatibility that is the reason to use it.
+3. Build LibreOffice from source in CI (public repo, Actions minutes are free): enables stripping unused modules (size, memory, startup), LTO/PGO, 16 KB page alignment, and small native hooks (for example an early first-page API). Cost: a cold build is hours per run (ccache chaining needed), the first configure runs will fail a few times, and the gain is UNMEASURED until tried. Start only when profiling on the phone shows what to attack. Feasibility probe = a separate workflow on its own branch.
+4. Cheap experiments without a rebuild: registry/configuration tuning (spell check, caches) measured in the spike; expected gain small.
+
 ## Risks and gated decisions
 - R1: does LibreOffice's web/browse layout reflow through LOK? (test) R2: our own reflow editor from exported content (big, lossy). R3: ship page-faithful editing first, reflow later.
 - Single-threaded engine, cold start, memory, size, dialogs need our own UI, DOCX round-trip fidelity, fonts (Calibri/Cambria need metric-compatible Carlito/Caladea).

@@ -51,6 +51,11 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 - Tile-invalidation callbacks still NOT delivered after priming (source reading: invalidations are cropped to the painted-tiles box kept per [part][mode]; painting is recorded via `updateViewsForPaintedTile` only for the current view's flush handler; root cause not found). Open item, not a blocker for P1 (use cursor rectangles / own dirty tracking meanwhile).
 - Recommendation written in `docs/tracks/OFFICE.md` ("P0 outcome").
 
+## P1 slice 1: viewer v0 (build 0.1.0-office-viewer-v0, CI green, untested on the phone)
+- New: `lok/LokEngineService` (`:lok`, one worker thread; tiles painted straight into shared memory), `lok/LokInit`, `lok/EngProto`, `viewer/EngineClient` (UI side, owns 32 tile slots + 1 slide slot), `viewer/DocView` (scroll, fling, pinch zoom 1x-4x, double-tap, 64 MB LRU tile cache, scaled stand-in tiles from other zoom levels, one-slide pager for presentations), `viewer/ViewerActivity` (picker or ACTION_VIEW, copy to cache, zip preflight in the engine, 90 s open timeout, one automatic reopen if the engine process is killed).
+- Main screen has "Open a document (viewer v0)"; the spike tools are below it. The app also appears in "Open with" for docx/pptx/odt/odp/doc/ppt/rtf.
+- Known gaps (not bugs): no search, no page-number jump, no text selection/editing, presentations are fit-to-screen without zoom, tiles are rendered per zoom level (blurry for a moment while pinching), no pre-warm, no progress for very long opens beyond elapsed seconds.
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 
