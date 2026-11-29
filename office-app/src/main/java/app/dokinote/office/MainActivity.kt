@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dokinote.office.viewer.ViewerActivity
 import java.io.File
 
 /**
@@ -127,7 +128,11 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("Dokinote Office - P0 engine spike", style = MaterialTheme.typography.titleLarge)
+                        Text("Dokinote Office", style = MaterialTheme.typography.titleLarge)
+                        Button(onClick = { startActivity(Intent(this@MainActivity, ViewerActivity::class.java)) }) {
+                            Text("Open a document (viewer v0)")
+                        }
+                        Text("Engine spike tools", style = MaterialTheme.typography.titleMedium)
                         Text("Documents imported: ${inCount.value}${if (busy.value) "   (busy...)" else ""}")
                         Button(onClick = { picker.launch(null) }, enabled = !busy.value) { Text("1. Pick the sample folder") }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

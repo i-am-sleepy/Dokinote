@@ -1,0 +1,196 @@
+package app.dokinote.office.viewer
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.SharedMemory
+import app.dokinote.office.lok.EngProto
+import app.dokinote.office.lok.LokEngineService
+import app.dokinote.office.lok.LokProtocol
+import java.nio.ByteBuffer
+
+/**
+ * UI-process side of the viewer engine. Owns the shared memory the engine paints into (32 tile slots of 256x256 plus
+ * one 8 MB slot for whole slides), binds the `:lok` service, and reports engine death so the caller can reopen.
+ * Never touches a LibreOffice class.
+ */
+class EngineClient(private val app: Context, private val l: Listener) {
+    interface Listener {
+        fun onOpened(info: DocInfo)
+        fun onOpenFailed(message: String)
+        fun onTile(id: Int, slot: Int, ok: Boolean, ms: Double)
+        fun onEngineDied()
+    }
+
+    class DocInfo(val type: Int, val parts: Int, val wTwip: Long, val hTwip: Long, val loadMs: Double, val repaired: Boolean)
+
+    val nSlots = 32
+    private val slotBytes = 256 * 256 * 4
+    private val bigBytes = 8 * 1024 * 1024
+
+    private var shm: SharedMemory? = null
+    private var shmMap: ByteBuffer? = null
+    private var bigShm: SharedMemory? = null
+    private var bigMap: ByteBuffer? = null
+
+    private var service: Messenger? = null
+    private var conn: ServiceConnection? = null
+    private var pendingPath: String? = null
+    private var closing = false
+    private val main = Handler(Looper.getMainLooper())
+    private val reply = Messenger(Handler(Looper.getMainLooper()) { m -> onReply(m); true })
+
+    private fun ensureMemory() {
+        if (shm != null) return
+        val a = SharedMemory.create("dokinote-tiles", nSlots * slotBytes)
+        shmMap = a.mapReadWrite()
+        shm = a
+        val b = SharedMemory.create("dokinote-slide", bigBytes)
+        bigMap = b.mapReadWrite()
+        bigShm = b
+    }
+
+    fun open(path: String) {
+        closing = false
+        pendingPath = path
+        ensureMemory()
+        if (service != null) sendOpen() else bind()
+    }
+
+    private fun bind() {
+        val c = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                if (binder == null) return
+                service = Messenger(binder)
+                sendOpen()
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                service = null
+                if (!closing) l.onEngineDied()
+            }
+        }
+        conn = c
+        if (!app.bindService(Intent(app, LokEngineService::class.java), c, Context.BIND_AUTO_CREATE)) {
+            l.onOpenFailed("could not start the engine process")
+        }
+    }
+
+    private fun sendOpen() {
+        val path = pendingPath ?: return
+        val b = Bundle()
+        b.putString("path", path)
+        b.putParcelable("shm", shm)
+        b.putParcelable("big", bigShm)
+        b.putInt("slotBytes", slotBytes)
+        b.putInt("slots", nSlots)
+        val m = Message.obtain(null, EngProto.OPEN)
+        m.data = b
+        m.replyTo = reply
+        try {
+            service?.send(m)
+        } catch (e: Exception) {
+            l.onOpenFailed("engine did not accept the request: $e")
+        }
+    }
+
+    fun render(id: Int, slot: Int, part: Int, x: Int, y: Int, twW: Int, twH: Int, pxW: Int, pxH: Int) {
+        val b = Bundle()
+        b.putInt("id", id)
+        b.putInt("slot", slot)
+        b.putInt("part", part)
+        b.putInt("x", x)
+        b.putInt("y", y)
+        b.putInt("twW", twW)
+        b.putInt("twH", twH)
+        b.putInt("pxW", pxW)
+        b.putInt("pxH", pxH)
+        val m = Message.obtain(null, EngProto.RENDER)
+        m.data = b
+        m.replyTo = reply
+        try {
+            service?.send(m)
+        } catch (e: Exception) {
+            // engine death is reported through the connection
+        }
+    }
+
+    fun readSlot(slot: Int, bmp: Bitmap) {
+        val m = shmMap ?: return
+        val d = m.duplicate()
+        d.position(slot * slotBytes)
+        d.limit((slot + 1) * slotBytes)
+        bmp.copyPixelsFromBuffer(d)
+    }
+
+    fun readBig(bmp: Bitmap) {
+        val m = bigMap ?: return
+        val d = m.duplicate()
+        d.position(0)
+        bmp.copyPixelsFromBuffer(d)
+    }
+
+    /** Kills the engine process (the only way to unload LibreOffice); the connection callback is not reported. */
+    fun kill() {
+        closing = true
+        try {
+            service?.send(Message.obtain(null, LokProtocol.MSG_KILL))
+        } catch (e: Exception) {
+            // already gone
+        }
+        main.postDelayed({ unbindQuiet() }, 300)
+    }
+
+    fun close() {
+        closing = true
+        try {
+            service?.send(Message.obtain(null, EngProto.CLOSE))
+            service?.send(Message.obtain(null, LokProtocol.MSG_KILL))
+        } catch (e: Exception) {
+            // already gone
+        }
+        main.postDelayed({ unbindQuiet() }, 300)
+    }
+
+    fun unbindForRestart() {
+        unbindQuiet()
+        service = null
+    }
+
+    private fun unbindQuiet() {
+        val c = conn ?: return
+        conn = null
+        try {
+            app.unbindService(c)
+        } catch (e: IllegalArgumentException) {
+            // not bound
+        }
+    }
+
+    private fun onReply(m: Message) {
+        val d = m.data
+        when (m.what) {
+            EngProto.OPENED -> {
+                if (d.getBoolean("ok")) {
+                    l.onOpened(
+                        DocInfo(
+                            d.getInt("type"), d.getInt("parts"), d.getLong("w"), d.getLong("h"),
+                            d.getDouble("loadMs"), d.getBoolean("repaired"),
+                        ),
+                    )
+                } else {
+                    l.onOpenFailed(d.getString("error") ?: "unknown error")
+                }
+            }
+            EngProto.TILE -> l.onTile(d.getInt("id"), d.getInt("slot"), d.getBoolean("ok"), d.getLong("ms10") / 100.0)
+        }
+    }
+}
