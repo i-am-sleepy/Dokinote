@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -105,6 +106,50 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent.createChooser(i, "Share spike report"))
     }
 
+    private fun fontDir(): File = File(applicationInfo.dataDir, "user/fonts")
+
+    /** Copies font files the user picks into the engine's user font folder (LibreOffice scans it at start). */
+    private fun addFonts(uris: List<Uri>) {
+        busy.value = true
+        Thread {
+            var n = 0
+            var failed = 0
+            try {
+                val dir = fontDir()
+                dir.mkdirs()
+                for (u in uris) {
+                    val name = try {
+                        contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else null
+                        }
+                    } catch (e: Exception) {
+                        null
+                    } ?: continue
+                    val lower = name.lowercase()
+                    if (!(lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".ttc"))) {
+                        failed++
+                        continue
+                    }
+                    val safe = "added_" + name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    contentResolver.openInputStream(u)?.use { input -> File(dir, safe).outputStream().use { input.copyTo(it) } }
+                    n++
+                }
+            } catch (e: Exception) {
+                runOnUiThread { appendLog("adding fonts failed: $e") }
+            }
+            runOnUiThread {
+                busy.value = false
+                appendLog("added $n font file(s)" + (if (failed > 0) ", skipped $failed that are not .ttf/.otf/.ttc" else "") + ". They apply the next time a document is opened.")
+            }
+        }.start()
+    }
+
+    private fun removeAddedFonts() {
+        val files = fontDir().listFiles()?.filter { it.name.startsWith("added_") } ?: emptyList()
+        for (f in files) f.delete()
+        appendLog("removed ${files.size} added font file(s)")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -124,6 +169,9 @@ class MainActivity : ComponentActivity() {
                     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                         if (uri != null) importFolder(uri)
                     }
+                    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                        if (uris.isNotEmpty()) addFonts(uris)
+                    }
                     Column(
                         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -131,6 +179,10 @@ class MainActivity : ComponentActivity() {
                         Text("Dokinote Office", style = MaterialTheme.typography.titleLarge)
                         Button(onClick = { startActivity(Intent(this@MainActivity, ViewerActivity::class.java)) }) {
                             Text("Open a document (viewer v0)")
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { fontPicker.launch(arrayOf("*/*")) }, enabled = !busy.value) { Text("Add fonts (.ttf/.otf)") }
+                            OutlinedButton(onClick = { removeAddedFonts() }, enabled = !busy.value) { Text("Remove added fonts") }
                         }
                         Text("Engine spike tools", style = MaterialTheme.typography.titleMedium)
                         Text("Documents imported: ${inCount.value}${if (busy.value) "   (busy...)" else ""}")

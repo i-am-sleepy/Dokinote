@@ -15,7 +15,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.1-office-viewer-v0-clearbuf"
+        versionName = "0.1.2-office-viewer-v0-fonts"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
