@@ -56,6 +56,12 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 - Main screen has "Open a document (viewer v0)"; the spike tools are below it. The app also appears in "Open with" for docx/pptx/odt/odp/doc/ppt/rtf.
 - Known gaps (not bugs): no search, no page-number jump, no text selection/editing, presentations are fit-to-screen without zoom, tiles are rendered per zoom level (blurry for a moment while pinching), no pre-warm, no progress for very long opens beyond elapsed seconds.
 
+## Viewer v0 first look (user screenshots, 2026-11-29)
+- Works: opens MRCP.docx and the anatomy docx in under 5 s, pinch zoom works, pptx opens in a few seconds (30-slide Bengali deck), tile paint 0-1 ms.
+- BUG (likely cause found, fix in 0.1.1, UNTESTED): ghost "second pages" behind real pages (all pages of the anatomy file, some of MRCP). LibreOfficeKit does not erase the tile buffer (init.cxx doc_paintTile only sets a transparent background), so margins/gaps keep stale pixels of earlier tiles in our reused shared-memory slots. Fix: zero the painted part of the slot before every paintTile.
+- pptx titles wrap and overlap images (reference app: one line). Suspected font substitution: the engine bundles only Carlito, Caladea, Gentium Basic, Liberation (Sans/Serif/Mono/Narrow), OpenSymbol and scans /system/fonts (fonts.conf), no Bengali font. NOT confirmed: needs the pptx to read its fonts and autofit settings.
+- MRCP: page breaks differ from the reference app (table row split), normal font/layout difference. "Missing charts": unknown which; candidates are chart types LibreOffice cannot draw (Word 2016+ chartex). Needs page numbers or the file.
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 

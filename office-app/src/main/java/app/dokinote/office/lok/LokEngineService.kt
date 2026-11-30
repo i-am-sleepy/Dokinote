@@ -135,8 +135,20 @@ class LokEngineService : Service() {
             }
             val buf = if (slot < 0) big else slots?.getOrNull(slot)
             if (buf == null) throw IllegalStateException("bad slot $slot")
+            // LibreOfficeKit paints into the buffer without erasing it (desktop/source/lib/init.cxx: background is only
+            // set to transparent), so pixels the page does not cover (margins, gaps between pages) keep whatever an
+            // earlier tile left in this shared slot -> "ghost pages". Zero the part we are about to paint.
+            val pxW = d.getInt("pxW")
+            val pxH = d.getInt("pxH")
             buf.clear()
-            dc.paintTile(buf, d.getInt("pxW"), d.getInt("pxH"), d.getInt("x"), d.getInt("y"), d.getInt("twW"), d.getInt("twH"))
+            var left = pxW.toLong() * pxH * 4
+            while (left > 0) {
+                val n = minOf(left, ZERO.size.toLong()).toInt()
+                buf.put(ZERO, 0, n)
+                left -= n
+            }
+            buf.clear()
+            dc.paintTile(buf, pxW, pxH, d.getInt("x"), d.getInt("y"), d.getInt("twW"), d.getInt("twH"))
             out.putBoolean("ok", true)
         } catch (t: Throwable) {
             out.putBoolean("ok", false)
@@ -144,5 +156,9 @@ class LokEngineService : Service() {
         }
         out.putLong("ms10", (System.nanoTime() - t0) / 100_000L)
         send(reply, EngProto.TILE, out)
+    }
+
+    companion object {
+        private val ZERO = ByteArray(256 * 1024)
     }
 }
