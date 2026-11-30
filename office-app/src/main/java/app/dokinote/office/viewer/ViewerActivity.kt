@@ -1,5 +1,6 @@
 package app.dokinote.office.viewer
 
+import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -13,6 +14,10 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import app.dokinote.office.compat.CompatAnalyzer
+import app.dokinote.office.compat.CompatReport
+import app.dokinote.office.compat.FontCatalog
+import app.dokinote.office.compat.FontInstaller
 import java.io.File
 
 /**
@@ -31,9 +36,31 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     private var opening = false
     private var reopened = false
     private var displayName = ""
+    private var report: CompatReport? = null
+    private var pendingFile: File? = null
+    private lateinit var infoButton: TextView
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importUri(uri) else finish()
+    }
+
+    private val fontPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val f = pendingFile
+        pendingFile = null
+        if (f == null) {
+            // nothing waiting
+        } else if (uris.isEmpty()) {
+            startOpen(f)
+        } else {
+            status.text = "Adding fonts ..."
+            Thread {
+                val r = FontInstaller.install(this, uris)
+                runOnUiThread {
+                    showStatus("Added ${r.first} font file(s)" + (if (r.second > 0) ", skipped ${r.second}" else ""), false)
+                    startOpen(f)
+                }
+            }.start()
+        }
     }
 
     private val ticker = object : Runnable {
@@ -63,6 +90,17 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         val root = FrameLayout(this)
         root.addView(docView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         root.addView(status, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        infoButton = TextView(this)
+        infoButton.text = "i"
+        infoButton.setTextColor(0xFFFFFFFF.toInt())
+        infoButton.setBackgroundColor(0x88000000.toInt())
+        infoButton.textSize = 18f
+        infoButton.gravity = Gravity.CENTER
+        infoButton.visibility = TextView.GONE
+        infoButton.setOnClickListener { showReport() }
+        val lp = FrameLayout.LayoutParams(96, 96, Gravity.BOTTOM or Gravity.END)
+        lp.setMargins(0, 0, 24, 90)
+        root.addView(infoButton, lp)
         setContentView(root)
         client = EngineClient(applicationContext, this)
         docView.attach(client)
@@ -104,11 +142,43 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
                 dir.mkdirs()
                 val f = File(dir, safe)
                 contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } }
-                runOnUiThread { startOpen(f) }
+                val rep = try {
+                    CompatAnalyzer.analyze(f, FontCatalog.installed(this))
+                } catch (t: Throwable) {
+                    null
+                }
+                runOnUiThread { afterImport(f, rep) }
             } catch (e: Exception) {
                 runOnUiThread { showStatus("Could not read the file: $e", true) }
             }
         }.start()
+    }
+
+    /** Looks at what the document needs before the engine starts; asks for missing fonts, then opens. */
+    private fun afterImport(f: File, r: CompatReport?) {
+        report = r
+        infoButton.visibility = if (r != null) TextView.VISIBLE else TextView.GONE
+        val missing = r?.missingFonts() ?: emptyList()
+        if (r == null || missing.isEmpty()) {
+            startOpen(f)
+            return
+        }
+        status.text = "Checking fonts ..."
+        AlertDialog.Builder(this)
+            .setTitle("Fonts are missing")
+            .setMessage(r.fontsMessage())
+            .setCancelable(false)
+            .setPositiveButton("Add fonts...") { _, _ ->
+                pendingFile = f
+                fontPicker.launch(arrayOf("*/*"))
+            }
+            .setNegativeButton("Open anyway") { _, _ -> startOpen(f) }
+            .show()
+    }
+
+    private fun showReport() {
+        val r = report ?: return
+        AlertDialog.Builder(this).setTitle("What this document needs").setMessage(r.text()).setPositiveButton("Close", null).show()
     }
 
     private fun startOpen(f: File) {
@@ -126,8 +196,12 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         opening = false
         val total = (SystemClock.elapsedRealtime() - openStartedAt) / 1000.0
         docView.setDoc(info)
+        val probs = report?.problems()?.filter { it.level == app.dokinote.office.compat.Level.UNSUPPORTED }?.size ?: 0
         showStatus(
-            "Opened in %.1f s (engine load %.0f ms)%s".format(total, info.loadMs, if (info.repaired) ", damaged zip repaired" else ""),
+            "Opened in %.1f s (engine load %.0f ms)%s%s".format(
+                total, info.loadMs, if (info.repaired) ", damaged zip repaired" else "",
+                if (probs > 0) "\n$probs feature(s) not supported - tap i for details" else "",
+            ),
             false,
         )
     }

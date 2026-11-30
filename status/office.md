@@ -71,6 +71,11 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 ## 0.1.2: "Add fonts" (untested)
 - Main screen: "Add fonts (.ttf/.otf)" copies picked font files (prefix `added_`) into `<dataDir>/user/fonts`, the folder where the bundled Carlito/Caladea/Liberation live and LibreOffice scans at engine start; "Remove added fonts" deletes them. Applies the next time a document is opened (the engine process is fresh per open). UNVERIFIED that the engine picks them up.
 
+## 2026-11-29: new goal, compat layer
+- User goal recorded in `docs/OFFICE_COMPAT_LAYER.md` (layers L0-L4, merge-based preservation design) and `docs/LIBREOFFICE_CHANGES.md` (rules + planned patches). Built L0 (0.2.0): `compat/CompatAnalyzer`, `FontCatalog`, `FontInstaller`; viewer shows "Fonts are missing" before opening and an "i" button with the full report. UNTESTED on the phone.
+- User reported: added font did not help the pptx but seems to work for docx. Unknown why (family-name mismatch? the analyzer now shows the exact names and what is installed).
+- LibreOffice source build probe: `.github/workflows/lo-probe.yml` (configure stage first, log on branch ci-log-lo-probe, `tools/lo_probe_wait.sh`). Not run yet.
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 

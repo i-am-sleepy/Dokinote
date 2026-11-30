@@ -1,0 +1,106 @@
+name: lo-source-build-probe
+# Builds LibreOffice for Android (arm64) from source with the patches in office-lo/patches. Stage is read from
+# office-lo/trigger.txt: "configure" only runs autogen/configure, "build" also runs make (hours; ccache is cached).
+# The log is published to branch ci-log-lo-probe. See docs/LIBREOFFICE_CHANGES.md.
+on:
+  push:
+    branches: ['track/office']
+    paths:
+      - 'office-lo/trigger.txt'
+      - 'office-lo/patches/**'
+      - '.github/workflows/lo-probe.yml'
+permissions:
+  contents: write
+concurrency:
+  group: lo-probe
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read stage
+        id: cfg
+        shell: bash
+        run: echo "stage=$(grep -E '^stage=' office-lo/trigger.txt | head -1 | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Free disk space
+        shell: bash
+        run: |
+          df -h / | tee -a build.log
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules || true
+          df -h / | tee -a build.log
+
+      - name: Build dependencies
+        shell: bash
+        run: |
+          set -o pipefail
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+          sudo apt-get build-dep -y -qq libreoffice 2>&1 | tail -n 5 | tee -a build.log
+          sudo apt-get install -y -qq ccache nasm 2>&1 | tail -n 2 | tee -a build.log
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: lo-ccache-${{ github.run_id }}
+          restore-keys: lo-ccache-
+
+      - name: Clone LibreOffice and apply patches
+        shell: bash
+        run: |
+          set -o pipefail
+          git clone -q --depth 1 --branch libreoffice-26.2.7.3 https://github.com/LibreOffice/core.git lo 2>&1 | tee -a build.log
+          cd lo
+          for p in $(ls ../office-lo/patches/*.patch 2>/dev/null | sort); do
+            echo "apply $p" | tee -a ../build.log
+            git apply --index "$p" 2>&1 | tee -a ../build.log
+          done
+
+      - name: Configure (autogen)
+        shell: bash
+        run: |
+          set -o pipefail
+          cd lo
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          NDK="${ANDROID_NDK_HOME:-$(ls -d "$SDK"/ndk/* | sort -V | tail -1)}"
+          echo "SDK=$SDK NDK=$NDK" | tee -a ../build.log
+          export CCACHE_DIR="$HOME/.ccache" CCACHE_MAXSIZE=8G
+          date | tee -a ../build.log
+          ./autogen.sh --with-distro=LibreOfficeAndroid --host=aarch64-linux-android \
+            --with-android-ndk="$NDK" --with-android-sdk="$SDK" 2>&1 | tail -n 150 | tee -a ../build.log
+          date | tee -a ../build.log
+          df -h / | tee -a ../build.log
+
+      - name: Build (stage=build only)
+        if: steps.cfg.outputs.stage == 'build'
+        shell: bash
+        run: |
+          set -o pipefail
+          cd lo
+          export CCACHE_DIR="$HOME/.ccache" CCACHE_MAXSIZE=8G
+          date | tee -a ../build.log
+          timeout 300m make -j"$(nproc)" 2>&1 | tail -n 200 | tee -a ../build.log
+          date | tee -a ../build.log
+          ls -la instdir 2>/dev/null | head -5 | tee -a ../build.log
+          find . -name 'liblo-native-code.so' -size +1M | head -3 | tee -a ../build.log
+
+      - name: Publish log to branch ci-log-lo-probe
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          mkdir -p /tmp/logrepo && cd /tmp/logrepo
+          git init -q -b ci-log-lo-probe
+          {
+            echo "run: ${GITHUB_RUN_ID}  sha: ${GITHUB_SHA}  stage: ${{ steps.cfg.outputs.stage }}  status: ${{ job.status }}"
+            echo "-----"
+            tail -n 400 "${GITHUB_WORKSPACE}/build.log" 2>/dev/null || echo "(no build.log)"
+          } > latest.txt
+          git add latest.txt
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "lo probe log ${GITHUB_RUN_ID}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-log-lo-probe
