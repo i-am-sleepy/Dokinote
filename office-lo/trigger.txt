@@ -1,1 +1,1 @@
-stage=configure
+stage=build

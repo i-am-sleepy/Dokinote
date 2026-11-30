@@ -43,7 +43,7 @@ jobs:
           sudo apt-get install -y -qq ccache nasm 2>&1 | tail -n 2 | tee -a build.log
 
       - name: Restore ccache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.ccache
           key: lo-ccache-${{ github.run_id }}
@@ -83,10 +83,17 @@ jobs:
           cd lo
           export CCACHE_DIR="$HOME/.ccache" CCACHE_MAXSIZE=8G
           date | tee -a ../build.log
-          timeout 300m make -j"$(nproc)" 2>&1 | tail -n 200 | tee -a ../build.log
+          timeout 280m make -j"$(nproc)" 2>&1 | tail -n 200 | tee -a ../build.log
           date | tee -a ../build.log
           ls -la instdir 2>/dev/null | head -5 | tee -a ../build.log
           find . -name 'liblo-native-code.so' -size +1M | head -3 | tee -a ../build.log
+
+      - name: Save ccache (also after a failed or timed-out build, so the next run continues)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: lo-ccache-${{ github.run_id }}
 
       - name: Publish log to branch ci-log-lo-probe
         if: always()
