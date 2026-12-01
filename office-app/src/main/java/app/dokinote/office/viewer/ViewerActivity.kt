@@ -10,7 +10,9 @@ import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +41,9 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     private var report: CompatReport? = null
     private var pendingFile: File? = null
     private lateinit var infoButton: TextView
+    private lateinit var toolbar: LinearLayout
+    private lateinit var editBtn: TextView
+    private var savedFile: File? = null
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importUri(uri) else finish()
@@ -58,6 +63,24 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
                 runOnUiThread {
                     showStatus("Added ${r.first} font file(s)" + (if (r.second > 0) ", skipped ${r.second}" else ""), false)
                     startOpen(f)
+                }
+            }.start()
+        }
+    }
+
+    private val createDoc = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ) { uri ->
+        val f = savedFile
+        if (uri == null || f == null) {
+            showStatus("Save cancelled", false)
+        } else {
+            Thread {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
+                    runOnUiThread { showStatus("Saved a copy (${f.length() / 1024} KB)", false) }
+                } catch (e: Exception) {
+                    runOnUiThread { showStatus("Could not write the copy: $e", true) }
                 }
             }.start()
         }
@@ -99,8 +122,31 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         infoButton.visibility = TextView.GONE
         infoButton.setOnClickListener { showReport() }
         val lp = FrameLayout.LayoutParams(96, 96, Gravity.BOTTOM or Gravity.END)
-        lp.setMargins(0, 0, 24, 90)
+        lp.setMargins(0, 0, 24, 170)
         root.addView(infoButton, lp)
+        toolbar = LinearLayout(this)
+        toolbar.orientation = LinearLayout.HORIZONTAL
+        toolbar.setBackgroundColor(0xEE202124.toInt())
+        toolbar.visibility = View.GONE
+        fun bar(label: String, onClick: () -> Unit): TextView {
+            val t = TextView(this)
+            t.text = label
+            t.setTextColor(0xFFFFFFFF.toInt())
+            t.textSize = 16f
+            t.gravity = Gravity.CENTER
+            t.setPadding(10, 26, 10, 26)
+            t.setOnClickListener { onClick() }
+            toolbar.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            return t
+        }
+        editBtn = bar("Edit") { toggleEdit() }
+        bar("B") { docView.uno(".uno:Bold") }
+        bar("I") { docView.uno(".uno:Italic") }
+        bar("U") { docView.uno(".uno:Underline") }
+        bar("Undo") { docView.uno(".uno:Undo") }
+        bar("Redo") { docView.uno(".uno:Redo") }
+        bar("Save") { saveCopy() }
+        root.addView(toolbar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         setContentView(root)
         client = EngineClient(applicationContext, this)
         docView.attach(client)
@@ -196,6 +242,9 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         opening = false
         val total = (SystemClock.elapsedRealtime() - openStartedAt) / 1000.0
         docView.setDoc(info)
+        val isText = info.type == 0
+        toolbar.visibility = if (isText) View.VISIBLE else View.GONE
+        docView.bottomInset = if (isText) 150f else 20f
         val probs = report?.problems()?.filter { it.level == app.dokinote.office.compat.Level.UNSUPPORTED }?.size ?: 0
         showStatus(
             "Opened in %.1f s (engine load %.0f ms)%s%s".format(
@@ -210,6 +259,36 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         opening = false
         showStatus("Could not open: $message", true)
     }
+
+    private fun toggleEdit() {
+        val on = !docView.editMode
+        docView.setEditMode(on)
+        editBtn.text = if (on) "Done" else "Edit"
+        editBtn.setBackgroundColor(if (on) 0xFF3367D6.toInt() else 0)
+        if (on) showStatus("Edit mode: tap the text to place the cursor, long-press to select a word.", false)
+    }
+
+    /** Writes the (edited) document with the engine, then lets the user choose where to keep the copy. The original file is never overwritten. */
+    private fun saveCopy() {
+        val base = displayName.substringBeforeLast('.', displayName).replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val f = File(cacheDir, "saved/${base}_edited.docx")
+        f.parentFile?.mkdirs()
+        savedFile = f
+        showStatus("Saving ...", true)
+        client.save(f.absolutePath, "docx")
+    }
+
+    override fun onSaved(ok: Boolean, ms: Double, bytes: Long, error: String?) {
+        if (!ok) {
+            showStatus("Save failed: ${error ?: "unknown error"}", true)
+            return
+        }
+        showStatus("Engine wrote %d KB in %.0f ms. Choose where to keep the copy.".format(bytes / 1024, ms), false)
+        val base = displayName.substringBeforeLast('.', displayName).replace(Regex("[^A-Za-z0-9._-]"), "_")
+        createDoc.launch("${base}_edited.docx")
+    }
+
+    override fun onCallback(signal: Int, payload: String) = docView.onCallback(signal, payload)
 
     override fun onTile(id: Int, slot: Int, ok: Boolean, ms: Double) = docView.onTile(id, slot, ok, ms)
 

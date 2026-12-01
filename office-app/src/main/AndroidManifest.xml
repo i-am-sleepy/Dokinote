@@ -18,7 +18,9 @@
 
         <activity
             android:name=".viewer.ViewerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
             android:exported="true"
+            android:windowSoftInputMode="adjustResize"
             android:label="Dokinote Office viewer">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

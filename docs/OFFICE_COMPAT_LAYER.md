@@ -13,7 +13,7 @@ Anything that is slow or awkward as an outer layer may be done inside LibreOffic
 | L1 Repair | `ZipPreflight`: fixes zip entries with a wrong CRC before LibreOffice sees them (Word accepts them, LibreOffice refuses/blocks) | working |
 | L2 Fonts | `FontInstaller`: user adds .ttf/.otf into `<dataDir>/user/fonts`; later: licence-checked fallback fonts + substitution table, per-script fallback (Bengali first) | add-fonts built; pptx effect NOT yet confirmed |
 | L3 Preservation | keep the ORIGINAL package as the source of truth, merge only what the user changed (below) | design only |
-| L4 Engine patches | LibreOffice source changes: rendering gaps (list numbering across tables, text boxes in tile rendering, extended charts, SmartArt), generic pass-through of unknown OOXML | needs the source build (probe workflow `lo-probe.yml`) |
+| L4 Engine patches | LibreOffice source changes: rendering gaps (list numbering across tables, text boxes in tile rendering, extended charts, SmartArt), generic pass-through of unknown OOXML | needs the source build (probe workflow `lo-build.yml`) |
 
 ## L3 Preservation: merge, not export
 LibreOffice's own export drops what it does not model. Instead of trusting it:

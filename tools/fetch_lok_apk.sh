@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 source office-app/lok-apk.lock
 WORK="build/lok-apk"; mkdir -p "$WORK"; APK="$WORK/$NAME"
 
-verify() { [ -f "$1" ] && [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$SHA256" ]; }
+verify() { [ -f "$1" ] && { [ -n "${LOK_SKIP_SHA:-}" ] || [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$SHA256" ]; }; }
 
 if [ -n "${LOK_APK_LOCAL:-}" ]; then cp -f "$LOK_APK_LOCAL" "$APK"; fi
 if ! verify "$APK"; then
@@ -35,4 +35,6 @@ unzip -q -o "$APK" 'lib/arm64-v8a/*.so' 'assets/*' -d "$WORK/x"
 cp "$WORK"/x/lib/arm64-v8a/*.so "$OUT/jniLibs/arm64-v8a/"
 cp -r "$WORK"/x/assets/. "$OUT/assets/"
 rm -rf "$OUT/assets/dexopt"          # Viewer's own baseline profile, irrelevant here
+# identity of this engine build: the app re-unpacks its data files when it changes (rdb files must match the libraries)
+sha256sum "$APK" | cut -c1-16 > "$OUT/assets/engine-id.txt"
 echo "unpacked: $(ls "$OUT/jniLibs/arm64-v8a" | wc -l) libs, $(find "$OUT/assets" -type f | wc -l) asset files"

@@ -133,7 +133,7 @@ class LokBench(
     private fun unpackAssets(o: JSONObject) {
         val dataDir = ctx.applicationInfo.dataDir
         val marker = File(ctx.filesDir, "spike/unpacked_for.txt")
-        val want = BuildInfo.VERSION
+        val want = BuildInfo.VERSION + "|" + EngineId.read(ctx)
         if (marker.exists() && marker.readText() == want && File(dataDir, "program/udkapi.rdb").exists()) {
             o.put("unpack_skipped", true)
             return

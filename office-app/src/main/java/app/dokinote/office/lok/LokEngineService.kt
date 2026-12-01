@@ -29,6 +29,16 @@ class LokEngineService : Service() {
     private var slots: Array<ByteBuffer>? = null
     private var big: ByteBuffer? = null
     private var currentPart = -1
+    @Volatile private var uiReply: Messenger? = null
+    private val forwarded = setOf(0, 1, 2, 3, 4, 5, 13)
+    private val docCb = Document.MessageCallback { signal, payload ->
+        if (signal in forwarded) {
+            val b = Bundle()
+            b.putInt("signal", signal)
+            b.putString("payload", payload ?: "")
+            send(uiReply, EngProto.CB, b)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
@@ -37,7 +47,35 @@ class LokEngineService : Service() {
             EngProto.OPEN -> {
                 val d = Bundle(m.data)
                 val reply = m.replyTo
+                uiReply = reply
                 worker.execute { open(d, reply) }
+            }
+            EngProto.TEXT -> {
+                val t = m.data.getString("text") ?: ""
+                worker.execute { typeText(t) }
+            }
+            EngProto.KEY -> {
+                val code = m.data.getInt("key")
+                val mod = m.data.getInt("mod")
+                worker.execute { specialKey(code, mod) }
+            }
+            EngProto.MOUSE -> {
+                val d = Bundle(m.data)
+                worker.execute { mouse(d) }
+            }
+            EngProto.UNO -> {
+                val cmd = m.data.getString("cmd") ?: ""
+                val args = m.data.getString("args") ?: ""
+                worker.execute { try { doc?.postUnoCommand(cmd, args, false) } catch (t: Throwable) { /* ignore */ } }
+            }
+            EngProto.ZOOM -> {
+                val tw = m.data.getInt("tw")
+                worker.execute { try { doc?.setClientZoom(256, 256, tw, tw) } catch (t: Throwable) { /* ignore */ } }
+            }
+            EngProto.SAVE -> {
+                val d = Bundle(m.data)
+                val reply = m.replyTo
+                worker.execute { save(d, reply) }
             }
             EngProto.RENDER -> {
                 val d = Bundle(m.data)
@@ -99,7 +137,7 @@ class LokEngineService : Service() {
                 out.putBoolean("ok", false)
                 out.putString("error", "LibreOffice could not load this file: " + off.getError())
             } else {
-                loaded.setMessageCallback(Document.MessageCallback { _, _ -> })
+                loaded.setMessageCallback(docCb)
                 loaded.initializeForRendering()
                 loaded.setPart(0)
                 currentPart = 0
@@ -118,6 +156,67 @@ class LokEngineService : Service() {
             out.putString("error", t.toString())
         }
         send(reply, EngProto.OPENED, out)
+    }
+
+    private fun typeText(s: String) {
+        val d = doc ?: return
+        try {
+            var i = 0
+            while (i < s.length) {
+                val cp = s.codePointAt(i)
+                i += Character.charCount(cp)
+                if (cp == '\n'.code) {
+                    specialKey(EngProto.KEY_RETURN, 0)
+                    continue
+                }
+                d.postKeyEvent(Document.KEY_EVENT_PRESS, cp, 0)
+                d.postKeyEvent(Document.KEY_EVENT_RELEASE, cp, 0)
+            }
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    private fun specialKey(code: Int, mod: Int) {
+        val d = doc ?: return
+        try {
+            d.postKeyEvent(Document.KEY_EVENT_PRESS, 0, code or mod)
+            d.postKeyEvent(Document.KEY_EVENT_RELEASE, 0, code or mod)
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    private fun mouse(d: Bundle) {
+        val dc = doc ?: return
+        try {
+            dc.postMouseEvent(d.getInt("type"), d.getInt("x"), d.getInt("y"), d.getInt("count"), Document.MOUSE_BUTTON_LEFT, Document.KEYBOARD_MODIFIER_NONE)
+        } catch (t: Throwable) {
+            // ignore
+        }
+    }
+
+    /** Writes the document (including edits) to a file in the given format; the UI then lets the user pick where to keep it. */
+    private fun save(d: Bundle, reply: Messenger?) {
+        val out = Bundle()
+        val t0 = System.nanoTime()
+        try {
+            val dc = doc ?: throw IllegalStateException("no document")
+            val path = d.getString("path") ?: throw IllegalArgumentException("no path")
+            val f = File(path)
+            f.parentFile?.mkdirs()
+            f.delete()
+            dc.saveAs("file://" + path, d.getString("fmt") ?: "docx", "")
+            out.putBoolean("ok", f.exists() && f.length() > 0)
+            out.putLong("bytes", f.length())
+            val err = LokInit.ensure(this).getError()
+            if (!err.isNullOrEmpty()) out.putString("error", err)
+        } catch (t: Throwable) {
+            out.putBoolean("ok", false)
+            out.putString("error", t.toString())
+        }
+        out.putDouble("ms", (System.nanoTime() - t0) / 1_000_000.0)
+        send(reply, EngProto.SAVED, out)
     }
 
     private fun render(d: Bundle, reply: Messenger?) {

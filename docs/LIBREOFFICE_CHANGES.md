@@ -4,10 +4,10 @@ Baseline: LibreOffice **26.2.7.3** (git tag `libreoffice-26.2.7.3` of https://gi
 below exists, the app uses the unmodified TDF Viewer libraries (see `docs/THIRD_PARTY.md`).
 
 ## How we change LibreOffice
-- Every change is ONE patch file `office-lo/patches/NNNN-short-name.patch` (`git format-patch` style) against the baseline tag, applied in order by `.github/workflows/lo-probe.yml` after cloning. Never edit the clone by hand.
+- Every change is ONE patch file `office-lo/patches/NNNN-short-name.patch` (`git format-patch` style) against the baseline tag, applied in order by `.github/workflows/lo-build.yml` after cloning. Never edit the clone by hand.
 - Every patch gets an entry below, kept to this shape (max ~8 lines): **what / why / files / how to test / performance / upstreamable (yes, no, maybe)**.
 - Prefer small, upstream-shaped patches (MPL-2.0; the Java binding file `LibreOfficeKit.java` is already modified, see `docs/THIRD_PARTY.md`).
-- Build/run: edit `office-lo/trigger.txt` (`stage=configure` or `stage=build`), push, read the log from branch `ci-log-lo-probe` (`tools/lo_probe_wait.sh`).
+- Build/run: edit `office-lo/trigger.txt` (`stage=configure` or `stage=build`), push, read the log from branch `ci-log-lo-build` (`tools/lo_build_wait.sh`).
 
 ## Log
 (no patches yet)

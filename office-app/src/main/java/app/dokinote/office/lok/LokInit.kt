@@ -33,10 +33,10 @@ object LokInit {
     private fun unpack(ctx: Context) {
         val dataDir = ctx.applicationInfo.dataDir
         val marker = File(ctx.filesDir, "spike/unpacked_for.txt")
-        if (marker.exists() && marker.readText() == BuildInfo.VERSION && File(dataDir, "program/udkapi.rdb").exists()) return
+        if (marker.exists() && marker.readText() == BuildInfo.VERSION + "|" + EngineId.read(ctx) && File(dataDir, "program/udkapi.rdb").exists()) return
         if (!copyTree(ctx.assets, "unpack", dataDir)) throw IllegalStateException("asset unpack failed")
         marker.parentFile?.mkdirs()
-        marker.writeText(BuildInfo.VERSION)
+        marker.writeText(BuildInfo.VERSION + "|" + EngineId.read(ctx))
     }
 
     private fun copyTree(am: AssetManager, from: String, to: String): Boolean {

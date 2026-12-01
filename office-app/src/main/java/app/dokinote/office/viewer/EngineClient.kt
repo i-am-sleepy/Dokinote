@@ -28,6 +28,8 @@ class EngineClient(private val app: Context, private val l: Listener) {
         fun onOpenFailed(message: String)
         fun onTile(id: Int, slot: Int, ok: Boolean, ms: Double)
         fun onEngineDied()
+        fun onCallback(signal: Int, payload: String)
+        fun onSaved(ok: Boolean, ms: Double, bytes: Long, error: String?)
     }
 
     class DocInfo(val type: Int, val parts: Int, val wTwip: Long, val hTwip: Long, val loadMs: Double, val repaired: Boolean)
@@ -123,6 +125,26 @@ class EngineClient(private val app: Context, private val l: Listener) {
         }
     }
 
+    private fun post(what: Int, fill: (Bundle) -> Unit) {
+        val b = Bundle()
+        fill(b)
+        val m = Message.obtain(null, what)
+        m.data = b
+        m.replyTo = reply
+        try {
+            service?.send(m)
+        } catch (e: Exception) {
+            // engine death is reported through the connection
+        }
+    }
+
+    fun text(s: String) = post(EngProto.TEXT) { it.putString("text", s) }
+    fun key(code: Int, mod: Int = 0) = post(EngProto.KEY) { it.putInt("key", code); it.putInt("mod", mod) }
+    fun mouse(type: Int, x: Int, y: Int, count: Int) = post(EngProto.MOUSE) { it.putInt("type", type); it.putInt("x", x); it.putInt("y", y); it.putInt("count", count) }
+    fun uno(cmd: String, args: String = "") = post(EngProto.UNO) { it.putString("cmd", cmd); it.putString("args", args) }
+    fun zoom(tw: Int) = post(EngProto.ZOOM) { it.putInt("tw", tw) }
+    fun save(path: String, fmt: String) = post(EngProto.SAVE) { it.putString("path", path); it.putString("fmt", fmt) }
+
     fun readSlot(slot: Int, bmp: Bitmap) {
         val m = shmMap ?: return
         val d = m.duplicate()
@@ -191,6 +213,8 @@ class EngineClient(private val app: Context, private val l: Listener) {
                 }
             }
             EngProto.TILE -> l.onTile(d.getInt("id"), d.getInt("slot"), d.getBoolean("ok"), d.getLong("ms10") / 100.0)
+            EngProto.CB -> l.onCallback(d.getInt("signal"), d.getString("payload") ?: "")
+            EngProto.SAVED -> l.onSaved(d.getBoolean("ok"), d.getDouble("ms"), d.getLong("bytes"), d.getString("error"))
         }
     }
 }

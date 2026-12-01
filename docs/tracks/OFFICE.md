@@ -68,7 +68,7 @@ Measured (V) with the TDF Viewer 26.2.7.3 native libs inside our app, LOK in `:l
 4. Cheap experiments without a rebuild: registry/configuration tuning (spell check, caches) measured in the spike; expected gain small.
 
 ### Product goal (user, 2026-11-29) - see docs/OFFICE_COMPAT_LAYER.md and docs/LIBREOFFICE_CHANGES.md
-A compatibility layer around (and, where needed, inside) LibreOffice: detect what a document needs and ask the user for exactly that (fonts first), keep the original formatting while editing, preserve what we cannot process yet so it survives the round trip, and keep adding the Office features most users use. Changing LibreOffice itself is allowed and each change is logged in `docs/LIBREOFFICE_CHANGES.md`. Consequence: the LibreOffice source build is now on the critical path (probe workflow `.github/workflows/lo-probe.yml`).
+A compatibility layer around (and, where needed, inside) LibreOffice: detect what a document needs and ask the user for exactly that (fonts first), keep the original formatting while editing, preserve what we cannot process yet so it survives the round trip, and keep adding the Office features most users use. Changing LibreOffice itself is allowed and each change is logged in `docs/LIBREOFFICE_CHANGES.md`. Consequence: the LibreOffice source build is now on the critical path (probe workflow `.github/workflows/lo-build.yml`).
 
 ## Risks and gated decisions
 - R1: does LibreOffice's web/browse layout reflow through LOK? (test) R2: our own reflow editor from exported content (big, lossy). R3: ship page-faithful editing first, reflow later.

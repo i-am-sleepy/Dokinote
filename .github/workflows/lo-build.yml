@@ -1,14 +1,15 @@
-name: lo-source-build-probe
-# Builds LibreOffice for Android (arm64) from source with the patches in office-lo/patches. Stage is read from
+name: lo-build
+# Builds LibreOffice for Android (arm64) from source with the patches in office-lo/patches, publishes the engine APK to the
+# release 'lo-engine' and a Dokinote office APK that uses it to the pre-release 'nightly-office-own'. Stage is read from
 # office-lo/trigger.txt: "configure" only runs autogen/configure, "build" also runs make (hours; ccache is cached).
-# The log is published to branch ci-log-lo-probe. See docs/LIBREOFFICE_CHANGES.md.
+# The log is published to branch ci-log-lo-build. See docs/LIBREOFFICE_CHANGES.md.
 on:
   push:
     branches: ['track/office']
     paths:
       - 'office-lo/trigger.txt'
       - 'office-lo/patches/**'
-      - '.github/workflows/lo-probe.yml'
+      - '.github/workflows/lo-build.yml'
 permissions:
   contents: write
 concurrency:
@@ -88,6 +89,51 @@ jobs:
           ls -la instdir 2>/dev/null | head -5 | tee -a ../build.log
           find . -name 'liblo-native-code.so' -size +1M | head -3 | tee -a ../build.log
 
+      - name: Locate the built engine APK
+        if: steps.cfg.outputs.stage == 'build'
+        id: eng
+        shell: bash
+        run: |
+          APK=$(find lo/android -path '*outputs/apk*' -name '*.apk' | head -1)
+          echo "engine apk: $APK" | tee -a build.log
+          [ -n "$APK" ] && ls -la "$APK" | tee -a build.log
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the engine (release lo-engine)
+        if: steps.cfg.outputs.stage == 'build' && steps.eng.outputs.apk != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -o pipefail
+          cp "${{ steps.eng.outputs.apk }}" lo-engine.apk
+          sha256sum lo-engine.apk > lo-engine.apk.sha256
+          { echo "baseline: libreoffice-26.2.7.3"; echo "patches:"; ls office-lo/patches/*.patch 2>/dev/null || echo "(none)"; echo "built: $(date -u)"; echo "commit: ${GITHUB_SHA}"; } > lo-engine.info.txt
+          gh release view lo-engine >/dev/null 2>&1 || gh release create lo-engine --prerelease --title "LibreOffice engine built from source" --notes "Engine APK (libs + assets) built by .github/workflows/lo-build.yml. See lo-engine.info.txt."
+          gh release upload lo-engine lo-engine.apk lo-engine.apk.sha256 lo-engine.info.txt --clobber 2>&1 | tee -a build.log
+
+      - uses: actions/setup-java@v4
+        if: steps.cfg.outputs.stage == 'build' && steps.eng.outputs.apk != ''
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build the Dokinote office app with the source-built engine
+        if: steps.cfg.outputs.stage == 'build' && steps.eng.outputs.apk != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -o pipefail
+          LOK_APK_LOCAL="$PWD/lo-engine.apk" LOK_SKIP_SHA=1 tools/fetch_lok_apk.sh 2>&1 | tee -a build.log
+          ./gradlew --no-daemon :office-app:assembleDebug 2>&1 | tail -n 40 | tee -a build.log
+          cp "$(ls office-app/build/outputs/apk/debug/*.apk | head -1)" Dokinote-office-own.apk
+          TAG=nightly-office-own
+          NOTES="Office app built with the LibreOffice engine compiled from source (commit ${GITHUB_SHA::7}, $(date -u +'%Y-%m-%d %H:%M UTC')). Same package name and signature as the normal dev build, installs over it."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Dev build: office app, own engine" --notes "$NOTES"
+          gh release upload "$TAG" Dokinote-office-own.apk --clobber 2>&1 | tee -a build.log
+          gh release edit "$TAG" --notes "$NOTES"
+
       - name: Save ccache (also after a failed or timed-out build, so the next run continues)
         if: always()
         uses: actions/cache/save@v4
@@ -95,14 +141,14 @@ jobs:
           path: ~/.ccache
           key: lo-ccache-${{ github.run_id }}
 
-      - name: Publish log to branch ci-log-lo-probe
+      - name: Publish log to branch ci-log-lo-build
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           mkdir -p /tmp/logrepo && cd /tmp/logrepo
-          git init -q -b ci-log-lo-probe
+          git init -q -b ci-log-lo-build
           {
             echo "run: ${GITHUB_RUN_ID}  sha: ${GITHUB_SHA}  stage: ${{ steps.cfg.outputs.stage }}  status: ${{ job.status }}"
             echo "-----"
@@ -110,4 +156,4 @@ jobs:
           } > latest.txt
           git add latest.txt
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "lo probe log ${GITHUB_RUN_ID}"
-          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-log-lo-probe
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-log-lo-build
