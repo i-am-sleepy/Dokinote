@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original artwork: a page with a folded corner. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M40,30 H60 L72,42 V74 A4,4 0 0 1 68,78 H40 A4,4 0 0 1 36,74 V34 A4,4 0 0 1 40,30 Z" />
+    <path android:fillColor="#BAC3F5" android:pathData="M60,30 V39 A3,3 0 0 0 63,42 H72 Z" />
+    <path android:fillColor="#4355B9"
+        android:pathData="M45,49 H63 A2,2 0 0 1 63,53 H45 A2,2 0 0 1 45,49 Z M45,57 H63 A2,2 0 0 1 63,61 H45 A2,2 0 0 1 45,57 Z M45,65 H55 A2,2 0 0 1 55,69 H45 A2,2 0 0 1 45,65 Z" />
+</vector>

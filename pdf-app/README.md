@@ -1,0 +1,42 @@
+# pdf-app: code map (PDF viewer + file browser)
+
+Package root `app.dokinote` (`pdf-app/src/main/java/app/dokinote/`), engine in `pdf-engine` (`app.dokinote.engine`).
+Read this first, then only the file you need. Status and next steps: `status/pdf-notes.md`.
+
+## Flow
+`MainActivity` -> `AppViewModel` (navigation stack of `Screen`s, opens documents) -> `ui/AppRoot` (animated screen switch).
+Process-wide state lives in `data/Stores` (settings, recents, file index, cover loader) so several activities share it.
+
+## pdf-engine
+| File | Role |
+|---|---|
+| `DocSession` | One open document: page sizes (filled in background), outline, links, search (per page), info. Owns a `TileRenderer` and one "query" thread. `DocSession.open(file, password)` blocks; throws `PasswordRequired`. |
+| `TileRenderer` | Worker pool, one MuPDF `Document` per worker. `submit(batch)` replaces pending work and aborts stale jobs. Results arrive on the main thread via `Listener`. |
+| `Tiles` | `TileKey`, `RenderJob`, `TileCache` (bitmap LRU, never `recycle()`). |
+| `CoverRenderer` | First-page preview for lists (null = password protected). |
+| `DocSource` | Content Uri -> cached local file (keeps the extension for MuPDF). |
+| `Hash` | `sha1Hex`, `ReflowLayout` (fixed page size for reflowable formats). |
+
+## pdf-app
+| Path | Role |
+|---|---|
+| `AppViewModel.kt` | `Screen`s, `ViewerModel` (state, reading position), `load()` on a plain thread (a session that opens must always be closed). |
+| `data/Prefs` | All settings as Compose state. Add a setting here, then a row in `ui/Options` or `ui/SettingsScreen`. |
+| `data/Storage` | All-files access check/request, volume roots. |
+| `data/FileIndex` | Scans storage for PDFs, TSV cache, `files`/`scanning` state. |
+| `data/Recents` | Recently opened + reading position (`recents.json`). |
+| `data/Thumbnails` | Cover loader: memory + disk cache, 2 threads, crash guard. |
+| `data/DocActions` | Resolve incoming Uris, share (FileProvider), print. |
+| `ui/viewer/DocumentView.kt` | The document surface (custom View): continuous + paged layout, tiles, pinch/double-tap/fling, scroll handle, search highlights. Frames (page rectangles on screen) are the one abstraction draw and taps use. |
+| `ui/viewer/ViewerScreen.kt` | Compose chrome around it: bars, immersive mode, search, links, sheets. |
+| `ui/viewer/ViewerPanels.kt` | Bars, contents sheet, options sheet, dialogs, password/failed panes. |
+| `ui/home/*` | Home (search, continue reading, folders, all PDFs), folder browser, file rows/cards/actions. |
+| `ui/theme/Theme.kt` | Material 3: wallpaper or custom accent hue, light/dark/true black. |
+| `ui/Icons.kt` | Icons from Material Symbols path data (add by copying the SVG `d`). |
+
+## Rules of thumb
+- MuPDF objects are not thread-safe: one `Document` per thread, never share a `Page`.
+- Native resources are freed on the thread that owns them; `DocSession.close()` is idempotent.
+- No INTERNET permission, ever (the manifest removes it even if a library adds it).
+- Build only in CI (see `CLAUDE.md`); pip `tree_sitter_kotlin` is a useful pre-push syntax check
+  (it reports false positives on annotated `var`s and some generics).

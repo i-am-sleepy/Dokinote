@@ -3,15 +3,15 @@ package app.dokinote.engine
 import android.graphics.Bitmap
 import android.util.LruCache
 
-/** level = zoom level * 100 (0 means "whole-page low-res thumbnail"). */
-data class TileKey(val page: Int, val level: Int, val col: Int, val row: Int)
+/**
+ * One tile of one page rasterised at [width] x [height] px (the whole page). [col] = -1 marks the low-res
+ * whole-page preview. Height is part of the key so tiles made before a page size was known are never reused.
+ */
+data class TileKey(val page: Int, val width: Int, val height: Int, val col: Int, val row: Int)
 
 class RenderJob(
     val key: TileKey,
-    /** Size of the whole page at this level, in pixels. */
-    val pageWpx: Int,
-    val pageHpx: Int,
-    /** Tile rectangle inside that page raster. */
+    /** Tile rectangle inside the page raster. */
     val x: Int,
     val y: Int,
     val w: Int,

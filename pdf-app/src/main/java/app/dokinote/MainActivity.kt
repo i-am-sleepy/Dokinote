@@ -1,140 +1,73 @@
 package app.dokinote
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.net.Uri
-import android.os.Build
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.concurrent.thread
+import androidx.lifecycle.ViewModelProvider
+import app.dokinote.data.DocRef
+import app.dokinote.ui.AppRoot
+import app.dokinote.ui.theme.DokinoteTheme
 
 class MainActivity : ComponentActivity() {
+    private lateinit var vm: AppViewModel
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        vm = ViewModelProvider(this)[AppViewModel::class.java]
+        if (!vm.started) {
+            vm.started = true
+            if (!openFrom(intent)) restore(savedInstanceState)
+        }
         setContent {
-            val dark = isSystemInDarkTheme()
-            val ctx = LocalContext.current
-            val scheme = if (Build.VERSION.SDK_INT >= 31) {
-                if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-            } else {
-                if (dark) darkColorScheme() else lightColorScheme()
-            }
-            MaterialTheme(colorScheme = scheme) {
-                Surface(Modifier.fillMaxSize()) { SpikeScreen() }
-            }
-        }
-    }
-}
-
-@Composable
-fun SpikeScreen() {
-    val ctx = LocalContext.current
-    val lines = remember { mutableStateListOf<String>() }
-    var busy by remember { mutableStateOf(false) }
-    var needle by remember { mutableStateOf("") }
-    var pending by remember { mutableStateOf(Mode.NONE) }
-
-    fun log(s: String) { lines.add(s) }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        val mode = pending
-        if (uri != null && mode != Mode.NONE && !busy) {
-            busy = true
-            val app = ctx.applicationContext
-            val word = needle
-            thread(name = "spike-$mode") {
-                try {
-                    runSpike(app, uri, mode, word, ::log)
-                } catch (t: Throwable) {
-                    log("!! $mode failed: ${t::class.java.simpleName}: ${t.message}")
-                } finally {
-                    busy = false
-                }
-            }
+            DokinoteTheme(vm.prefs) { AppRoot(vm, onExit = { finish() }) }
         }
     }
 
-    LaunchedEffect(Unit) {
-        val app = ctx.applicationContext
-        thread(name = "spike-env") {
-            try { envReport(app, ::log) } catch (t: Throwable) { log("!! env failed: $t") }
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openFrom(intent)
     }
 
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("Dokinote engine spike", style = MaterialTheme.typography.titleLarge)
-        Text("On-device MuPDF checks. This app has no network permission.", style = MaterialTheme.typography.bodySmall)
-        Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-            pending = Mode.BENCH; picker.launch(arrayOf("*/*"))
-        }) { Text("1. Benchmark: pick a PDF") }
-        Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-            pending = Mode.OFFICE; picker.launch(arrayOf("*/*"))
-        }) { Text("2. Open + convert to PDF: pick docx/xlsx/pptx/epub/cbz...") }
-        OutlinedTextField(
-            value = needle, onValueChange = { needle = it },
-            label = { Text("Word to redact (for test 3)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth(),
-        )
-        Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-            pending = Mode.REDACT; picker.launch(arrayOf("*/*"))
-        }) { Text("3. Redaction test: pick a PDF") }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("report", lines.joinToString("\n")))
-            }) { Text("Copy report") }
-            OutlinedButton(enabled = !busy, onClick = { lines.clear() }) { Text("Clear") }
-            if (busy) CircularProgressIndicator(Modifier.padding(4.dp))
-        }
-        Surface(Modifier.weight(1f).fillMaxWidth(), tonalElevation = 2.dp) {
-            SelectionContainer {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
-                    Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                }
-            }
-        }
+    private fun openFrom(intent: Intent?): Boolean {
+        val uri = intent?.data
+        if (intent?.action != Intent.ACTION_VIEW || uri == null) return false
+        vm.openExternal(uri)
+        return true
+    }
+
+    /** Reopens the document that was on screen if Android killed the process in the background. */
+    private fun restore(state: Bundle?) {
+        val name = state?.getString(KEY_NAME) ?: return
+        val path = state.getString(KEY_PATH)
+        val uri = state.getString(KEY_URI)
+        if (path != null || uri != null) vm.open(DocRef(name, path, uri))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.onResume()
+    }
+
+    override fun onStop() {
+        vm.currentDocument?.let { vm.savePosition(it) }
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val ref = vm.currentDocument?.let { it.stored ?: it.ref } ?: return
+        outState.putString(KEY_NAME, ref.name)
+        outState.putString(KEY_PATH, ref.path)
+        outState.putString(KEY_URI, ref.uri)
+    }
+
+    private companion object {
+        const val KEY_NAME = "doc.name"
+        const val KEY_PATH = "doc.path"
+        const val KEY_URI = "doc.uri"
     }
 }

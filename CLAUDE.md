@@ -14,6 +14,7 @@ This repo holds two independent tracks, developed in separate chats on separate 
 3. Build ONLY through GitHub Actions (the user is phone-only and the sandbox has no Android SDK; Maven/Google repos are not reachable from the sandbox, GitHub is). Push, then `GH_TOKEN=... tools/ci_wait.sh` prints the run result and the log tail from branch `ci-log-<branch with / replaced by ->`.
 4. Dev APKs appear on the pre-release `nightly-<branch with / replaced by ->` (e.g. `nightly-track-office`). The PDF and Office apps have different applicationIds so both can be installed together.
 5. Keep `status/<track>.md` current at every checkpoint: done, verified on the phone, untested, next.
+6. Keep docs short so the next Claude spends little just getting context: after each bit of progress update `status/<track>.md` and the track's code map (e.g. `pdf-app/README.md`).
 
 ## Rules
 - Evidence first: label verified / inferred / untested. Never say a fix works until the user has tested it on the phone. Keep usage efficient.

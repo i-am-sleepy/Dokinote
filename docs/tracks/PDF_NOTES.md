@@ -35,7 +35,8 @@ An offline PDF reader/editor with Xodo-class features (minus ads, cloud, analyti
 - Open flow: copy the Uri into the cache (extension kept for MuPDF), later switch to fd-backed streaming; password dialog; recents with persisted URI permission and first-page thumbnail; intent filters for VIEW.
 
 ## Next tasks
-1. Make `pdf-engine` compile in CI; write `DocumentView`, Home (recents) and Viewer screens; outline sheet; page slider.
+(Code map of the viewer and browser: `pdf-app/README.md`. Viewer v1 is written; see `status/pdf-notes.md` for what is verified.)
+1. Verify and tune the viewer + file browser on the phone (task 1 of the old list is done in code, untested).
 2. Visual AA4 vs AA8 comparison; per-thread AA fix verified; memory cap investigation.
 3. Text selection, search, links, then annotations (highlight first) with correct appearance streams, then forms, page tools, redaction UI.
 4. Notes platform per the decisions above (vault access, index, companion notes), after the reader is usable.

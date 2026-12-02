@@ -1,0 +1,83 @@
+package app.dokinote.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.dokinote.data.PageTheme
+import app.dokinote.data.Prefs
+import app.dokinote.data.ScrollMode
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text, modifier = modifier,
+        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+/** A labelled single-choice segmented control. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, (value, text) ->
+                SegmentedButton(
+                    selected = value == selected,
+                    onClick = { onSelect(value) },
+                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                ) { Text(text, maxLines = 1) }
+            }
+        }
+    }
+}
+
+@Composable
+fun SwitchRow(title: String, detail: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+/** Reading options, shared by Settings and the viewer's options sheet. */
+@Composable
+fun ViewerOptions(prefs: Prefs) {
+    Choice(
+        "Page movement",
+        listOf(ScrollMode.CONTINUOUS to "Continuous", ScrollMode.PAGED to "Page by page"),
+        prefs.scrollMode,
+    ) { prefs.scrollMode = it }
+    Choice(
+        "Page colour",
+        listOf(PageTheme.WHITE to "White", PageTheme.SEPIA to "Sepia", PageTheme.NIGHT to "Night"),
+        prefs.pageTheme,
+    ) { prefs.pageTheme = it }
+    SwitchRow("Keep screen on", "While a document is open", prefs.keepScreenOn) { prefs.keepScreenOn = it }
+    SwitchRow("Sharper rendering", "Smoother edges, slower on scanned pages", prefs.sharpRendering) {
+        prefs.sharpRendering = it
+    }
+}

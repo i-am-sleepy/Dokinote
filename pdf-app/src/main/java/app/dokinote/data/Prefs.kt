@@ -1,0 +1,57 @@
+package app.dokinote.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Build
+import androidx.compose.runtime.mutableStateOf
+import kotlin.reflect.KProperty
+
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class ScrollMode { CONTINUOUS, PAGED }
+enum class PageTheme { WHITE, SEPIA, NIGHT }
+enum class SortKey { DATE, NAME, SIZE }
+
+/** All settings. Every property is Compose state and is saved on write. */
+class Prefs(context: Context) {
+    private val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    class Pref<T>(
+        initial: T,
+        private val sp: SharedPreferences,
+        private val save: SharedPreferences.Editor.(T) -> Unit,
+    ) {
+        private val state = mutableStateOf(initial)
+        operator fun getValue(owner: Any?, property: KProperty<*>): T = state.value
+        operator fun setValue(owner: Any?, property: KProperty<*>, value: T) {
+            state.value = value
+            val editor = sp.edit()
+            editor.save(value)
+            editor.apply()
+        }
+    }
+
+    private fun bool(key: String, default: Boolean) = Pref(sp.getBoolean(key, default), sp) { putBoolean(key, it) }
+
+    private fun <E : Enum<E>> choice(key: String, default: E, parse: (String) -> E): Pref<E> {
+        val stored = sp.getString(key, null)?.let { runCatching { parse(it) }.getOrNull() }
+        return Pref(stored ?: default, sp) { putString(key, it.name) }
+    }
+
+    // Appearance
+    var themeMode: ThemeMode by choice("themeMode", ThemeMode.SYSTEM) { ThemeMode.valueOf(it) }
+    var trueBlack: Boolean by bool("trueBlack", false)
+    /** Material You colours from the wallpaper (Android 12+); otherwise [accentHue]. */
+    var wallpaperColors: Boolean by bool("wallpaperColors", Build.VERSION.SDK_INT >= 31)
+    var accentHue: Float by Pref(sp.getFloat("accentHue", 285f), sp) { putFloat("accentHue", it) }
+
+    // File browser
+    var gridView: Boolean by bool("gridView", false)
+    var sortKey: SortKey by choice("sortKey", SortKey.DATE) { SortKey.valueOf(it) }
+    var sortReversed: Boolean by bool("sortReversed", false)
+
+    // Viewer
+    var scrollMode: ScrollMode by choice("scrollMode", ScrollMode.CONTINUOUS) { ScrollMode.valueOf(it) }
+    var pageTheme: PageTheme by choice("pageTheme", PageTheme.WHITE) { PageTheme.valueOf(it) }
+    var keepScreenOn: Boolean by bool("keepScreenOn", false)
+    var sharpRendering: Boolean by bool("sharpRendering", false)
+}

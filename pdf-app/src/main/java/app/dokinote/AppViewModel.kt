@@ -1,0 +1,197 @@
+package app.dokinote
+
+import android.app.Application
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import app.dokinote.data.DocActions
+import app.dokinote.data.DocRef
+import app.dokinote.data.Storage
+import app.dokinote.data.Stores
+import app.dokinote.engine.DocSession
+import app.dokinote.engine.DocSource
+import app.dokinote.engine.PasswordRequired
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.Executors
+
+sealed interface DocState {
+    data object Loading : DocState
+    class Password(val wrong: Boolean) : DocState
+    class Failed(val message: String) : DocState
+    class Ready(val session: DocSession) : DocState
+}
+
+/** One open (or opening) document. Survives configuration changes with the view model. */
+class ViewerModel(val ref: DocRef) {
+    var state by mutableStateOf<DocState>(DocState.Loading)
+    /** Reading position: page index and fraction of that page above the top edge. */
+    var page by mutableIntStateOf(0)
+    var offset = 0f
+    /** How this document is remembered in recents (a real or cached file path); null until opened. */
+    var stored: DocRef? = null
+    var generation = 0
+    var closed = false
+}
+
+sealed class Screen(val id: Int) {
+    data object Home : Screen(0)
+    class Folder(id: Int, val path: String) : Screen(id)
+    class Settings(id: Int) : Screen(id)
+    class Viewer(id: Int, val model: ViewerModel) : Screen(id)
+}
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application
+    private val stores = Stores.get(app)
+    val prefs = stores.prefs
+    val recents = stores.recents
+    val index = stores.index
+    val covers = stores.covers
+
+    var hasAccess by mutableStateOf(Storage.hasAccess(app))
+        private set
+
+    /** Navigation back stack; never empty once the activity has started. */
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+
+    /** Set after the activity has handled its first intent. */
+    var started = false
+
+    private val scope = MainScope()
+    private val main = Handler(Looper.getMainLooper())
+    private val loader = Executors.newCachedThreadPool()
+    private var nextId = 1
+    private var lastScan = 0L
+
+    fun onResume() {
+        val now = Storage.hasAccess(app)
+        val gained = now && !hasAccess
+        hasAccess = now
+        if (now && (gained || lastScan == 0L || SystemClock.elapsedRealtime() - lastScan > RESCAN_MS)) refresh()
+    }
+
+    fun refresh() {
+        if (!hasAccess) return
+        lastScan = SystemClock.elapsedRealtime()
+        scope.launch {
+            index.refresh()
+            recents.prune()
+        }
+    }
+
+    fun openSettings() {
+        if (stack.last() !is Screen.Settings) stack.add(Screen.Settings(nextId++))
+    }
+
+    fun openFolder(path: String) {
+        val top = stack.last()
+        if (top is Screen.Folder && top.path == path) return
+        stack.add(Screen.Folder(nextId++, path))
+    }
+
+    fun replaceFolder(path: String) {
+        if (stack.last() is Screen.Folder) stack[stack.lastIndex] = Screen.Folder(nextId++, path)
+    }
+
+    fun open(ref: DocRef) {
+        val top = stack.lastOrNull()
+        if (top is Screen.Viewer) {
+            if (top.model.ref.key == ref.key) return // double tap
+            stack.removeAt(stack.lastIndex)
+            dispose(top.model)
+        }
+        val model = ViewerModel(ref)
+        stack.add(Screen.Viewer(nextId++, model))
+        load(model, null)
+    }
+
+    /** A document sent by another app: show only the viewer, so Back returns to that app. */
+    fun openExternal(uri: Uri) {
+        val ref = DocActions.refFor(app, uri)
+        for (s in stack) if (s is Screen.Viewer) dispose(s.model)
+        val model = ViewerModel(ref)
+        stack.clear()
+        stack.add(Screen.Viewer(nextId++, model))
+        load(model, null)
+    }
+
+    fun load(model: ViewerModel, password: String?) {
+        model.state = DocState.Loading
+        val generation = ++model.generation
+        // A plain thread, not a cancellable coroutine: an opened session must always arrive so it can be closed.
+        loader.execute {
+            val result = runCatching {
+                val path = model.ref.path
+                val file = if (path != null) File(path)
+                else DocSource.toLocal(app, Uri.parse(requireNotNull(model.ref.uri))).file
+                require(file.isFile && file.canRead()) { "The file cannot be read. It may have been moved or deleted." }
+                Pair(DocSession.open(file, password), DocRef(model.ref.name, path = file.absolutePath))
+            }
+            main.post { loaded(model, generation, password, result) }
+        }
+    }
+
+    private fun loaded(
+        model: ViewerModel, generation: Int, password: String?, result: Result<Pair<DocSession, DocRef>>,
+    ) {
+        val opened = result.getOrNull()
+        if (model.closed || generation != model.generation) {
+            opened?.first?.close()
+            return
+        }
+        if (opened == null) {
+            val failure = result.exceptionOrNull()
+            model.state = if (failure is PasswordRequired) DocState.Password(wrong = password != null)
+            else DocState.Failed(failure?.message ?: "This file could not be opened.")
+            return
+        }
+        val (session, ref) = opened
+        model.stored = ref
+        recents.find(ref.key)?.let {
+            model.page = it.page.coerceIn(0, session.pageCount - 1)
+            model.offset = it.offset
+        }
+        recents.opened(ref, session.pageCount)
+        model.state = DocState.Ready(session)
+    }
+
+    /** Returns false when there is nothing to go back to. */
+    fun back(): Boolean {
+        if (stack.size <= 1) return false
+        val gone = stack.removeAt(stack.lastIndex)
+        if (gone is Screen.Viewer) dispose(gone.model)
+        return true
+    }
+
+    fun savePosition(model: ViewerModel) {
+        val ref = model.stored ?: return
+        recents.savePosition(ref.key, model.page, model.offset)
+    }
+
+    /** The document on screen, if any. */
+    val currentDocument: ViewerModel? get() = (stack.lastOrNull() as? Screen.Viewer)?.model
+
+    private fun dispose(model: ViewerModel) {
+        savePosition(model)
+        model.closed = true
+        (model.state as? DocState.Ready)?.session?.close()
+    }
+
+    override fun onCleared() {
+        for (s in stack) if (s is Screen.Viewer) dispose(s.model)
+        scope.cancel()
+        loader.shutdown()
+    }
+
+    private companion object { const val RESCAN_MS = 20_000L }
+}

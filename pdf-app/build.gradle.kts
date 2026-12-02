@@ -14,9 +14,13 @@ android {
         applicationId = "app.dokinote.pdf"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.0.1-pdf-spike"
-        ndk { abiFilters += listOf("arm64-v8a") }
+        versionCode = 2
+        versionName = "0.1.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+            // CI smoke test only (x86_64 emulator): ./gradlew :pdf-app:assembleDebug -PextraAbi=x86_64
+            (project.findProperty("extraAbi") as String?)?.let { abiFilters += it }
+        }
     }
 
     // PUBLIC dev key (committed on purpose) so every CI build can update the previous install.
@@ -49,6 +53,9 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.animation)
+    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation(project(":pdf-engine")) // exposes MuPDF via api()

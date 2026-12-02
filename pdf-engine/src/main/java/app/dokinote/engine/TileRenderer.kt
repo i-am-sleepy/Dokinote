@@ -21,7 +21,11 @@ class TileRenderer(
     private val password: String?,
     workerCount: Int,
 ) {
-    interface Listener { fun onTile(key: TileKey, bitmap: Bitmap) }
+    /** Called on the main thread. */
+    interface Listener {
+        fun onTile(key: TileKey, bitmap: Bitmap)
+        fun onTileFailed(key: TileKey)
+    }
 
     @Volatile var listener: Listener? = null
     @Volatile var aaLevel: Int = 4
@@ -31,6 +35,7 @@ class TileRenderer(
     private val lock = java.lang.Object()
     private var pending = ArrayList<RenderJob>()
     private val running = HashMap<TileKey, Running>()
+    private val delivering = HashSet<TileKey>() // finished, not yet received on the main thread
     @Volatile private var alive = true
     private val main = Handler(Looper.getMainLooper())
 
@@ -44,6 +49,7 @@ class TileRenderer(
         }
     }
 
+    /** Replaces all pending work with [batch] (everything the view still wants). */
     fun submit(batch: List<RenderJob>) {
         synchronized(lock) {
             if (!alive) return
@@ -51,7 +57,10 @@ class TileRenderer(
             for (j in batch) keys.add(j.key)
             for ((k, r) in running) if (k !in keys) { r.aborted = true; r.cookie.abort() }
             val next = ArrayList<RenderJob>(batch.size)
-            for (j in batch) if (!running.containsKey(j.key)) next.add(j)
+            for (j in batch) {
+                val r = running[j.key]
+                if ((r == null || r.aborted) && j.key !in delivering) next.add(j)
+            }
             next.sortBy { it.priority }
             pending = next
             lock.notifyAll()
@@ -68,6 +77,18 @@ class TileRenderer(
         listener = null
     }
 
+    /** Blocks until there is work; null when closed. */
+    private fun take(): Pair<RenderJob, Running>? {
+        synchronized(lock) {
+            while (alive && pending.isEmpty()) lock.wait()
+            if (!alive) return null
+            val j = pending.removeAt(0)
+            val r = Running(Cookie())
+            running[j.key] = r
+            return Pair(j, r)
+        }
+    }
+
     private fun workerLoop() {
         val pages = LinkedHashMap<Int, Page>()
         var doc: Document? = null
@@ -77,21 +98,8 @@ class TileRenderer(
             if (d.needsPassword() && !d.authenticatePassword(password ?: "")) return
             if (d.isReflowable()) d.layout(ReflowLayout.W, ReflowLayout.H, ReflowLayout.EM)
             var curAa = -1
-            while (alive) {
-                var job: RenderJob? = null
-                var run: Running? = null
-                synchronized(lock) {
-                    while (alive && pending.isEmpty()) lock.wait()
-                    if (alive) {
-                        val j = pending.removeAt(0)
-                        val r = Running(Cookie())
-                        running[j.key] = r
-                        job = j
-                        run = r
-                    }
-                }
-                val j = job ?: break
-                val r = run ?: break
+            while (true) {
+                val (j, r) = take() ?: break
                 if (aaLevel != curAa) {
                     curAa = aaLevel
                     MuContext.setAntiAliasLevel(curAa)
@@ -102,22 +110,28 @@ class TileRenderer(
                     if (page == null) {
                         page = d.loadPage(j.key.page)
                         while (pages.size >= 3) {
-                            val eldest = pages.entries.iterator().next()
-                            try { eldest.value.destroy() } catch (_: Throwable) {}
-                            pages.remove(eldest.key)
+                            val eldest = pages.keys.first()
+                            try { pages.remove(eldest)?.destroy() } catch (_: Throwable) {}
                         }
                     }
                     pages[j.key.page] = page
                     bmp = renderTile(page, j, r.cookie)
                 } catch (t: Throwable) {
                     Log.w(TAG, "tile ${j.key} failed: $t")
-                } finally {
-                    synchronized(lock) { running.remove(j.key) }
-                    try { r.cookie.destroy() } catch (_: Throwable) {}
                 }
-                val out = bmp
-                if (out != null && !r.aborted && alive) {
-                    main.post { listener?.onTile(j.key, out) }
+                val deliver = synchronized(lock) {
+                    if (running[j.key] === r) running.remove(j.key)
+                    val ok = alive && !r.aborted
+                    if (ok) delivering.add(j.key)
+                    ok
+                }
+                try { r.cookie.destroy() } catch (_: Throwable) {}
+                if (deliver) {
+                    val out = bmp
+                    main.post {
+                        synchronized(lock) { delivering.remove(j.key) }
+                        if (out != null) listener?.onTile(j.key, out) else listener?.onTileFailed(j.key)
+                    }
                 }
             }
         } catch (t: Throwable) {
@@ -130,11 +144,11 @@ class TileRenderer(
 
     private fun renderTile(page: Page, j: RenderJob, cookie: Cookie): Bitmap {
         val b = page.getBounds()
-        val sx = j.pageWpx / (b.x1 - b.x0)
-        val sy = j.pageHpx / (b.y1 - b.y0)
+        val sx = j.key.width / (b.x1 - b.x0)
+        val sy = j.key.height / (b.y1 - b.y0)
         val ctm = Matrix(sx, 0f, 0f, sy, -b.x0 * sx, -b.y0 * sy)
         val bmp = Bitmap.createBitmap(j.w, j.h, Bitmap.Config.ARGB_8888)
-        val dev = AndroidDrawDevice(bmp, j.x, j.y)
+        val dev = AndroidDrawDevice(bmp, j.x, j.y) // clears the bitmap to white
         try {
             page.run(dev, ctm, cookie)
             dev.close()

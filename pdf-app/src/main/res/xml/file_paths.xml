@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="primary" path="." />
+    <root-path name="volumes" path="storage/" />
+    <cache-path name="opened" path="docs/" />
+</paths>

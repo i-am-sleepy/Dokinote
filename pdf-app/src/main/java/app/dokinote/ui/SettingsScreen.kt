@@ -1,0 +1,134 @@
+package app.dokinote.ui
+
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import app.dokinote.data.Prefs
+import app.dokinote.data.ThemeMode
+import app.dokinote.ui.theme.toneColor
+import kotlin.math.abs
+
+private val ACCENTS = listOf(
+    "Blue" to 285f, "Violet" to 315f, "Pink" to 355f, "Red" to 35f,
+    "Orange" to 65f, "Gold" to 90f, "Green" to 145f, "Teal" to 200f,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(prefs: Prefs, onBack: () -> Unit) {
+    val context = LocalContext.current
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.ArrowBack, "Back") } },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+            SectionTitle("Appearance", Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            Choice(
+                "Theme",
+                listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark"),
+                prefs.themeMode,
+            ) { prefs.themeMode = it }
+            SwitchRow(
+                "True black", "Pure black backgrounds in dark theme", prefs.trueBlack,
+                enabled = prefs.themeMode != ThemeMode.LIGHT,
+            ) { prefs.trueBlack = it }
+            if (Build.VERSION.SDK_INT >= 31) {
+                SwitchRow("Wallpaper colours", "Material You: follow the phone's colours", prefs.wallpaperColors) {
+                    prefs.wallpaperColors = it
+                }
+            }
+            Text(
+                "Accent colour", style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ACCENTS.forEach { (name, hue) ->
+                    val selected = !prefs.wallpaperColors && abs(prefs.accentHue - hue) < 0.5f
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(toneColor(hue, 48.0, 55.0))
+                            .border(
+                                if (selected) 3.dp else 0.dp,
+                                if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                CircleShape,
+                            )
+                            .clickable {
+                                prefs.accentHue = hue
+                                prefs.wallpaperColors = false
+                            }
+                            .semantics { contentDescription = name },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) Icon(Icons.Check, null, tint = Color.White)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            val spectrum = Brush.horizontalGradient((0..12).map { toneColor(it * 30f, 48.0, 55.0) })
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(spectrum))
+                Slider(
+                    value = prefs.accentHue,
+                    onValueChange = {
+                        prefs.accentHue = it
+                        prefs.wallpaperColors = false
+                    },
+                    valueRange = 0f..360f,
+                    modifier = Modifier.semantics { contentDescription = "Custom accent hue" },
+                )
+            }
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            SectionTitle("Reading", Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            ViewerOptions(prefs)
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            Text(
+                "Dokinote PDF $version\nAGPL-3.0-or-later. PDF engine: MuPDF, © Artifex Software.\n" +
+                    "Works offline: this app has no internet permission.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(20.dp),
+            )
+        }
+    }
+}

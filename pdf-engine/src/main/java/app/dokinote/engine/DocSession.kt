@@ -1,50 +1,79 @@
 package app.dokinote.engine
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.artifex.mupdf.fitz.Document
+import com.artifex.mupdf.fitz.Link
+import com.artifex.mupdf.fitz.LinkDestination
 import com.artifex.mupdf.fitz.Outline
-import com.artifex.mupdf.fitz.android.AndroidDrawDevice
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
+import java.util.concurrent.Executors
+import com.artifex.mupdf.fitz.Context as MuContext
 
 class PasswordRequired : Exception("Password required")
 
-data class OutlineItem(val title: String, val page: Int, val level: Int)
+/** [y] is the target position inside the page, 0 (top) .. 1. [page] is -1 when it cannot be resolved. */
+data class OutlineItem(val title: String, val page: Int, val y: Float, val level: Int)
 
-/** An open document: page geometry, a pool of render threads, outline access. */
+/** Link area in page-normalised coordinates (0..1, origin top-left). Either [uri] (external) or [page] is set. */
+class PageLink(
+    val left: Float, val top: Float, val right: Float, val bottom: Float,
+    val uri: String?, val page: Int, val y: Float,
+) {
+    fun contains(u: Float, v: Float) = u in left..right && v in top..bottom
+}
+
+/** One search match. [quads] holds 8 page-normalised floats per quad: ul, ur, ll, lr (x,y each). */
+class SearchHit(val page: Int, val quads: FloatArray)
+
+data class DocInfo(val title: String?, val author: String?, val format: String?)
+
+/**
+ * An open document: page geometry, the tile render pool, and a single "query" thread (its own MuPDF Document)
+ * for outline, links, search and metadata. All public members are safe to call from the main thread.
+ */
 class DocSession private constructor(
     val file: File,
-    val displayName: String,
     private val password: String?,
     val pageCount: Int,
-    val isPdf: Boolean,
-    val reflowable: Boolean,
+    private val reflowable: Boolean,
 ) {
-    /** Page sizes in points; 0 until known (filled in the background for PDFs). */
+    /** Page sizes in points; 0 until known (filled in the background). */
     val pageWidths = FloatArray(pageCount)
     val pageHeights = FloatArray(pageCount)
 
     /** Called on the main thread when more page sizes became known. */
     @Volatile var onSizesChanged: (() -> Unit)? = null
 
-    val renderer: TileRenderer
     @Volatile private var closed = false
     private val main = Handler(Looper.getMainLooper())
 
-    init {
-        val cores = Runtime.getRuntime().availableProcessors()
-        renderer = TileRenderer(file.absolutePath, password, (cores / 2).coerceIn(2, 4))
-    }
+    val renderer = TileRenderer(
+        file.absolutePath, password,
+        (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4),
+    )
+
+    private val queryThread = Executors.newSingleThreadExecutor { r -> Thread(r, "doc-query").apply { isDaemon = true } }
+    private val queryDispatcher = queryThread.asCoroutineDispatcher()
+    private var queryDoc: Document? = null // query thread only
 
     private fun openLocal(): Document {
         val d = Document.openDocument(file.absolutePath)
-        if (d.needsPassword() && !d.authenticatePassword(password ?: "")) { d.destroy(); throw PasswordRequired() }
+        if (d.needsPassword() && !d.authenticatePassword(password ?: "")) {
+            d.destroy()
+            throw PasswordRequired()
+        }
         if (d.isReflowable()) d.layout(ReflowLayout.W, ReflowLayout.H, ReflowLayout.EM)
         return d
+    }
+
+    private suspend fun <T> query(block: (Document) -> T): T = withContext(queryDispatcher) {
+        if (closed) throw CancellationException("Document closed")
+        block(queryDoc ?: openLocal().also { queryDoc = it })
     }
 
     private fun startMetrics() {
@@ -58,15 +87,25 @@ class DocSession private constructor(
             try {
                 val doc = openLocal()
                 d = doc
-                for (i in 0 until pageCount) {
+                var lastPost = SystemClock.uptimeMillis()
+                for (i in 1 until pageCount) {
                     if (closed) break
-                    val p = doc.loadPage(i)
-                    val b = p.getBounds()
-                    pageWidths[i] = b.x1 - b.x0
-                    pageHeights[i] = b.y1 - b.y0
-                    p.destroy()
-                    if (i % 64 == 63 || i == pageCount - 1) main.post { onSizesChanged?.invoke() }
+                    try {
+                        val p = doc.loadPage(i)
+                        val b = p.getBounds()
+                        pageWidths[i] = b.x1 - b.x0
+                        pageHeights[i] = b.y1 - b.y0
+                        p.destroy()
+                    } catch (_: Throwable) {
+                        // A damaged page keeps size 0; the viewer falls back to the first page's shape.
+                    }
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastPost > 250) {
+                        lastPost = now
+                        main.post { onSizesChanged?.invoke() }
+                    }
                 }
+                main.post { onSizesChanged?.invoke() }
             } catch (_: Throwable) {
             } finally {
                 try { d?.destroy() } catch (_: Throwable) {}
@@ -74,34 +113,116 @@ class DocSession private constructor(
         }, "page-sizes").apply { isDaemon = true; start() }
     }
 
-    fun loadOutline(): List<OutlineItem> {
-        val d = openLocal()
-        try {
-            val top = d.loadOutline() ?: return emptyList()
-            val res = ArrayList<OutlineItem>()
-            fun walk(items: Array<Outline>, level: Int) {
-                for (o in items) {
-                    val page = try { d.pageNumberFromLocation(d.resolveLink(o)) } catch (_: Throwable) { -1 }
-                    res.add(OutlineItem(o.title ?: "", page, level))
-                    o.down?.let { walk(it, level + 1) }
-                }
+    private class Target(val page: Int, val y: Float)
+
+    private fun resolve(d: Document, uri: String?): Target {
+        if (uri.isNullOrEmpty()) return Target(-1, 0f)
+        return try {
+            val dest = d.resolveLinkDestination(uri)
+            val page = d.pageNumberFromLocation(dest)
+            if (page !in 0 until pageCount) return Target(-1, 0f)
+            val hasTop = dest.type == LinkDestination.LINK_DEST_XYZ ||
+                dest.type == LinkDestination.LINK_DEST_FIT_H || dest.type == LinkDestination.LINK_DEST_FIT_BH
+            var y = 0f
+            if (hasTop && !dest.y.isNaN()) {
+                val p = d.loadPage(page)
+                val b = p.getBounds()
+                p.destroy()
+                y = ((dest.y - b.y0) / (b.y1 - b.y0)).coerceIn(0f, 1f)
             }
-            walk(top, 0)
-            return res
-        } finally {
-            d.destroy()
+            Target(page, y)
+        } catch (_: Throwable) {
+            Target(-1, 0f)
         }
     }
 
+    suspend fun outline(): List<OutlineItem> = query { d ->
+        val res = ArrayList<OutlineItem>()
+        fun walk(items: Array<Outline>, level: Int) {
+            for (o in items) {
+                val t = resolve(d, o.uri)
+                res.add(OutlineItem(o.title ?: "", t.page, t.y, level))
+                val down = o.down
+                if (down != null && level < 12) walk(down, level + 1)
+            }
+        }
+        val top: Array<Outline>? = d.loadOutline()
+        if (top != null) walk(top, 0)
+        res
+    }
+
+    suspend fun links(page: Int): List<PageLink> = query { d ->
+        val p = d.loadPage(page)
+        try {
+            val b = p.getBounds()
+            val w = b.x1 - b.x0
+            val h = b.y1 - b.y0
+            val raw: Array<Link>? = p.getLinks()
+            raw?.mapNotNull { l ->
+                val uri: String = l.getURI() ?: return@mapNotNull null
+                if (uri.isEmpty()) return@mapNotNull null
+                val r = l.getBounds()
+                val external = Link.isExternal(uri)
+                val t = if (external) null else resolve(d, uri)
+                PageLink(
+                    (r.x0 - b.x0) / w, (r.y0 - b.y0) / h, (r.x1 - b.x0) / w, (r.y1 - b.y0) / h,
+                    if (external) uri else null, t?.page ?: -1, t?.y ?: 0f,
+                )
+            } ?: emptyList()
+        } finally {
+            p.destroy()
+        }
+    }
+
+    /** Case-insensitive search of one page. Callers loop over pages so they can cancel between them. */
+    suspend fun searchPage(page: Int, needle: String): List<SearchHit> = query { d ->
+        val p = d.loadPage(page)
+        try {
+            val b = p.getBounds()
+            val w = b.x1 - b.x0
+            val h = b.y1 - b.y0
+            val found = p.search(needle)
+            found?.map { quads ->
+                val out = FloatArray(quads.size * 8)
+                quads.forEachIndexed { i, q ->
+                    val k = i * 8
+                    out[k] = (q.ul_x - b.x0) / w; out[k + 1] = (q.ul_y - b.y0) / h
+                    out[k + 2] = (q.ur_x - b.x0) / w; out[k + 3] = (q.ur_y - b.y0) / h
+                    out[k + 4] = (q.ll_x - b.x0) / w; out[k + 5] = (q.ll_y - b.y0) / h
+                    out[k + 6] = (q.lr_x - b.x0) / w; out[k + 7] = (q.lr_y - b.y0) / h
+                }
+                SearchHit(page, out)
+            } ?: emptyList()
+        } finally {
+            p.destroy()
+        }
+    }
+
+    suspend fun info(): DocInfo = query { d ->
+        fun meta(key: String): String? {
+            val v: String? = d.getMetaData(key)
+            return v?.takeIf { it.isNotBlank() }
+        }
+        DocInfo(meta(Document.META_INFO_TITLE), meta(Document.META_INFO_AUTHOR), meta(Document.META_FORMAT))
+    }
+
+    /** Idempotent. Frees native memory on the owning threads. */
     fun close() {
+        if (closed) return
         closed = true
         onSizesChanged = null
         renderer.close()
+        queryThread.execute {
+            try { queryDoc?.destroy() } catch (_: Throwable) {}
+            queryDoc = null
+            try { MuContext.emptyStore() } catch (_: Throwable) {}
+        }
+        queryThread.shutdown()
     }
 
     companion object {
         /** Blocking. Throws [PasswordRequired] when the document needs a (new) password. */
-        fun open(file: File, displayName: String, password: String?): DocSession {
+        fun open(file: File, password: String?): DocSession {
             val d = Document.openDocument(file.absolutePath)
             try {
                 if (d.needsPassword() && (password == null || !d.authenticatePassword(password))) throw PasswordRequired()
@@ -109,42 +230,17 @@ class DocSession private constructor(
                 if (reflow) d.layout(ReflowLayout.W, ReflowLayout.H, ReflowLayout.EM)
                 val n = d.countPages()
                 require(n > 0) { "The document has no pages" }
-                val s = DocSession(file, displayName, password, n, d.isPDF(), reflow)
-                val p0 = d.loadPage(0)
-                val b = p0.getBounds()
+                val p = d.loadPage(0)
+                val b = p.getBounds()
+                p.destroy()
+                val s = DocSession(file, password, n, reflow)
                 s.pageWidths[0] = b.x1 - b.x0
                 s.pageHeights[0] = b.y1 - b.y0
-                p0.destroy()
                 s.startMetrics()
                 return s
             } finally {
                 d.destroy()
             }
-        }
-    }
-}
-
-object Thumbs {
-    fun file(ctx: Context, uri: Uri): File {
-        val dir = File(ctx.filesDir, "thumbs").apply { mkdirs() }
-        return File(dir, Hash.sha1Hex(uri.toString()).take(16) + ".jpg")
-    }
-
-    /** Renders page 1 to a small JPEG once (used by the recent-files list). */
-    fun ensure(ctx: Context, uri: Uri, doc: File, password: String?) {
-        val out = file(ctx, uri)
-        if (out.exists()) return
-        val d = Document.openDocument(doc.absolutePath)
-        try {
-            if (d.needsPassword() && !d.authenticatePassword(password ?: "")) return
-            if (d.isReflowable()) d.layout(ReflowLayout.W, ReflowLayout.H, ReflowLayout.EM)
-            val p = d.loadPage(0)
-            val bmp: Bitmap = AndroidDrawDevice.drawPageFitWidth(p, 240)
-            FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }
-            bmp.recycle()
-            p.destroy()
-        } finally {
-            d.destroy()
         }
     }
 }

@@ -1,0 +1,992 @@
+package app.dokinote.ui.viewer
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.os.SystemClock
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
+import android.widget.OverScroller
+import app.dokinote.data.PageTheme
+import app.dokinote.data.ScrollMode
+import app.dokinote.engine.DocSession
+import app.dokinote.engine.RenderJob
+import app.dokinote.engine.SearchHit
+import app.dokinote.engine.TileCache
+import app.dokinote.engine.TileKey
+import app.dokinote.engine.TileRenderer
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Reading position: page index and the fraction of that page above the top reading line. */
+data class DocPosition(val page: Int, val offset: Float)
+
+/** A point on a page in page-normalised coordinates. */
+class PagePoint(val page: Int, val u: Float, val v: Float)
+
+/**
+ * The document surface: draws tiles, handles scroll / fling / pinch / double-tap, in two layouts.
+ * CONTINUOUS: fit-width pages stacked vertically; screen = content * zoom - (offX, offY).
+ * PAGED: one fit-page at a time; [panX]/[panY] is its top-left on screen, [slide] the page-turn drag.
+ * Both produce [Frame]s (page rectangles on screen); drawing, tiles and taps only look at frames.
+ * Main thread only.
+ */
+class DocumentView(context: Context) : View(context) {
+    var onPageChanged: (Int) -> Unit = {}
+    var onPositionChanged: (DocPosition) -> Unit = {}
+    /** Single tap: the page point under the finger (null outside pages) and x as a fraction of the width. */
+    var onTap: (PagePoint?, Float) -> Unit = { _, _ -> }
+
+    private class Frame(
+        val page: Int, val left: Float, val top: Float, val width: Float, val height: Float, val current: Boolean,
+    )
+
+    private var session: DocSession? = null
+    private var pageCount = 0
+    private val density = resources.displayMetrics.density
+    private val gap = 8f * density
+
+    // Layout
+    private var laidOut = false
+    private var anchor = DocPosition(0, 0f)
+    private var reportedPage = -1
+    private var zoom = 1f
+    private var topInset = 0
+    private var bottomInset = 0
+    // Continuous: page tops / heights in view px at zoom 1.
+    private var tops = DoubleArray(0)
+    private var heights = DoubleArray(0)
+    private var contentHeight = 0.0
+    private var offX = 0.0
+    private var offY = 0.0
+    // Paged
+    private var current = 0
+    private var panX = 0f
+    private var panY = 0f
+    private var slide = 0f
+
+    // Tiles
+    private val cache = TileCache(
+        min(160, (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass / 2) * 1024 * 1024
+    )
+    private val failed = HashSet<TileKey>()
+    private var submitted: List<TileKey>? = null
+    private var level = 1f
+    private var previousLevel = 0f
+    private val tileListener = object : TileRenderer.Listener {
+        override fun onTile(key: TileKey, bitmap: Bitmap) {
+            cache.put(key, bitmap)
+            invalidate()
+        }
+
+        override fun onTileFailed(key: TileKey) {
+            failed.add(key)
+            invalidate()
+        }
+    }
+
+    // Appearance
+    private val pagePaint = Paint().apply { color = -1 }
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val hitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFD600 }
+    private val activeHitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FF6D00.toInt() }
+    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = 15f * resources.displayMetrics.scaledDensity
+    }
+    private val rect = RectF()
+    private val path = Path()
+    private var highlights: Map<Int, List<SearchHit>> = emptyMap()
+    private var activeHit: SearchHit? = null
+
+    var backdrop: Int = 0xFF202020.toInt()
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    /** Scroll handle colours. */
+    fun setAccent(fill: Int, text: Int) {
+        thumbPaint.color = fill
+        labelPaint.color = text
+        invalidate()
+    }
+
+    var pageTheme: PageTheme = PageTheme.WHITE
+        set(value) {
+            if (field == value) return
+            field = value
+            val filter = when (value) {
+                PageTheme.WHITE -> null
+                PageTheme.SEPIA -> ColorMatrixColorFilter(ColorMatrix().apply { setScale(0.97f, 0.92f, 0.80f, 1f) })
+                // Inverted lightness with hues kept: white paper turns black, black ink light grey.
+                PageTheme.NIGHT -> ColorMatrixColorFilter(
+                    floatArrayOf(
+                        0.5166f, -1.287f, -0.1296f, 0f, 229.5f,
+                        -0.3834f, -0.387f, -0.1296f, 0f, 229.5f,
+                        -0.3834f, -1.287f, 0.7704f, 0f, 229.5f,
+                        0f, 0f, 0f, 1f, 0f,
+                    )
+                )
+            }
+            pagePaint.colorFilter = filter
+            bitmapPaint.colorFilter = filter
+            invalidate()
+        }
+
+    /** AA 8 instead of AA 4. */
+    var sharp: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            session?.renderer?.aaLevel = if (value) 8 else 4
+            dropTiles()
+        }
+
+    var scrollMode: ScrollMode = ScrollMode.CONTINUOUS
+        set(value) {
+            if (field == value) return
+            stopMotion()
+            field = value
+            zoom = 1f
+            offX = 0.0
+            slide = 0f
+            dropTiles()
+            relayout(anchor)
+        }
+
+    // ---------------------------------------------------------------- public actions
+
+    fun setDocument(next: DocSession, start: DocPosition) {
+        if (session === next) return
+        detachSession()
+        session = next
+        pageCount = next.pageCount
+        laidOut = false
+        zoom = 1f
+        offX = 0.0
+        reportedPage = -1
+        highlights = emptyMap()
+        activeHit = null
+        next.renderer.aaLevel = if (sharp) 8 else 4
+        attachSession()
+        dropTiles()
+        relayout(start)
+    }
+
+    /** Space covered by the top and bottom bars; content can always be scrolled clear of it. */
+    fun setReadingInsets(top: Int, bottom: Int) {
+        if (top == topInset && bottom == bottomInset) return
+        topInset = top
+        bottomInset = bottom
+        if (laidOut && scrollMode == ScrollMode.CONTINUOUS) moveTo(anchor.page, anchor.offset)
+    }
+
+    fun goToPage(page: Int, offset: Float = 0f) {
+        stopMotion()
+        if (scrollMode == ScrollMode.PAGED) zoom = 1f
+        moveTo(page, offset)
+    }
+
+    fun turnPage(delta: Int) {
+        if (!laidOut) return
+        if (scrollMode == ScrollMode.PAGED) settle(delta) else goToPage(reportedPage + delta)
+    }
+
+    fun setHighlights(byPage: Map<Int, List<SearchHit>>, active: SearchHit?) {
+        if (byPage === highlights && active === activeHit) return
+        highlights = byPage
+        activeHit = active
+        invalidate()
+    }
+
+    /** Scrolls a search match into view. */
+    fun reveal(hit: SearchHit) {
+        if (!laidOut || hit.quads.size < 8 || hit.page !in 0 until pageCount) return
+        stopMotion()
+        val u = (hit.quads[0] + hit.quads[6]) / 2f
+        val v = (hit.quads[1] + hit.quads[7]) / 2f
+        if (scrollMode == ScrollMode.CONTINUOUS) {
+            offY = (tops[hit.page] + v * heights[hit.page]) * zoom - height * 0.4
+            val x = (u * width * zoom).toDouble()
+            if (x < offX + width * 0.1 || x > offX + width * 0.9) offX = x - width / 2.0
+        } else {
+            if (current != hit.page) {
+                current = hit.page
+                zoom = 1f
+                slide = 0f
+            }
+            panX = width / 2f - u * fitWidth(current) * zoom
+            panY = height * 0.4f - v * fitHeight(current) * zoom
+        }
+        clamp()
+        changed()
+    }
+
+    // ---------------------------------------------------------------- layout
+
+    private fun aspect(page: Int): Double {
+        val s = session ?: return 1.414
+        var w = s.pageWidths[page]
+        var h = s.pageHeights[page]
+        if (w <= 0f || h <= 0f) {
+            w = s.pageWidths[0]
+            h = s.pageHeights[0]
+        }
+        return if (w > 0f && h > 0f) h.toDouble() / w else 1.414
+    }
+
+    private fun fitWidth(page: Int): Float = min(width.toFloat(), (height / aspect(page)).toFloat())
+    private fun fitHeight(page: Int): Float = (fitWidth(page) * aspect(page)).toFloat()
+
+    private fun relayout(at: DocPosition) {
+        anchor = at
+        if (session == null || width == 0 || height == 0) return
+        tops = DoubleArray(pageCount)
+        heights = DoubleArray(pageCount)
+        var y = 0.0
+        for (i in 0 until pageCount) {
+            tops[i] = y
+            heights[i] = width * aspect(i)
+            y += heights[i] + gap
+        }
+        contentHeight = y - gap
+        laidOut = true
+        moveTo(at.page, at.offset)
+    }
+
+    private fun onSizes() {
+        if (!laidOut) return
+        // Most documents have one page size: skip the relayout (and keep any fling going) if nothing moved.
+        val same = (0 until pageCount).all { abs(heights[it] - width * aspect(it)) < 0.5 }
+        if (!same) {
+            scroller.forceFinished(true)
+            relayout(anchor)
+        } else {
+            invalidate()
+        }
+    }
+
+    private fun moveTo(page: Int, offset: Float) {
+        if (!laidOut) {
+            anchor = DocPosition(page, offset)
+            return
+        }
+        val p = page.coerceIn(0, pageCount - 1)
+        if (scrollMode == ScrollMode.CONTINUOUS) {
+            offY = (tops[p] + offset * heights[p]) * zoom - topInset
+        } else {
+            current = p
+            slide = 0f
+        }
+        clamp()
+        changed()
+    }
+
+    private fun scrollRange(): Double = contentHeight * zoom + topInset + bottomInset - height
+
+    private fun clampAxis(position: Float, size: Float, view: Int): Float =
+        if (size <= view) (view - size) / 2f else position.coerceIn(view - size, 0f)
+
+    private fun clamp() {
+        if (!laidOut) return
+        if (scrollMode == ScrollMode.CONTINUOUS) {
+            offX = offX.coerceIn(0.0, max(0.0, width * (zoom - 1.0)))
+            val range = scrollRange()
+            offY = if (range <= 0) {
+                // Short document: centre it between the bars.
+                -topInset + range / 2
+            } else {
+                offY.coerceIn(-topInset.toDouble(), -topInset + range)
+            }
+        } else {
+            panX = clampAxis(panX, fitWidth(current) * zoom, width)
+            panY = clampAxis(panY, fitHeight(current) * zoom, height)
+        }
+    }
+
+    private fun pageAt(contentY: Double): Int {
+        val i = tops.binarySearch(contentY)
+        return (if (i >= 0) i else -i - 2).coerceIn(0, tops.size - 1)
+    }
+
+    /** Continuous mode: the page with the most visible height below the top bar; the earlier one wins a tie. */
+    private fun mainPage(): Int {
+        var best = pageAt((offY + topInset) / zoom)
+        var bestVisible = 0.0
+        var i = best
+        while (i < pageCount) {
+            val top = tops[i] * zoom - offY
+            if (top >= height) break
+            val visible = min(top + heights[i] * zoom, height.toDouble()) - max(top, topInset.toDouble())
+            if (visible > bestVisible + 1) {
+                best = i
+                bestVisible = visible
+            }
+            i++
+        }
+        return best
+    }
+
+    /** After any movement: remember the position, report it, redraw. */
+    private fun changed() {
+        if (!laidOut) return
+        val page: Int
+        if (scrollMode == ScrollMode.CONTINUOUS) {
+            val line = (offY + topInset) / zoom
+            val first = pageAt(line)
+            anchor = DocPosition(first, ((line - tops[first]) / heights[first]).toFloat())
+            page = when {
+                offY <= -topInset + 1 -> 0
+                offY >= -topInset + scrollRange() - 1 -> pageCount - 1
+                else -> mainPage()
+            }
+        } else {
+            anchor = DocPosition(current, 0f)
+            page = current
+        }
+        if (page != reportedPage) {
+            reportedPage = page
+            onPageChanged(page)
+        }
+        onPositionChanged(anchor)
+        showThumb()
+        invalidate()
+    }
+
+    private fun frames(): List<Frame> {
+        val out = ArrayList<Frame>(6)
+        if (!laidOut) return out
+        if (scrollMode == ScrollMode.CONTINUOUS) {
+            var i = pageAt(offY / zoom)
+            while (i < pageCount) {
+                val top = (tops[i] * zoom - offY).toFloat()
+                if (top >= height) break
+                val h = (heights[i] * zoom).toFloat()
+                if (top + h > 0) out.add(Frame(i, (-offX).toFloat(), top, width * zoom, h, true))
+                i++
+            }
+        } else {
+            out.add(
+                Frame(current, panX + slide, panY, fitWidth(current) * zoom, fitHeight(current) * zoom, true)
+            )
+            if (slide > 0f && current > 0) out.add(restingFrame(current - 1, slide - width - gap))
+            if (slide < 0f && current < pageCount - 1) out.add(restingFrame(current + 1, slide + width + gap))
+        }
+        return out
+    }
+
+    /** A neighbouring page in paged mode: fit-page, centred, shifted horizontally. */
+    private fun restingFrame(page: Int, shift: Float): Frame {
+        val w = fitWidth(page)
+        val h = fitHeight(page)
+        return Frame(page, shift + (width - w) / 2f, (height - h) / 2f, w, h, false)
+    }
+
+    // ---------------------------------------------------------------- drawing and tiles
+
+    private fun levelFor(z: Float): Float = LEVELS.firstOrNull { it >= z * 0.92f } ?: LEVELS.last()
+
+    private fun rasterWidth(page: Int, atLevel: Float): Int {
+        val base = if (scrollMode == ScrollMode.CONTINUOUS) width.toFloat() else fitWidth(page)
+        return (base * atLevel).roundToInt().coerceAtLeast(1)
+    }
+
+    private fun rasterHeight(page: Int, rasterWidth: Int): Int =
+        (rasterWidth * aspect(page)).roundToInt().coerceAtLeast(1)
+
+    private fun previewKey(page: Int): TileKey {
+        val ratio = aspect(page)
+        var w = min(width / 2, 480).coerceAtLeast(1)
+        var h = (w * ratio).roundToInt().coerceAtLeast(1)
+        if (h > 1400) {
+            h = 1400
+            w = (h / ratio).roundToInt().coerceAtLeast(1)
+        }
+        return TileKey(page, w, h, -1, 0)
+    }
+
+    private fun want(jobs: LinkedHashMap<TileKey, RenderJob>, key: TileKey, priority: Float) {
+        if (key in failed || key in jobs || cache.get(key) != null) return
+        jobs[key] = if (key.col < 0) {
+            RenderJob(key, 0, 0, key.width, key.height, priority)
+        } else {
+            val x = key.col * TILE
+            val y = key.row * TILE
+            RenderJob(key, x, y, min(TILE, key.width - x), min(TILE, key.height - y), priority)
+        }
+    }
+
+    /** Calls [action] for each tile of [f] (rasterised at rw x rh) within the view grown by [margin] px. */
+    private inline fun tiles(f: Frame, rw: Int, rh: Int, margin: Float, action: (TileKey) -> Unit) {
+        val sx = f.width / rw
+        val sy = f.height / rh
+        val left = max(0f, -f.left)
+        val right = min(f.width, width - f.left)
+        val top = max(0f, -margin - f.top)
+        val bottom = min(f.height, height + margin - f.top)
+        if (right <= left || bottom <= top) return
+        val lastCol = (rw - 1) / TILE
+        val lastRow = (rh - 1) / TILE
+        val c0 = (left / sx / TILE).toInt().coerceIn(0, lastCol)
+        val c1 = ((right / sx - 0.01f) / TILE).toInt().coerceIn(0, lastCol)
+        val r0 = (top / sy / TILE).toInt().coerceIn(0, lastRow)
+        val r1 = ((bottom / sy - 0.01f) / TILE).toInt().coerceIn(0, lastRow)
+        for (row in r0..r1) for (col in c0..c1) action(TileKey(f.page, rw, rh, col, row))
+    }
+
+    private fun drawTile(canvas: Canvas, f: Frame, key: TileKey, bitmap: Bitmap) {
+        val sx = f.width / key.width
+        val sy = f.height / key.height
+        val x = key.col * TILE
+        val y = key.row * TILE
+        rect.set(
+            f.left + x * sx, f.top + y * sy,
+            f.left + (x + bitmap.width) * sx, f.top + (y + bitmap.height) * sy,
+        )
+        canvas.drawBitmap(bitmap, null, rect, bitmapPaint)
+    }
+
+    private fun drawPage(canvas: Canvas, f: Frame, jobs: LinkedHashMap<TileKey, RenderJob>) {
+        rect.set(f.left, f.top, f.left + f.width, f.top + f.height)
+        canvas.drawRect(rect, pagePaint)
+        val target = if (f.current) level else 1f
+        val rw = rasterWidth(f.page, target)
+        val rh = rasterHeight(f.page, rw)
+        var missing = false
+        tiles(f, rw, rh, 0f) { if (cache.get(it) == null) missing = true }
+
+        val preview = previewKey(f.page)
+        if (missing) {
+            // Stand-ins underneath: the low-res page, then sharper tiles left over from the last zoom level.
+            cache.get(preview)?.let {
+                rect.set(f.left, f.top, f.left + f.width, f.top + f.height)
+                canvas.drawBitmap(it, null, rect, bitmapPaint)
+            }
+            if (f.current && previousLevel > 0f && previousLevel != target) {
+                val ow = rasterWidth(f.page, previousLevel)
+                tiles(f, ow, rasterHeight(f.page, ow), 0f) { key ->
+                    cache.get(key)?.let { drawTile(canvas, f, key, it) }
+                }
+            }
+        }
+        want(jobs, preview, if (missing) 0f else 3f)
+        tiles(f, rw, rh, 0f) { key ->
+            val bitmap = cache.get(key)
+            if (bitmap != null) {
+                drawTile(canvas, f, key, bitmap)
+            } else {
+                val cy = f.top + (key.row + 0.5f) * TILE * f.height / rh
+                want(jobs, key, 1f + abs(cy - height / 2f) / height)
+            }
+        }
+
+        highlights[f.page]?.forEach { hit ->
+            path.reset()
+            val q = hit.quads
+            var k = 0
+            while (k + 7 < q.size) {
+                path.moveTo(f.left + q[k] * f.width, f.top + q[k + 1] * f.height)
+                path.lineTo(f.left + q[k + 2] * f.width, f.top + q[k + 3] * f.height)
+                path.lineTo(f.left + q[k + 6] * f.width, f.top + q[k + 7] * f.height)
+                path.lineTo(f.left + q[k + 4] * f.width, f.top + q[k + 5] * f.height)
+                path.close()
+                k += 8
+            }
+            canvas.drawPath(path, if (hit === activeHit) activeHitPaint else hitPaint)
+        }
+    }
+
+    /** Low-priority work for what is likely to be shown next. */
+    private fun prefetch(visible: List<Frame>, jobs: LinkedHashMap<TileKey, RenderJob>) {
+        if (visible.isEmpty()) return
+        if (scrollMode == ScrollMode.CONTINUOUS) {
+            val first = visible.first().page
+            val last = visible.last().page
+            for (p in intArrayOf(last + 1, first - 1, last + 2)) {
+                if (p in 0 until pageCount) want(jobs, previewKey(p), 4f)
+            }
+            for (f in visible) {
+                val rw = rasterWidth(f.page, level)
+                tiles(f, rw, rasterHeight(f.page, rw), height / 2f) { want(jobs, it, 5f) }
+            }
+        } else {
+            for (p in intArrayOf(current + 1, current - 1)) {
+                if (p !in 0 until pageCount) continue
+                want(jobs, previewKey(p), 4f)
+                val f = restingFrame(p, 0f)
+                val rw = rasterWidth(p, 1f)
+                tiles(f, rw, rasterHeight(p, rw), 0f) { want(jobs, it, 5f) }
+            }
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(backdrop)
+        val s = session ?: return
+        if (!laidOut) return
+        // The render resolution is frozen while a zoom gesture or animation is running.
+        if (!scaling && zoomAnimator?.isStarted != true) {
+            val next = levelFor(zoom)
+            if (next != level) {
+                previousLevel = level
+                level = next
+            }
+        }
+        val visible = frames()
+        val jobs = LinkedHashMap<TileKey, RenderJob>()
+        for (f in visible) drawPage(canvas, f, jobs)
+        prefetch(visible, jobs)
+        val keys = ArrayList(jobs.keys)
+        if (keys != submitted) {
+            submitted = keys
+            s.renderer.submit(ArrayList(jobs.values))
+        }
+        drawThumb(canvas)
+    }
+
+    private fun dropTiles() {
+        cache.evictAll()
+        failed.clear()
+        submitted = null
+        previousLevel = 0f
+        invalidate()
+    }
+
+    // ---------------------------------------------------------------- scroll handle (continuous mode)
+
+    private var movedAt = 0L
+    private var draggingThumb = false
+    private var thumbGrab = 0f
+    private val thumbWidth = 6f * density
+    private val thumbHeight = 56f * density
+    private val thumbTouch = 40f * density
+    private val hideThumb = Runnable { invalidate() }
+    private var exclusion = Rect()
+
+    private fun thumbUsable() =
+        laidOut && scrollMode == ScrollMode.CONTINUOUS && pageCount > 3 && scrollRange() > height * 2
+
+    private fun thumbVisible() =
+        thumbUsable() && (draggingThumb || SystemClock.uptimeMillis() - movedAt < THUMB_MS)
+
+    private fun thumbTrack(): Float = (height - topInset - bottomInset - thumbHeight).coerceAtLeast(1f)
+
+    private fun thumbTop(): Float =
+        topInset + ((offY + topInset) / scrollRange()).toFloat().coerceIn(0f, 1f) * thumbTrack()
+
+    private fun showThumb() {
+        movedAt = SystemClock.uptimeMillis()
+        removeCallbacks(hideThumb)
+        postDelayed(hideThumb, THUMB_MS + 50)
+    }
+
+    private fun drawThumb(canvas: Canvas) {
+        val next = Rect()
+        if (thumbVisible()) {
+            val top = thumbTop()
+            val right = width - 3f * density
+            val w = if (draggingThumb) thumbWidth * 1.8f else thumbWidth
+            rect.set(right - w, top, right, top + thumbHeight)
+            canvas.drawRoundRect(rect, w / 2, w / 2, thumbPaint)
+            // Keep the system back gesture off the handle.
+            next.set((width - thumbTouch).toInt(), top.toInt(), width, (top + thumbHeight).toInt())
+            if (draggingThumb) {
+                val label = "${reportedPage + 1}"
+                val half = max(24f * density, labelPaint.measureText(label) / 2 + 14f * density)
+                val cx = right - thumbTouch - half
+                val cy = top + thumbHeight / 2
+                rect.set(cx - half, cy - 20f * density, cx + half, cy + 20f * density)
+                canvas.drawRoundRect(rect, 20f * density, 20f * density, thumbPaint)
+                canvas.drawText(label, cx, cy - (labelPaint.ascent() + labelPaint.descent()) / 2, labelPaint)
+            }
+        }
+        if (next != exclusion) {
+            exclusion = next
+            post { systemGestureExclusionRects = if (next.isEmpty) emptyList() else listOf(next) }
+        }
+    }
+
+    private fun handleThumb(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (!thumbVisible()) return false
+            val top = thumbTop()
+            val slack = thumbTouch / 3
+            if (e.x < width - thumbTouch || e.y < top - slack || e.y > top + thumbHeight + slack) return false
+            stopMotion()
+            draggingThumb = true
+            thumbGrab = e.y - top
+            invalidate()
+            return true
+        }
+        if (!draggingThumb) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val fraction = ((e.y - thumbGrab - topInset) / thumbTrack()).coerceIn(0f, 1f)
+                offY = -topInset + fraction * scrollRange()
+                clamp()
+                changed()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                draggingThumb = false
+                showThumb()
+                invalidate()
+            }
+        }
+        return true
+    }
+
+    // ---------------------------------------------------------------- gestures
+
+    private val scroller = OverScroller(context)
+    private var zoomAnimator: ValueAnimator? = null
+    private var turnAnimator: ValueAnimator? = null
+    private var scaling = false
+    private var multiTouch = false
+    private var stoppedFling = false
+    private var quickScaled = false
+    private var focusX = 0f
+    private var focusY = 0f
+    private var doubleTapX = 0f
+    private var doubleTapY = 0f
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val turnVelocity = 400f * density
+
+    private val scaleDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                stopMotion()
+                scaling = true
+                slide = 0f
+                focusX = detector.focusX
+                focusY = detector.focusY
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                quickScaled = true
+                // Two-finger drag moves the page while zooming.
+                pan(focusX - detector.focusX, focusY - detector.focusY)
+                focusX = detector.focusX
+                focusY = detector.focusY
+                setZoom(zoom * detector.scaleFactor, focusX, focusY)
+                return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                scaling = false
+                if (zoom < 1.04f) setZoom(1f, focusX, focusY)
+                invalidate()
+            }
+        },
+    )
+
+    private val gestures = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean {
+                stoppedFling = !scroller.isFinished
+                scroller.forceFinished(true)
+                zoomAnimator?.cancel()
+                return true
+            }
+
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+                if (scaleDetector.isInProgress) return false
+                if (scrollMode == ScrollMode.CONTINUOUS) pan(distanceX, distanceY)
+                else pagedDrag(distanceX, distanceY)
+                return true
+            }
+
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (multiTouch) return false
+                fling(velocityX, velocityY)
+                return true
+            }
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                tap(e.x, e.y)
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                doubleTapX = e.x
+                doubleTapY = e.y
+                quickScaled = false
+                return true
+            }
+
+            override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+                // Zoom on release; double-tap-and-drag is handled by the scale detector instead.
+                if (e.actionMasked == MotionEvent.ACTION_UP && !quickScaled && !multiTouch &&
+                    hypot(e.x - doubleTapX, e.y - doubleTapY) < slop * 2
+                ) {
+                    animateZoom(if (zoom > 1.05f) 1f else DOUBLE_TAP_ZOOM, e.x, e.y)
+                }
+                return true
+            }
+        },
+    ).apply { setIsLongpressEnabled(false) }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!laidOut) return false
+        if (handleThumb(event)) return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                multiTouch = false
+                finishTurn()
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> multiTouch = true
+        }
+        scaleDetector.onTouchEvent(event)
+        gestures.onTouchEvent(event)
+        val ended = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+        if (ended && scrollMode == ScrollMode.PAGED && slide != 0f && turnAnimator == null) {
+            settle(if (slide < -width * 0.25f) 1 else if (slide > width * 0.25f) -1 else 0)
+        }
+        return true
+    }
+
+    private fun tap(x: Float, y: Float) {
+        if (stoppedFling || width == 0) return
+        val f = frames().firstOrNull { x >= it.left && x <= it.left + it.width && y >= it.top && y <= it.top + it.height }
+        val point = f?.let { PagePoint(it.page, (x - it.left) / it.width, (y - it.top) / it.height) }
+        onTap(point, x / width)
+    }
+
+    private fun pan(dx: Float, dy: Float) {
+        if (scrollMode == ScrollMode.CONTINUOUS) {
+            offX += dx
+            offY += dy
+        } else {
+            panX -= dx
+            panY -= dy
+        }
+        clamp()
+        changed()
+    }
+
+    private fun limitSlide(value: Float): Float = when {
+        current == 0 && value > 0f -> 0f
+        current == pageCount - 1 && value < 0f -> 0f
+        else -> value.coerceIn(-(width + gap), width + gap)
+    }
+
+    /** Paged mode: pan the zoomed page first; what is left over horizontally drags to the next page. */
+    private fun pagedDrag(dx: Float, dy: Float) {
+        if (slide != 0f) {
+            val next = slide - dx
+            slide = if ((next > 0f) != (slide > 0f)) 0f else limitSlide(next)
+        } else {
+            val before = panX
+            panX -= dx
+            panY -= dy
+            clamp()
+            val rest = dx - (before - panX)
+            if (abs(rest) > 0.5f && abs(dx) > abs(dy)) slide = limitSlide(-rest)
+        }
+        invalidate()
+    }
+
+    private fun fling(vx: Float, vy: Float) {
+        if (scrollMode == ScrollMode.CONTINUOUS) {
+            val range = scrollRange()
+            val maxX = max(0.0, width * (zoom - 1.0)).toInt()
+            val minY = -topInset
+            val maxY = if (range > 0) (-topInset + range).toInt() else minY
+            if (range <= 0 && maxX == 0) return
+            val startY = if (range > 0) offY.toInt() else minY
+            scroller.fling(offX.toInt(), startY, -vx.toInt(), -vy.toInt(), 0, maxX, minY, maxY)
+            // A short document stays centred: clamp() overrides y while x flings.
+            postInvalidateOnAnimation()
+        } else if (slide != 0f) {
+            val direction = when {
+                vx < -turnVelocity -> if (slide < 0f) 1 else 0
+                vx > turnVelocity -> if (slide > 0f) -1 else 0
+                slide < -width * 0.25f -> 1
+                slide > width * 0.25f -> -1
+                else -> 0
+            }
+            settle(direction)
+        } else if (zoom > 1.01f) {
+            val w = fitWidth(current) * zoom
+            val h = fitHeight(current) * zoom
+            val minX = if (w > width) (width - w).toInt() else panX.toInt()
+            val maxX = if (w > width) 0 else panX.toInt()
+            val minY = if (h > height) (height - h).toInt() else panY.toInt()
+            val maxY = if (h > height) 0 else panY.toInt()
+            scroller.fling(panX.toInt(), panY.toInt(), vx.toInt(), vy.toInt(), minX, maxX, minY, maxY)
+            postInvalidateOnAnimation()
+        }
+    }
+
+    override fun computeScroll() {
+        if (!scroller.computeScrollOffset()) return
+        if (scrollMode == ScrollMode.CONTINUOUS) {
+            offX = scroller.currX.toDouble()
+            offY = scroller.currY.toDouble()
+        } else {
+            panX = scroller.currX.toFloat()
+            panY = scroller.currY.toFloat()
+        }
+        clamp()
+        changed()
+        postInvalidateOnAnimation()
+    }
+
+    private fun setZoom(value: Float, fx: Float, fy: Float) {
+        if (!laidOut) return
+        val z = value.coerceIn(1f, MAX_ZOOM)
+        // Keep the document point under (fx, fy) where it is.
+        if (scrollMode == ScrollMode.CONTINUOUS) {
+            val cx = (fx + offX) / zoom
+            val cy = (fy + offY) / zoom
+            zoom = z
+            offX = cx * z - fx
+            offY = cy * z - fy
+        } else {
+            val u = (fx - panX) / zoom
+            val v = (fy - panY) / zoom
+            zoom = z
+            panX = fx - u * z
+            panY = fy - v * z
+        }
+        clamp()
+        changed()
+    }
+
+    private fun animateZoom(target: Float, fx: Float, fy: Float) {
+        stopMotion()
+        val animator = ValueAnimator.ofFloat(zoom, target)
+        animator.duration = 250
+        animator.interpolator = DecelerateInterpolator()
+        animator.addUpdateListener { setZoom(it.animatedValue as Float, fx, fy) }
+        animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                zoomAnimator = null
+                invalidate()
+            }
+        })
+        zoomAnimator = animator
+        animator.start()
+    }
+
+    /** Paged mode: animate to the previous (-1), same (0) or next (+1) page. */
+    private fun settle(direction: Int) {
+        finishTurn()
+        val step = if ((direction > 0 && current >= pageCount - 1) || (direction < 0 && current <= 0)) 0 else direction
+        val end = if (step > 0) -(width + gap) else if (step < 0) width + gap else 0f
+        val animator = ValueAnimator.ofFloat(slide, end)
+        animator.duration = 220
+        animator.interpolator = DecelerateInterpolator()
+        animator.addUpdateListener {
+            slide = it.animatedValue as Float
+            invalidate()
+        }
+        animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                turnAnimator = null
+                if (step != 0) {
+                    current += step
+                    zoom = 1f
+                }
+                slide = 0f
+                clamp()
+                changed()
+            }
+        })
+        turnAnimator = animator
+        animator.start()
+    }
+
+    /** Jumps a running page turn to its end. */
+    private fun finishTurn() {
+        turnAnimator?.end()
+    }
+
+    private fun stopMotion() {
+        scroller.forceFinished(true)
+        zoomAnimator?.cancel()
+        finishTurn()
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
+    private fun attachSession() {
+        val s = session ?: return
+        s.renderer.listener = tileListener
+        s.onSizesChanged = { onSizes() }
+    }
+
+    private fun detachSession() {
+        val s = session ?: return
+        s.renderer.submit(emptyList())
+        s.renderer.listener = null
+        s.onSizesChanged = null
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        stopMotion()
+        dropTiles()
+        relayout(anchor)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        attachSession()
+        submitted = null
+        invalidate()
+    }
+
+    /** In the background keep only the tiles used last (what was on screen). */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) {
+            cache.trimToSize(cache.maxSize() / 4)
+            submitted = null
+        } else {
+            invalidate()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopMotion()
+        removeCallbacks(hideThumb)
+        detachSession()
+        dropTiles()
+        super.onDetachedFromWindow()
+    }
+
+    private companion object {
+        const val TILE = 512
+        const val MAX_ZOOM = 12f
+        const val DOUBLE_TAP_ZOOM = 2.5f
+        const val THUMB_MS = 1500L
+        val LEVELS = floatArrayOf(1f, 1.5f, 2f, 3f, 4f, 6f, 8f, 12f)
+    }
+}

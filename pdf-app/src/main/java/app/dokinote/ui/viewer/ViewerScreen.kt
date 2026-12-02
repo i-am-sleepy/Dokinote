@@ -1,0 +1,339 @@
+package app.dokinote.ui.viewer
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import app.dokinote.AppViewModel
+import app.dokinote.DocState
+import app.dokinote.ViewerModel
+import app.dokinote.data.DocActions
+import app.dokinote.data.PageTheme
+import app.dokinote.data.ScrollMode
+import app.dokinote.engine.DocSession
+import app.dokinote.engine.SearchHit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private enum class Panel { NONE, CONTENTS, OPTIONS, JUMP, DETAILS }
+
+/** In-document search state; the search itself runs in [Reader]. */
+class SearchState {
+    var open by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var hits by mutableStateOf<List<SearchHit>>(emptyList())
+    var active by mutableStateOf<SearchHit?>(null)
+    var running by mutableStateOf(false)
+    var finished by mutableStateOf(false)
+}
+
+private const val MAX_HITS = 1000
+
+@Composable
+fun ViewerScreen(vm: AppViewModel, model: ViewerModel, onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        when (val state = model.state) {
+            DocState.Loading -> LoadingPane(model.ref.name, onBack)
+            is DocState.Password -> PasswordPane(model.ref.name, state.wrong, { vm.load(model, it) }, onBack)
+            is DocState.Failed -> FailedPane(model.ref.name, state.message, onBack)
+            is DocState.Ready -> key(state.session) { Reader(vm, model, state.session, onBack) }
+        }
+    }
+}
+
+private tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}
+
+@Composable
+private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    val prefs = vm.prefs
+    val scope = rememberCoroutineScope()
+    val pages = session.pageCount
+
+    var view by remember { mutableStateOf<DocumentView?>(null) }
+    var chrome by rememberSaveable { mutableStateOf(true) }
+    var page by remember { mutableIntStateOf(model.page) }
+    var panel by remember { mutableStateOf(Panel.NONE) }
+    var topHeight by remember { mutableIntStateOf(0) }
+    var bottomHeight by remember { mutableIntStateOf(0) }
+    var linkToOpen by remember { mutableStateOf<String?>(null) }
+    val search = remember { SearchState() }
+
+    // Immersive reading: the system bars follow the app bars.
+    val root = LocalView.current
+    val window = context.activity()?.window
+    val showBars = chrome || search.open
+    LaunchedEffect(showBars) {
+        if (window != null) {
+            val bars = WindowCompat.getInsetsController(window, root)
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (showBars) bars.show(WindowInsetsCompat.Type.systemBars())
+            else bars.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (window != null) {
+                WindowCompat.getInsetsController(window, root).show(WindowInsetsCompat.Type.systemBars())
+            }
+            vm.savePosition(model)
+        }
+    }
+
+    fun closeSearch() {
+        search.open = false
+        search.query = ""
+        focus.clearFocus()
+    }
+    BackHandler(enabled = search.open) { closeSearch() }
+
+    // Page by page from the current one, wrapping around; results appear as they are found.
+    LaunchedEffect(search.open, search.query) {
+        search.hits = emptyList()
+        search.active = null
+        search.running = false
+        search.finished = false
+        val needle = search.query.trim()
+        if (!search.open || needle.isEmpty()) return@LaunchedEffect
+        delay(350)
+        search.running = true
+        val start = page.coerceIn(0, pages - 1)
+        val before = ArrayList<SearchHit>()
+        val after = ArrayList<SearchHit>()
+        for (k in 0 until pages) {
+            val p = (start + k) % pages
+            val found = try {
+                session.searchPage(p, needle)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            if (found.isEmpty()) continue
+            if (p >= start) after.addAll(found) else before.addAll(found)
+            search.hits = before + after
+            if (search.active == null) {
+                search.active = found[0]
+                view?.reveal(found[0])
+            }
+            if (before.size + after.size >= MAX_HITS) break
+        }
+        search.running = false
+        search.finished = true
+    }
+
+    fun stepMatch(delta: Int) {
+        val hits = search.hits
+        if (hits.isEmpty()) return
+        val next = hits[(hits.indexOf(search.active) + delta).mod(hits.size)]
+        search.active = next
+        view?.reveal(next)
+    }
+
+    fun tapped(target: DocumentView, point: PagePoint?, x: Float) {
+        scope.launch {
+            val link = if (point == null) null else try {
+                session.links(point.page).firstOrNull { it.contains(point.u, point.v) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            val external = link?.uri
+            val paged = prefs.scrollMode == ScrollMode.PAGED
+            if (external != null) {
+                linkToOpen = external
+            } else if (link != null && link.page >= 0) {
+                target.goToPage(link.page, link.y)
+            } else if (!search.open) {
+                // Page-by-page mode: the outer edges turn pages.
+                if (paged && x < 0.18f) target.turnPage(-1)
+                else if (paged && x > 0.82f) target.turnPage(1)
+                else { chrome = !chrome }
+            }
+        }
+    }
+
+    val colors = MaterialTheme.colorScheme
+    val backdrop = if (prefs.pageTheme == PageTheme.NIGHT) Color(0xFF181818) else colors.surfaceContainerHighest
+    val grouped = remember(search.hits) { search.hits.groupBy { it.page } }
+
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { ctx ->
+                DocumentView(ctx).also { v ->
+                    v.onPageChanged = { page = it }
+                    v.onPositionChanged = {
+                        model.page = it.page
+                        model.offset = it.offset
+                    }
+                    v.onTap = { point, x -> tapped(v, point, x) }
+                    v.scrollMode = prefs.scrollMode
+                    v.setDocument(session, DocPosition(model.page, model.offset))
+                    view = v
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            update = { v ->
+                v.backdrop = backdrop.toArgb()
+                v.setAccent(colors.primary.toArgb(), colors.onPrimary.toArgb())
+                v.pageTheme = prefs.pageTheme
+                v.sharp = prefs.sharpRendering
+                v.keepScreenOn = prefs.keepScreenOn
+                v.setReadingInsets(topHeight, bottomHeight)
+                v.scrollMode = prefs.scrollMode
+                v.setHighlights(grouped, search.active)
+            },
+        )
+
+        AnimatedVisibility(
+            visible = showBars,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = slideInVertically { -it } + fadeIn(),
+            exit = slideOutVertically { -it } + fadeOut(),
+        ) {
+            Box(Modifier.onSizeChanged { if (it.height > topHeight) topHeight = it.height }) {
+                if (search.open) {
+                    SearchBar(search, onClose = { closeSearch() }, onStep = { stepMatch(it) })
+                } else {
+                    ViewerTopBar(
+                        title = model.ref.name,
+                        subtitle = "Page ${page + 1} of $pages",
+                        onBack = onBack,
+                        onSearch = { search.open = true },
+                        onJump = { panel = Panel.JUMP },
+                        onShare = { DocActions.share(context, session.file, model.ref.name) },
+                        onPrint = { context.activity()?.let { DocActions.print(it, session.file, model.ref.name) } },
+                        onDetails = { panel = Panel.DETAILS },
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = chrome && !search.open,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            Box(Modifier.onSizeChanged { if (it.height > bottomHeight) bottomHeight = it.height }) {
+                ViewerBottomBar(
+                    prefs = prefs,
+                    page = page,
+                    pages = pages,
+                    onScrub = { view?.goToPage(it) },
+                    onContents = { panel = Panel.CONTENTS },
+                    onOptions = { panel = Panel.OPTIONS },
+                )
+            }
+        }
+
+        // Page number while reading with the bars hidden.
+        var pill by remember { mutableStateOf(false) }
+        LaunchedEffect(page) {
+            pill = true
+            delay(1200)
+            pill = false
+        }
+        AnimatedVisibility(
+            visible = pill && !showBars,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Surface(shape = CircleShape, color = colors.inverseSurface.copy(alpha = 0.88f)) {
+                Text(
+                    "${page + 1} / $pages", color = colors.inverseOnSurface,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+
+    when (panel) {
+        Panel.NONE -> Unit
+        Panel.CONTENTS -> ContentsSheet(session, page, onDismiss = { panel = Panel.NONE }) { item ->
+            panel = Panel.NONE
+            view?.goToPage(item.page, item.y)
+        }
+        Panel.OPTIONS -> OptionsSheet(prefs) { panel = Panel.NONE }
+        Panel.JUMP -> JumpDialog(pages, onDismiss = { panel = Panel.NONE }) {
+            panel = Panel.NONE
+            view?.goToPage(it)
+        }
+        Panel.DETAILS -> DetailsDialog(session, model.ref.name) { panel = Panel.NONE }
+    }
+
+    linkToOpen?.let { link ->
+        AlertDialog(
+            onDismissRequest = { linkToOpen = null },
+            title = { Text("Open link?") },
+            text = { Text(link, maxLines = 8) },
+            confirmButton = {
+                TextButton(onClick = {
+                    linkToOpen = null
+                    openLink(context, link)
+                }) { Text("Open") }
+            },
+            dismissButton = { TextButton(onClick = { linkToOpen = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Links come from untrusted files: only everyday schemes are handed to other apps. */
+private fun openLink(context: Context, link: String) {
+    val uri = Uri.parse(link)
+    val allowed = uri.scheme?.lowercase() in setOf("http", "https", "mailto", "tel")
+    val opened = allowed && runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }.isSuccess
+    if (!opened) Toast.makeText(context, "This link cannot be opened", Toast.LENGTH_SHORT).show()
+}
