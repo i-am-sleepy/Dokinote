@@ -327,16 +327,31 @@ class DocView(context: Context) : View(context) {
     fun uno(cmd: String) {
         lastEditAt = SystemClock.uptimeMillis()
         client?.uno(cmd)
+        scheduleRefresh()
+    }
+
+    private val refreshRunnable = Runnable {
+        editEpoch++
+        pump()
+        invalidate()
+    }
+
+    /** Whatever the engine did after the last edit command, repaint once it has had time to settle (some commands send no notification). */
+    private fun scheduleRefresh() {
+        removeCallbacks(refreshRunnable)
+        postDelayed(refreshRunnable, 250)
     }
 
     private fun typed(s: String) {
         lastEditAt = SystemClock.uptimeMillis()
         client?.text(s)
+        scheduleRefresh()
     }
 
     private fun special(code: Int) {
         lastEditAt = SystemClock.uptimeMillis()
         client?.key(code)
+        scheduleRefresh()
     }
 
     private fun handleKey(keyCode: Int): Boolean {
@@ -489,6 +504,14 @@ class DocView(context: Context) : View(context) {
             5 -> {
                 caretOn = payload != "false"
                 invalidate()
+            }
+            16 -> {
+                // a command we sent has finished (underline, bold, undo...): the visible tiles may have changed
+                if (editMode) {
+                    editEpoch++
+                    pump()
+                    invalidate()
+                }
             }
             13 -> {
                 val m = Regex("(\\d+)\\s*,\\s*(\\d+)").find(payload)

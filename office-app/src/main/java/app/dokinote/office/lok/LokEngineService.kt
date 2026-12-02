@@ -30,7 +30,7 @@ class LokEngineService : Service() {
     private var big: ByteBuffer? = null
     private var currentPart = -1
     @Volatile private var uiReply: Messenger? = null
-    private val forwarded = setOf(0, 1, 2, 3, 4, 5, 13)
+    private val forwarded = setOf(0, 1, 2, 3, 4, 5, 13, 16)
     private val docCb = Document.MessageCallback { signal, payload ->
         if (signal in forwarded) {
             val b = Bundle()
@@ -66,7 +66,7 @@ class LokEngineService : Service() {
             EngProto.UNO -> {
                 val cmd = m.data.getString("cmd") ?: ""
                 val args = m.data.getString("args") ?: ""
-                worker.execute { try { doc?.postUnoCommand(cmd, args, false) } catch (t: Throwable) { /* ignore */ } }
+                worker.execute { try { doc?.postUnoCommand(cmd, args, true) } catch (t: Throwable) { /* ignore */ } }
             }
             EngProto.ZOOM -> {
                 val tw = m.data.getInt("tw")
