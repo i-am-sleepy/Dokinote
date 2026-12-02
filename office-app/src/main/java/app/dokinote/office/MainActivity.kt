@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dokinote.office.compat.FontCatalog
+import app.dokinote.office.compat.FontInstaller
 import app.dokinote.office.viewer.ViewerActivity
 import java.io.File
 
@@ -145,9 +147,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun removeAddedFonts() {
-        val files = fontDir().listFiles()?.filter { it.name.startsWith("added_") } ?: emptyList()
-        for (f in files) f.delete()
-        appendLog("removed ${files.size} added font file(s)")
+        val files = FontInstaller.dir(this).listFiles()?.filter { it.name.startsWith("added_") }?.sortedBy { it.name } ?: emptyList()
+        if (files.isEmpty()) {
+            appendLog("no added fonts")
+            return
+        }
+        val names = files.map { it.name.removePrefix("added_") }.toTypedArray()
+        val checked = BooleanArray(files.size)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Remove which added fonts?")
+            .setMultiChoiceItems(names, checked) { _, i, c -> checked[i] = c }
+            .setPositiveButton("Remove") { _, _ ->
+                var n = 0
+                for (i in files.indices) if (checked[i] && files[i].delete()) n++
+                FontCatalog.invalidate()
+                appendLog("removed $n font file(s)")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

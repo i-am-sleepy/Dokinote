@@ -81,6 +81,11 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 - 0.3.0 editing v0 (UNTESTED): toolbar Edit/B/I/U/Undo/Redo/Save in the viewer for text documents. Edit mode: tap = caret, long-press = select word, soft keyboard types through key events (composing text is typed and replaced in place), caret/selection drawn from engine callbacks, tiles refreshed per edit epoch (stale tiles stay visible until the new ones arrive; tile-invalidation callbacks are not relied on). Save = engine `saveAs` docx into the cache, then the user picks where to keep the copy (original is never overwritten). This is the baseline for round-trip tests; the merge-based preservation (docs/OFFICE_COMPAT_LAYER.md L3) is not built yet.
 - Access tokens: the user's token expired once during this work; a new one was supplied (never stored in files or memory).
 
+## 2026-12-02: fonts confirmed, analyzer bug
+- CONFIRMED by the user: after installing the real SutonnyOMJ font with "Add fonts", the Bengali pptx scales/wraps normally. So the diagnosis (font substitution) and the add-fonts path both work for pptx.
+- BUG found by the user (0.2.0-0.3.0): the analyzer reported language tags ("en-US", "zh-CN") as missing fonts for MRCP.docx, because it read `w:eastAsia`/`w:cs` attributes from every element (also `<w:lang>`). Fixed in 0.3.1: only `<w:rFonts>` / `<a:latin|ea|cs>` count, East-Asian and complex-script fonts only count when the text actually contains those scripts, language-tag-looking names are ignored. With the fix MRCP lists only Times New Roman, Symbol, Courier New, Wingdings, all of which have bundled look-alikes, so no dialog. "Remove added fonts" now lets the user pick which added fonts to delete.
+- Lesson: false alarms cost the user real time. Any "you need X" message must come from a check that was tested against real files first.
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 

@@ -79,6 +79,29 @@ object CompatAnalyzer {
         return n
     }
 
+    /** Which non-Latin scripts the text really contains: (East Asian, complex script). Fonts for a script are only needed when it is used. */
+    private fun scripts(textRe: Regex, xml: String): Pair<Boolean, Boolean> {
+        var cjk = false
+        var complex = false
+        for (m in textRe.findAll(xml)) {
+            val t = m.groupValues[1]
+            var i = 0
+            while (i < t.length) {
+                val cp = t.codePointAt(i)
+                i += Character.charCount(cp)
+                if (cp in 0x2E80..0x9FFF || cp in 0xAC00..0xD7AF || cp in 0xFF00..0xFFEF || cp in 0x20000..0x2FFFF) {
+                    cjk = true
+                } else if (cp in 0x0590..0x08FF || cp in 0x0900..0x0DFF || cp in 0x0E00..0x0EFF || cp in 0x0F00..0x109F) {
+                    complex = true
+                }
+            }
+            if (cjk && complex) break
+        }
+        return Pair(cjk, complex)
+    }
+
+    private val langTag = Regex("^[a-z]{2,3}(-[A-Za-z0-9]{2,8})+$")
+
     private fun unescape(s: String) = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">")
 
     fun analyze(file: File, installed: Set<String>): CompatReport? {
@@ -112,7 +135,7 @@ object CompatAnalyzer {
             val display = HashMap<String, String>()
             fun addFont(raw: String, times: Int = 1) {
                 val name = unescape(raw).trim()
-                if (name.isEmpty() || name.startsWith("+")) return
+                if (name.isEmpty() || name.startsWith("+") || langTag.matches(name)) return
                 val k = name.lowercase()
                 uses[k] = (uses[k] ?: 0) + times
                 if (!display.containsKey(k)) display[k] = name
@@ -128,14 +151,22 @@ object CompatAnalyzer {
 
             if (kind == "docx") {
                 val parts = names.filter { Regex("word/(document|styles|numbering|footnotes|endnotes|comments)\\.xml").matches(it) || Regex("word/(header|footer)\\d*\\.xml").matches(it) }
-                val fontRe = Regex("w:(?:ascii|hAnsi|eastAsia|cs)=\"([^\"]+)\"")
-                val all = StringBuilder()
+                val docXml = text("word/document.xml")
+                val sc = scripts(Regex("<w:t(?: [^>]*)?>([^<]*)</w:t>"), docXml)
+                val rFonts = Regex("<w:rFonts\\b([^>]*)>")
+                val attr = Regex("w:(ascii|hAnsi|eastAsia|cs)=\"([^\"]+)\"")
                 for (p in parts) {
-                    val x = text(p)
-                    for (m in fontRe.findAll(x)) addFont(m.groupValues[1])
-                    if (p == "word/document.xml") all.append(x)
+                    val x = if (p == "word/document.xml") docXml else text(p)
+                    for (m in rFonts.findAll(x)) {
+                        for (a in attr.findAll(m.groupValues[1])) {
+                            val k = a.groupValues[1]
+                            if (k == "eastAsia" && !sc.first) continue
+                            if (k == "cs" && !sc.second) continue
+                            addFont(a.groupValues[2])
+                        }
+                    }
                 }
-                val doc = all.toString()
+                val doc = docXml
                 val majors = cnt(doc, "Theme=\"major")
                 val minors = cnt(doc, "Theme=\"minor")
                 if (majors > 0) addFont(major, majors)
@@ -164,21 +195,30 @@ object CompatAnalyzer {
                 feat("3D models", cnt(doc, "am3d:"), Level.UNSUPPORTED, "Not shown.")
             } else {
                 val parts = names.filter { Regex("ppt/(slides|slideLayouts|slideMasters|notesSlides|notesMasters)/[^/]+\\.xml").matches(it) }
-                val fontRe = Regex("<a:(?:latin|ea|cs|sym) typeface=\"([^\"]*)\"")
+                val fontRe = Regex("<a:(latin|ea|cs|sym) typeface=\"([^\"]*)\"")
                 val slides = StringBuilder()
+                val texts = HashMap<String, String>()
+                for (p in parts) {
+                    val x = text(p)
+                    texts[p] = x
+                    if (p.startsWith("ppt/slides/")) slides.append(x)
+                }
+                val sc = scripts(Regex("<a:t>([^<]*)</a:t>"), slides.toString())
                 var tokenMajor = 0
                 var tokenMinor = 0
                 for (p in parts) {
-                    val x = text(p)
+                    val x = texts[p] ?: ""
                     for (m in fontRe.findAll(x)) {
-                        val v = m.groupValues[1]
+                        val kind = m.groupValues[1]
+                        val v = m.groupValues[2]
+                        if (kind == "ea" && !sc.first) continue
+                        if (kind == "cs" && !sc.second) continue
                         when {
                             v.startsWith("+mj") -> tokenMajor++
                             v.startsWith("+mn") -> tokenMinor++
                             else -> addFont(v)
                         }
                     }
-                    if (p.startsWith("ppt/slides/")) slides.append(x)
                 }
                 if (tokenMajor > 0) addFont(major, tokenMajor)
                 if (tokenMinor > 0) addFont(minor, tokenMinor)
