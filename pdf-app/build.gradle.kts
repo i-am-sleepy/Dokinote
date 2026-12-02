@@ -60,6 +60,7 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.animation)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(project(":annot-model"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation(project(":pdf-engine")) // exposes MuPDF via api()

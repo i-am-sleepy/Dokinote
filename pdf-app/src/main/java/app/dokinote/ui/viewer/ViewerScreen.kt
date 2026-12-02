@@ -2,9 +2,12 @@ package app.dokinote.ui.viewer
 
 import android.app.Activity
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -106,6 +109,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     var topHeight by remember { mutableIntStateOf(0) }
     var bottomHeight by remember { mutableIntStateOf(0) }
     var linkToOpen by remember { mutableStateOf<String?>(null) }
+    var selecting by remember { mutableStateOf(false) }
     val search = remember { SearchState() }
 
     // Immersive reading: the system bars follow the app bars.
@@ -135,6 +139,15 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         focus.clearFocus()
     }
     BackHandler(enabled = search.open) { closeSearch() }
+    BackHandler(enabled = selecting && !search.open) { view?.clearSelection() }
+
+    fun copySelection() {
+        val text = view?.selectedText() ?: return
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("PDF text", text))
+        // Android 13+ shows its own confirmation.
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+    }
 
     // Page by page from the current one, wrapping around; results appear as they are found.
     LaunchedEffect(search.open, search.query) {
@@ -217,6 +230,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                         model.offset = it.offset
                     }
                     v.onTap = { point, x -> tapped(v, point, x) }
+                    v.onSelectionChanged = { selecting = it }
                     v.scrollMode = prefs.scrollMode
                     v.setDocument(session, DocPosition(model.page, model.offset))
                     view = v
@@ -260,7 +274,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         }
 
         AnimatedVisibility(
-            visible = chrome && !search.open,
+            visible = chrome && !search.open && !selecting,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
@@ -275,6 +289,20 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                     onOptions = { panel = Panel.OPTIONS },
                 )
             }
+        }
+
+        AnimatedVisibility(
+            visible = selecting,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            SelectionBar(
+                onCopy = { copySelection() },
+                onParagraph = { view?.selectParagraph() },
+                onPage = { view?.selectWholePage() },
+                onClose = { view?.clearSelection() },
+            )
         }
 
         // Page number while reading with the bars hidden.

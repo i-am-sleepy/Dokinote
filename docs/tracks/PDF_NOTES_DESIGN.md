@@ -52,7 +52,7 @@ The renderer stays MuPDF: it draws the PDF's own `/AP`, so the app shows what ot
   "tool": { "id": "exam-important", "rev": 3 },
   "rev": { "n": 7, "hash": "sha1 of canonical fields", "by": "deviceId", "at": "ISO-8601" } }
 ```
-- **List**: `{kind:"list", ordered, start, items:[{ref: annId | text, note, children:[...]}]}`. Numbers are computed when rendering. Each item references its source extract, so navigation back to the passage always works.
+- **List**: `{kind:"list", ordered, start, items:[{ref: annId | text, note, level}]}` (Phase 1 stores flat items with a `level`; nesting is derived from it, children arrays may come later). Numbers are computed when rendering. Each item references its source extract, so navigation back to the passage always works.
 - **Drawing**: `{kind:"drawing", scene:"path.excalidraw.md", map:[{elementId, annId}], transform:{page, origin, scale}}`.
 
 ## 5. Identity

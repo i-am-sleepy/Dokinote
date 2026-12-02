@@ -21,3 +21,4 @@ rootProject.name = "Dokinote"
 include(":pdf-app")
 include(":office-app")
 include(":pdf-engine")
+include(":annot-model") // track/pdf-notes: pure Kotlin annotation model

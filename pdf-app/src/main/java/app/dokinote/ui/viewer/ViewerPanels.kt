@@ -440,3 +440,23 @@ fun FailedPane(name: String, message: String, onBack: () -> Unit) = Pane(onBack)
         Button(onClick = onBack) { Text("Back") }
     }
 }
+
+/** Actions for the selected text, shown in place of the bottom bar. */
+@Composable
+fun SelectionBar(onCopy: () -> Unit, onParagraph: () -> Unit, onPage: () -> Unit, onClose: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.inverseSurface,
+        tonalElevation = 6.dp,
+        shadowElevation = 6.dp,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+    ) {
+        val on = MaterialTheme.colorScheme.inverseOnSurface
+        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onCopy) { Text("Copy", color = on) }
+            TextButton(onClick = onParagraph) { Text("Paragraph", color = on) }
+            TextButton(onClick = onPage) { Text("Whole page", color = on) }
+            TextButton(onClick = onClose) { Text("Done", color = on) }
+        }
+    }
+}

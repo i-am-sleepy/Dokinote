@@ -10,7 +10,8 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 ## pdf-engine
 | File | Role |
 |---|---|
-| `DocSession` | One open document: page sizes (filled in background), outline, links, search (per page), info. Owns a `TileRenderer` and one "query" thread. `DocSession.open(file, password)` blocks; throws `PasswordRequired`. |
+| `PageTextLoader` | MuPDF `StructuredText.walk` -> `annot-model` `PageText` (query thread). `DocSession.pageText(page)` caches 8 pages. |
+| `DocSession` | One open document: page sizes (filled in background), outline, links, search (per page), page text, info. Owns a `TileRenderer` and one "query" thread. `DocSession.open(file, password)` blocks; throws `PasswordRequired`. |
 | `TileRenderer` | Worker pool, one MuPDF `Document` per worker. `submit(batch)` replaces pending work and aborts stale jobs. Results arrive on the main thread via `Listener`. |
 | `Tiles` | `TileKey`, `RenderJob`, `TileCache` (bitmap LRU, never `recycle()`). |
 | `CoverRenderer` | First-page preview for lists (null = password protected). |
@@ -27,14 +28,20 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 | `data/Recents` | Recently opened + reading position (`recents.json`). |
 | `data/Thumbnails` | Cover loader: memory + disk cache, 2 threads, crash guard. |
 | `data/DocActions` | Resolve incoming Uris, share (FileProvider), print. |
-| `ui/viewer/DocumentView.kt` | The document surface (custom View): continuous + paged layout, tiles, pinch/double-tap/fling, scroll handle, search highlights. Frames (page rectangles on screen) are the one abstraction draw and taps use. |
+| `ui/viewer/DocumentView.kt` | The document surface (custom View): continuous + paged layout, tiles, pinch/double-tap/fling, scroll handle, search highlights, text selection (section "text selection": long-press, handles, auto-scroll; API `selectedText`, `selectParagraph`, `selectWholePage`, `clearSelection`, `onSelectionChanged`). Frames (page rectangles on screen) are the one abstraction draw and taps use. |
 | `ui/viewer/ViewerScreen.kt` | Compose chrome around it: bars, immersive mode, search, links, sheets. |
-| `ui/viewer/ViewerPanels.kt` | Bars, contents sheet, options sheet, dialogs, password/failed panes. |
+| `ui/viewer/ViewerPanels.kt` | Bars, selection bar, contents sheet, options sheet, dialogs, password/failed panes. |
 | `ui/home/*` | Home (search, continue reading, folders, all PDFs), folder browser, file rows/cards/actions. |
 | `ui/theme/Theme.kt` | Material 3: wallpaper or custom accent hue, light/dark/true black. |
 | `ui/Icons.kt` | Icons from Material Symbols path data (add by copying the SVG `d`). |
 
+## annot-model (module `annot-model`, pure Kotlin/JVM, shared with the future vault/sync code)
+| File | Role |
+|---|---|
+| `PageText.kt` | One page's text with per-character quads (page-normalised, top-left origin): `charAt`/`charNear`/`caretAt` hit-tests, `wordAt`, `blockAt`, `quadsOf(span)`, `proseOf(span)` (tidy copy text), `contextOf` (prefix/suffix for anchors); `PageTextBuilder`. Tests: `src/test/.../PageTextTest.kt` (CI: `annot-tests.yml`). |
+
 ## Testing
+- JVM tests for `annot-*`: `.github/workflows/annot-tests.yml` (summary on branch `ci-tests-track-pdf-notes`, wait with `tools/smoke_wait.sh track/pdf-notes "Annotation model tests"`).
 - Emulator smoke test: `.github/workflows/pdf-smoke.yml`, scripts in `pdf-app/smoke/` (`run.sh` drives the UI via `ui.py`, `make_pdfs.py` builds samples). Screenshots, UI text dumps and logcat land on branch `ci-shots-track-pdf-notes` (raw files via raw.githubusercontent.com). Wait for it with `tools/smoke_wait.sh`.
 - Dev APKs are non-debuggable on purpose (speed tests on the phone).
 

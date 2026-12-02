@@ -40,6 +40,13 @@ shot 03_viewer 5
 swipe 360 1300 360 400 300
 swipe 360 1300 360 400 300
 shot 04_scrolled 2
+# 2b. Text selection (annotation track, phase 1): long press on text, then use the selection bar
+adb shell input swipe 360 800 360 800 900; sleep 1
+shot 04b_selection 2
+tap "Whole page"
+shot 04c_selection_page 2
+tap "Copy"
+tap "Done"
 adb shell input tap 360 800; sleep 0.15; adb shell input tap 360 800
 shot 05_double_tap_zoom 3
 adb shell input tap 360 800; sleep 0.15; adb shell input tap 360 800; sleep 1

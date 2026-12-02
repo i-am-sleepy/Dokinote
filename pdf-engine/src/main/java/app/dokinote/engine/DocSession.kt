@@ -3,6 +3,7 @@ package app.dokinote.engine
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import app.dokinote.annot.PageText
 import com.artifex.mupdf.fitz.Document
 import com.artifex.mupdf.fitz.Link
 import com.artifex.mupdf.fitz.LinkDestination
@@ -198,6 +199,18 @@ class DocSession private constructor(
         }
     }
 
+    private val textCache = object : LinkedHashMap<Int, PageText>(16, 0.75f, true) { // query thread only
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, PageText>?) = size > TEXT_CACHE
+    }
+
+    /** Text with per-character geometry for selection and extraction (annotation track). Cached. */
+    suspend fun pageText(page: Int): PageText = query { d ->
+        textCache[page] ?: run {
+            val p = d.loadPage(page)
+            try { PageTextLoader.load(p, page) } finally { p.destroy() }
+        }.also { textCache[page] = it }
+    }
+
     suspend fun info(): DocInfo = query { d ->
         fun meta(key: String): String? {
             val v: String? = d.getMetaData(key)
@@ -221,6 +234,8 @@ class DocSession private constructor(
     }
 
     companion object {
+        private const val TEXT_CACHE = 8
+
         /** Blocking. Throws [PasswordRequired] when the document needs a (new) password. */
         fun open(file: File, password: String?): DocSession {
             val d = Document.openDocument(file.absolutePath)

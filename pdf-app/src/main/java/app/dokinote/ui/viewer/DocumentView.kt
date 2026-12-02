@@ -16,12 +16,15 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
+import app.dokinote.annot.PageText
+import app.dokinote.annot.TextSpan
 import app.dokinote.data.PageTheme
 import app.dokinote.data.ScrollMode
 import app.dokinote.engine.DocSession
@@ -30,6 +33,12 @@ import app.dokinote.engine.SearchHit
 import app.dokinote.engine.TileCache
 import app.dokinote.engine.TileKey
 import app.dokinote.engine.TileRenderer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -108,6 +117,8 @@ class DocumentView(context: Context) : View(context) {
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val hitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFD600 }
     private val activeHitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FF6D00.toInt() }
+    private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x553F8CFF }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -129,6 +140,7 @@ class DocumentView(context: Context) : View(context) {
     /** Scroll handle colours. */
     fun setAccent(fill: Int, text: Int) {
         thumbPaint.color = fill
+        handlePaint.color = fill or 0xFF000000.toInt()
         labelPaint.color = text
         invalidate()
     }
@@ -189,6 +201,7 @@ class DocumentView(context: Context) : View(context) {
         reportedPage = -1
         highlights = emptyMap()
         activeHit = null
+        resetSelection()
         next.renderer.aaLevel = if (sharp) 8 else 4
         attachSession()
         dropTiles()
@@ -503,18 +516,27 @@ class DocumentView(context: Context) : View(context) {
         }
 
         highlights[f.page]?.forEach { hit ->
-            path.reset()
-            val q = hit.quads
-            var k = 0
-            while (k + 7 < q.size) {
-                path.moveTo(f.left + q[k] * f.width, f.top + q[k + 1] * f.height)
-                path.lineTo(f.left + q[k + 2] * f.width, f.top + q[k + 3] * f.height)
-                path.lineTo(f.left + q[k + 6] * f.width, f.top + q[k + 7] * f.height)
-                path.lineTo(f.left + q[k + 4] * f.width, f.top + q[k + 5] * f.height)
-                path.close()
-                k += 8
-            }
+            quadPath(hit.quads, f)
             canvas.drawPath(path, if (hit === activeHit) activeHitPaint else hitPaint)
+        }
+        val s = sel
+        if (s != null && s.page == f.page) {
+            quadPath(s.quads, f)
+            canvas.drawPath(path, selPaint)
+        }
+    }
+
+    /** Fills [path] with the quads (8 page-normalised floats each: ul, ur, ll, lr) mapped onto the frame. */
+    private fun quadPath(q: FloatArray, f: Frame) {
+        path.reset()
+        var k = 0
+        while (k + 7 < q.size) {
+            path.moveTo(f.left + q[k] * f.width, f.top + q[k + 1] * f.height)
+            path.lineTo(f.left + q[k + 2] * f.width, f.top + q[k + 3] * f.height)
+            path.lineTo(f.left + q[k + 6] * f.width, f.top + q[k + 7] * f.height)
+            path.lineTo(f.left + q[k + 4] * f.width, f.top + q[k + 5] * f.height)
+            path.close()
+            k += 8
         }
     }
 
@@ -563,6 +585,7 @@ class DocumentView(context: Context) : View(context) {
             submitted = keys
             s.renderer.submit(ArrayList(jobs.values))
         }
+        drawHandles(canvas, visible)
         drawThumb(canvas)
     }
 
@@ -713,8 +736,14 @@ class DocumentView(context: Context) : View(context) {
                 return true
             }
 
+            override fun onLongPress(e: MotionEvent) {
+                if (scaleDetector.isInProgress || multiTouch || draggingThumb) return
+                startSelectionAt(e.x, e.y)
+            }
+
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
                 if (scaleDetector.isInProgress) return false
+                removeCallbacks(warm)
                 if (scrollMode == ScrollMode.CONTINUOUS) pan(distanceX, distanceY)
                 else pagedDrag(distanceX, distanceY)
                 return true
@@ -748,23 +777,31 @@ class DocumentView(context: Context) : View(context) {
                 return true
             }
         },
-    ).apply { setIsLongpressEnabled(false) }
+    )
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!laidOut) return false
         if (handleThumb(event)) return true
+        if (handleSelection(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 multiTouch = false
                 finishTurn()
                 parent?.requestDisallowInterceptTouchEvent(true)
+                downX = event.x
+                downY = event.y
+                postDelayed(warm, WARM_MS)
             }
-            MotionEvent.ACTION_POINTER_DOWN -> multiTouch = true
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                multiTouch = true
+                removeCallbacks(warm)
+            }
         }
         scaleDetector.onTouchEvent(event)
         gestures.onTouchEvent(event)
         val ended = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+        if (ended) removeCallbacks(warm)
         if (ended && scrollMode == ScrollMode.PAGED && slide != 0f && turnAnimator == null) {
             settle(if (slide < -width * 0.25f) 1 else if (slide > width * 0.25f) -1 else 0)
         }
@@ -773,7 +810,11 @@ class DocumentView(context: Context) : View(context) {
 
     private fun tap(x: Float, y: Float) {
         if (stoppedFling || width == 0) return
-        val f = frames().firstOrNull { x >= it.left && x <= it.left + it.width && y >= it.top && y <= it.top + it.height }
+        if (sel != null) {
+            clearSelection()
+            return
+        }
+        val f = frameAt(x, y)
         val point = f?.let { PagePoint(it.page, (x - it.left) / it.width, (y - it.top) / it.height) }
         onTap(point, x / width)
     }
@@ -934,6 +975,280 @@ class DocumentView(context: Context) : View(context) {
         finishTurn()
     }
 
+    // ---------------------------------------------------------------- text selection (one page at a time)
+
+    private enum class Press { NONE, WORDS, START, END }
+
+    private inner class Sel(val page: Int, val text: PageText, var start: Int, var end: Int) {
+        var quads = FloatArray(0)
+
+        init {
+            refresh()
+        }
+
+        fun set(a: Int, b: Int) {
+            if (a == start && b == end) return
+            start = a
+            end = b
+            refresh()
+            invalidate()
+        }
+
+        private fun refresh() {
+            quads = text.quadsOf(TextSpan(start, end))
+        }
+    }
+
+    /** Called when a selection appears (true) or goes away (false). */
+    var onSelectionChanged: (Boolean) -> Unit = {}
+
+    private var scope: CoroutineScope? = null
+    private val texts = object : LinkedHashMap<Int, PageText>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, PageText>?): Boolean = size > 6
+    }
+    private var sel: Sel? = null
+    private var press = Press.NONE
+    private var longPressed = false
+    private var touching = false
+    private var anchorWord: TextSpan? = null
+    private var grabX = 0f
+    private var grabY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private val handleRadius = 9f * density
+    private val warm = Runnable { frameAt(downX, downY)?.let { withText(it.page) { } } }
+
+    private fun frameAt(x: Float, y: Float): Frame? =
+        frames().firstOrNull { x >= it.left && x <= it.left + it.width && y >= it.top && y <= it.top + it.height }
+
+    private fun frameFor(page: Int): Frame? = frames().firstOrNull { it.page == page }
+
+    /** Runs [then] on the main thread with the text of [page] (loaded in the background the first time). */
+    private fun withText(page: Int, then: (PageText) -> Unit) {
+        texts[page]?.let {
+            then(it)
+            return
+        }
+        val s = session ?: return
+        scope?.launch {
+            val t = try {
+                s.pageText(page)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                return@launch
+            }
+            if (session === s) {
+                texts[page] = t
+                then(t)
+            }
+        }
+    }
+
+    private fun resetSelection() {
+        texts.clear()
+        press = Press.NONE
+        removeCallbacks(autoScroll)
+        if (sel != null) {
+            sel = null
+            onSelectionChanged(false)
+        }
+    }
+
+    fun clearSelection() {
+        if (sel == null) return
+        sel = null
+        press = Press.NONE
+        removeCallbacks(autoScroll)
+        onSelectionChanged(false)
+        invalidate()
+    }
+
+    /** The selected text as running prose (line breaks joined, hyphenation repaired), or null. */
+    fun selectedText(): String? {
+        val s = sel ?: return null
+        return s.text.proseOf(TextSpan(s.start, s.end)).ifBlank { null }
+    }
+
+    fun selectParagraph() {
+        val s = sel ?: return
+        s.text.blockAt(s.start)?.let { s.set(it.start, it.end) }
+    }
+
+    fun selectWholePage() {
+        val s = sel ?: return
+        s.text.all()?.let { s.set(it.start, it.end) }
+    }
+
+    private fun startSelectionAt(x: Float, y: Float) {
+        val f = frameAt(x, y) ?: return
+        val u = (x - f.left) / f.width
+        val v = (y - f.top) / f.height
+        val slack = 16f * density
+        withText(f.page) { t ->
+            val i = t.charNear(u, v, slack / f.width, slack / f.height)
+            val w = if (i >= 0) t.wordAt(i) else null
+            if (w == null) return@withText
+            val had = sel != null
+            sel = Sel(f.page, t, w.start, w.end)
+            anchorWord = w
+            if (touching) {
+                press = Press.WORDS
+                longPressed = true
+                lastX = x
+                lastY = y
+            }
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            if (!had) onSelectionChanged(true)
+            invalidate()
+        }
+    }
+
+    /** Screen anchors of the two handles: start x, y, end x, y, half line height at start, at end. */
+    private fun handleAnchors(f: Frame, s: Sel): FloatArray? {
+        val q = s.quads
+        if (q.size < 8) return null
+        val k = q.size - 8
+        return floatArrayOf(
+            f.left + q[4] * f.width, f.top + q[5] * f.height,
+            f.left + q[k + 6] * f.width, f.top + q[k + 7] * f.height,
+            (q[5] - q[1]) * f.height / 2f, (q[k + 7] - q[k + 3]) * f.height / 2f,
+        )
+    }
+
+    private fun drawHandles(canvas: Canvas, visible: List<Frame>) {
+        val s = sel ?: return
+        val f = visible.firstOrNull { it.page == s.page } ?: return
+        val a = handleAnchors(f, s) ?: return
+        val r = handleRadius
+        // Teardrops hanging below the line: the pointed corner touches the text edge.
+        canvas.drawCircle(a[0] - r, a[1] + r, r, handlePaint)
+        canvas.drawRect(a[0] - r, a[1], a[0], a[1] + r, handlePaint)
+        canvas.drawCircle(a[2] + r, a[3] + r, r, handlePaint)
+        canvas.drawRect(a[2], a[3], a[2] + r, a[3] + r, handlePaint)
+    }
+
+    private fun hitHandle(x: Float, y: Float): Press {
+        val s = sel ?: return Press.NONE
+        val f = frameFor(s.page) ?: return Press.NONE
+        val a = handleAnchors(f, s) ?: return Press.NONE
+        val r = handleRadius
+        val reach = 26f * density
+        val ds = hypot(x - (a[0] - r), y - (a[1] + r))
+        val de = hypot(x - (a[2] + r), y - (a[3] + r))
+        return when {
+            ds > reach && de > reach -> Press.NONE
+            ds <= de -> Press.START
+            else -> Press.END
+        }
+    }
+
+    /** Handle grabbing and the drag after a long press. Returns true when the event is consumed. */
+    private fun handleSelection(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touching = true
+                press = Press.NONE
+                val s = sel ?: return false
+                val h = hitHandle(e.x, e.y)
+                if (h == Press.NONE) return false
+                val f = frameFor(s.page) ?: return false
+                val a = handleAnchors(f, s) ?: return false
+                stopMotion()
+                parent?.requestDisallowInterceptTouchEvent(true)
+                // Track the text next to the handle, not the finger under it.
+                if (h == Press.START) {
+                    grabX = a[0] - e.x
+                    grabY = a[1] - a[4] - e.y
+                } else {
+                    grabX = a[2] - e.x
+                    grabY = a[3] - a[5] - e.y
+                }
+                press = h
+                longPressed = false
+                lastX = e.x
+                lastY = e.y
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (press == Press.NONE) return false
+                lastX = e.x
+                lastY = e.y
+                dragSelection()
+                removeCallbacks(autoScroll)
+                postOnAnimation(autoScroll)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> return press != Press.NONE
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                touching = false
+                if (press == Press.NONE) return false
+                val viaLongPress = longPressed
+                press = Press.NONE
+                longPressed = false
+                removeCallbacks(autoScroll)
+                // After a long press the gesture detector is still waiting for the end of that touch.
+                if (viaLongPress) gestures.onTouchEvent(e)
+                invalidate()
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun dragSelection() {
+        val s = sel ?: return
+        val f = frameFor(s.page) ?: return
+        val x = if (press == Press.WORDS) lastX else lastX + grabX
+        val y = if (press == Press.WORDS) lastY else lastY + grabY
+        val u = ((x - f.left) / f.width).coerceIn(0f, 1f)
+        val v = ((y - f.top) / f.height).coerceIn(0f, 1f)
+        val t = s.text
+        when (press) {
+            Press.WORDS -> {
+                val i = t.charAt(u, v)
+                val anchor = anchorWord
+                if (i < 0 || anchor == null) return
+                val w = t.wordAt(i) ?: TextSpan(i, min(i + 1, t.length))
+                s.set(min(anchor.start, w.start), max(anchor.end, w.end))
+            }
+            Press.START -> {
+                val c = t.caretAt(u, v)
+                if (c >= 0) s.set(c.coerceAtMost(s.end - 1).coerceAtLeast(0), s.end)
+            }
+            Press.END -> {
+                val c = t.caretAt(u, v)
+                if (c >= 0) s.set(s.start, c.coerceAtLeast(s.start + 1).coerceAtMost(t.length))
+            }
+            Press.NONE -> {}
+        }
+    }
+
+    /** While a handle is dragged near an edge, the page scrolls under the finger. */
+    private val autoScroll = object : Runnable {
+        override fun run() {
+            if (press == Press.NONE) return
+            val zone = 56f * density
+            val up = topInset + 40f * density
+            val down = height - 56f * density
+            val step = 8f * density
+            var dx = 0f
+            var dy = 0f
+            if (lastY < up) dy = -step * ((up - lastY) / zone).coerceIn(0f, 1f)
+            else if (lastY > down) dy = step * ((lastY - down) / zone).coerceIn(0f, 1f)
+            if (lastX < 32f * density) dx = -step * ((32f * density - lastX) / zone).coerceIn(0f, 1f)
+            else if (lastX > width - 32f * density) dx = step * ((lastX - (width - 32f * density)) / zone).coerceIn(0f, 1f)
+            if (dx == 0f && dy == 0f) return
+            pan(dx, dy)
+            dragSelection()
+            postOnAnimation(this)
+        }
+    }
+
+
     // ---------------------------------------------------------------- lifecycle
 
     private fun attachSession() {
@@ -958,6 +1273,7 @@ class DocumentView(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         attachSession()
         submitted = null
         invalidate()
@@ -977,6 +1293,10 @@ class DocumentView(context: Context) : View(context) {
     override fun onDetachedFromWindow() {
         stopMotion()
         removeCallbacks(hideThumb)
+        removeCallbacks(warm)
+        removeCallbacks(autoScroll)
+        scope?.cancel()
+        scope = null
         detachSession()
         dropTiles()
         super.onDetachedFromWindow()
@@ -987,6 +1307,7 @@ class DocumentView(context: Context) : View(context) {
         const val MAX_ZOOM = 12f
         const val DOUBLE_TAP_ZOOM = 2.5f
         const val THUMB_MS = 1500L
+        const val WARM_MS = 150L
         val LEVELS = floatArrayOf(1f, 1.5f, 2f, 3f, 4f, 6f, 8f, 12f)
     }
 }
