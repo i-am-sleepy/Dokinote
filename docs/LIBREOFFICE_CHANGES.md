@@ -9,8 +9,12 @@ below exists, the app uses the unmodified TDF Viewer libraries (see `docs/THIRD_
 - Prefer small, upstream-shaped patches (MPL-2.0; the Java binding file `LibreOfficeKit.java` is already modified, see `docs/THIRD_PARTY.md`).
 - Build/run: edit `office-lo/trigger.txt` (`stage=configure` or `stage=build`), push, read the log from branch `ci-log-lo-build` (`tools/lo_build_wait.sh`).
 
+## Build facts (2026-11-29)
+- The unmodified 26.2.7.3 tag builds for Android arm64 on a free GitHub runner (ubuntu-24.04, NDK 27, 4 cores) in about 1 h 50 min cold, including the Android app APK; configure worked on the first try with `--with-distro=LibreOfficeAndroid --host=aarch64-linux-android`. ccache (8 GB) is saved after every run, also failed or timed-out ones.
+- `.github/workflows/lo-build.yml` publishes the engine APK (libs + assets) to the release `lo-engine` (`lo-engine.apk`, `.sha256`, `lo-engine.info.txt` listing the patches) and builds the Dokinote office app with it into the pre-release `nightly-office-own` (same package/signature as the normal dev build, installs over it). `tools/fetch_lok_apk.sh` takes `LOK_APK_LOCAL` and `LOK_SKIP_SHA=1`; the app re-unpacks its engine data when `assets/engine-id.txt` changes.
+
 ## Log
-(no patches yet)
+(no patches yet; the first own-engine build is unmodified and exists to prove the pipeline)
 
 ## Planned patches (priority order, from real documents)
 1. **Generic OOXML pass-through** (`writerfilter`, `oox`, `sw/source/filter/ww8/docxattributeoutput`): capture unknown elements/attributes as serialized XML attached to the nearest model object (paragraph, run, table, section, drawing) in the existing InteropGrabBag, re-emit them on DOCX export. Biggest round-trip gain.

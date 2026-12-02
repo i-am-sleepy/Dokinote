@@ -76,6 +76,11 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 - User reported: added font did not help the pptx but seems to work for docx. Unknown why (family-name mismatch? the analyzer now shows the exact names and what is installed).
 - LibreOffice source build probe: `.github/workflows/lo-build.yml` (log on branch ci-log-lo-build, `tools/lo_build_wait.sh`). Configure stage for Android arm64 (distro LibreOfficeAndroid, NDK 27 from the runner, tag 26.2.7.3) SUCCEEDED on the first try (100 GB free after cleanup). Full build started (stage=build, make -j4, ccache saved even after a timeout so runs can chain). Expected hours; first compile errors, if any, will show in the log.
 
+## 2026-11-30: source build works, editing v0
+- LibreOffice 26.2.7.3 compiled from source for Android arm64 in CI (about 1 h 50 min, free runner), full log success, APK produced. `lo-build.yml` now also publishes it (release `lo-engine`) and an office app using it (`nightly-office-own`). The first own-engine app is unmodified LibreOffice, to prove the pipeline on the phone.
+- 0.3.0 editing v0 (UNTESTED): toolbar Edit/B/I/U/Undo/Redo/Save in the viewer for text documents. Edit mode: tap = caret, long-press = select word, soft keyboard types through key events (composing text is typed and replaced in place), caret/selection drawn from engine callbacks, tiles refreshed per edit epoch (stale tiles stay visible until the new ones arrive; tile-invalidation callbacks are not relied on). Save = engine `saveAs` docx into the cache, then the user picks where to keep the copy (original is never overwritten). This is the baseline for round-trip tests; the merge-based preservation (docs/OFFICE_COMPAT_LAYER.md L3) is not built yet.
+- Access tokens: the user's token expired once during this work; a new one was supplied (never stored in files or memory).
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 
