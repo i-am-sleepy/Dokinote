@@ -34,6 +34,9 @@ An offline PDF reader/editor with Xodo-class features (minus ads, cloud, analyti
 - Night mode via an inverting `ColorMatrixFilter` at draw time (no re-render). Fast render = AA 4, best = AA 8 (user toggle) until visually compared.
 - Open flow: copy the Uri into the cache (extension kept for MuPDF), later switch to fd-backed streaming; password dialog; recents with persisted URI permission and first-page thumbnail; intent filters for VIEW.
 
+## Annotation + Obsidian system
+Design and phases: `PDF_NOTES_DESIGN.md` (supersedes "Markdown is source of truth" and "plugin deferred" above: the canonical store is a vault sidecar, Markdown/PDF/Excalidraw are projections).
+
 ## Next tasks
 (Code map of the viewer and browser: `pdf-app/README.md`. Viewer v1 is written; see `status/pdf-notes.md` for what is verified.)
 1. Verify and tune the viewer + file browser on the phone (task 1 of the old list is done in code, untested).

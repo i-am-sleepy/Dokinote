@@ -26,7 +26,7 @@ sealed interface Cover {
 class Thumbnails(context: Context) {
     private val dir = File(context.cacheDir, "covers").apply { mkdirs() }
 
-    private val memory = object : LruCache<String, Cover>(24 * 1024 * 1024) {
+    private val memory = object : LruCache<String, Cover>(40 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Cover): Int =
             if (value is Cover.Image) value.bitmap.width * value.bitmap.height * 4 else 256
     }

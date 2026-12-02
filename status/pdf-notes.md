@@ -3,11 +3,13 @@ Updated: 2026-12-02 (first viewer + file browser build, see "Compiles / untested
 
 ## Done and verified on the phone
 - MuPDF spike app: benchmark, Office open/convert, redaction. Results in docs/tracks/PDF_NOTES.md.
+- Build 0.1.0 (user, 2026-12-02): viewer "perfect, no lag, looks good"; file browser looks great; settings and the rest work. Only complaint: file browser laggy when scrolling fast through many files.
 
-## Written, being compiled in CI, NEVER run on a device (everything below is untested)
-- Viewer: continuous + page-by-page, pinch / double-tap zoom, fling, scroll handle, page slider, contents, search with highlights, links, password files, page colours (white / sepia / night), keep screen on, share, print, details, go to page, immersive reading.
-- File browser: one home page (search, continue reading with progress, folders, all PDFs with sort and list/grid), folder browser with breadcrumbs, first-page covers, All-files-access flow, open-from-other-apps (VIEW intent), settings with true black / Material You / custom accent hue.
-- Code map: `pdf-app/README.md`.
+## Verified in CI (emulator smoke test, 2026-12-02, no crash)
+- Home, viewer, contents, search highlights, paged mode, sepia/night, password pane, mixed page sizes ran on an x86_64 emulator (screenshots on branch `ci-shots-track-pdf-notes`). Emulator only: says nothing about phone speed.
+
+## Changed after that, NOT yet tested on the phone
+- Scroll-lag fix (inferred causes): cover thumbs no longer use Crossfade and wait 90 ms before loading (fast flings cost nothing), row strings computed once per item, cover cache 24 -> 40 MB, dev APK now non-debuggable (`isDebuggable=false` in the debug build type; debuggable apps run Compose much slower). If lag remains: LazyColumn for list mode, baseline profile, R8 release build.
 
 ## Shared files touched (additive)
 - `gradle/libs.versions.toml`: coroutines + compose foundation/animation (block commented `track/pdf-notes`).
@@ -21,6 +23,5 @@ Updated: 2026-12-02 (first viewer + file browser build, see "Compiles / untested
 - Tile and gesture tuning, memory use and smoothness on the vivo Y29 are unmeasured.
 
 ## Next
-1. Fix whatever CI reports; install `nightly-track-pdf-notes` on the phone; user tests (open, scroll, zoom, search, password, sort, folders, access prompt).
-2. Fix what the user finds; measure memory.
-3. Then see "Next tasks" in docs/tracks/PDF_NOTES.md (selection, annotations, notes platform).
+1. User re-tests scroll speed in the file browser.
+2. Annotation + Obsidian system: design in `docs/tracks/PDF_NOTES_DESIGN.md` (DRAFT, user approved the direction). Start Phase 1: text selection, invisible extraction, lists -> Markdown (no PDF writes).

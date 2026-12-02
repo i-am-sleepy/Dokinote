@@ -71,13 +71,15 @@ fun FileRow(
         CoverThumb(covers, file.path, file.modified, Modifier.size(width = 48.dp, height = 64.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(file.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val parts = listOfNotNull(
-                if (showFolder) Storage.folderName(file.folder) else null,
-                formatSize(context, file.size),
-                formatDate(file.modified),
-            )
+            val meta = remember(file.path, file.size, file.modified, showFolder) {
+                listOfNotNull(
+                    if (showFolder) Storage.folderName(file.folder) else null,
+                    formatSize(context, file.size),
+                    formatDate(file.modified),
+                ).joinToString(" · ")
+            }
             Text(
-                parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                meta, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -98,8 +100,9 @@ fun FileCard(file: PdfFile, covers: Thumbnails, onClick: () -> Unit, onMore: () 
             file.name, style = MaterialTheme.typography.labelLarge, minLines = 2, maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        val size = remember(file.size) { formatSize(context, file.size) }
         Text(
-            formatSize(context, file.size), style = MaterialTheme.typography.labelSmall,
+            size, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

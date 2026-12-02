@@ -34,6 +34,10 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 | `ui/theme/Theme.kt` | Material 3: wallpaper or custom accent hue, light/dark/true black. |
 | `ui/Icons.kt` | Icons from Material Symbols path data (add by copying the SVG `d`). |
 
+## Testing
+- Emulator smoke test: `.github/workflows/pdf-smoke.yml`, scripts in `pdf-app/smoke/` (`run.sh` drives the UI via `ui.py`, `make_pdfs.py` builds samples). Screenshots, UI text dumps and logcat land on branch `ci-shots-track-pdf-notes` (raw files via raw.githubusercontent.com). Wait for it with `tools/smoke_wait.sh`.
+- Dev APKs are non-debuggable on purpose (speed tests on the phone).
+
 ## Rules of thumb
 - MuPDF objects are not thread-safe: one `Document` per thread, never share a `Page`.
 - Native resources are freed on the thread that owns them; `DocSession.close()` is idempotent.

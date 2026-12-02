@@ -1,0 +1,156 @@
+# Design: unified annotation engine + Obsidian integration (track/pdf-notes)
+
+Status: DRAFT 2026-12-02, approved in direction by the user, details open to review. Nothing here is implemented unless it says so.
+Source of the requirements: the user's spec (bidirectional PDF <-> Obsidian, invisible semantic annotations, lists, Excalidraw, custom tools). This file supersedes "Markdown is source of truth" and "plugin deferred" in `PDF_NOTES.md`.
+Labels: **verified** (read in MuPDF 1.28.5 Java sources or run), **inferred**, **untested**.
+
+## 1. Decisions (user, 2026-12-02)
+- Canonical store = plain-file JSON **sidecar in the vault**. PDF annotations, Obsidian Markdown and Excalidraw scenes are projections of it. SQLite is only a rebuildable index.
+- Invisible/semantic annotations (extractions, lists) live only in the sidecar and Markdown. The PDF stays byte-identical. Embedding a marker in the PDF is an opt-in later.
+- Build order: Phase 1 = text selection, invisible extraction, lists -> Markdown (no PDF writes). See section 12.
+- Drawings are edited with Obsidian's **Excalidraw plugin**; the app writes/reads the scenes. No in-app Excalidraw editor.
+- No cloud sync. The vault is a folder on the phone, shared with Obsidian Android. Other writers can touch the same files at any time.
+
+## 2. Modules (create when first needed)
+| Module | Contents | Depends on |
+|---|---|---|
+| `annot-model` | Pure Kotlin/JVM: model, ids, anchors, ops, merge, tool definitions | nothing (JVM unit tests in CI) |
+| `annot-vault` | Sidecar, Markdown block, Excalidraw readers/writers | annot-model |
+| `annot-pdf` | MuPDF adapter: PDF annotations <-> model, preserve unknown | annot-model, pdf-engine |
+| `annot-sync` | Journal, three-way reconcile, history | annot-model, vault, pdf |
+| `pdf-app` | UI: selection, tools, panels | all |
+| `obsidian-plugin/` | TypeScript (mobile-safe, no Node APIs) | `schema/` |
+| `schema/` | JSON Schemas + golden files shared by Kotlin and TypeScript tests | - |
+The renderer stays MuPDF: it draws the PDF's own `/AP`, so the app shows what other viewers show. Only in-progress strokes are overlay.
+
+## 3. Vault layout (ordinary files)
+```
+<vault>/.dokinote/            plain files; hidden from Obsidian's file list (inferred)
+  docs/<docId>.json           document record (identity, paths seen, fingerprint)
+  ann/<docId>/<annId>.json    one small file per annotation (one writer per file)
+  journal/<deviceId>.jsonl    append-only operation log
+  assets/<sha1>.<ext>         images, content-addressed (never conflict)
+  history/<annId>/<rev>.json  previous revisions (capped)
+  tools/<toolId>.json         custom tool definitions
+<vault>/PDF Notes/<title>.md              companion note(s), managed blocks
+<vault>/PDF Notes/<title>.excalidraw.md   drawing scenes (flavour: decide in the spike)
+```
+
+## 4. Data model (annotation record, schema v1)
+```json
+{ "schema": 1, "id": "uuid", "doc": "docId", "deleted": false,
+  "kind": "highlight|underline|strike|ink|shape|freetext|note|stamp|image|drawing|bookmark|extract|list",
+  "visibility": "visible|semantic",
+  "anchor": { "page": 12,
+              "quads": [[x,y, x,y, x,y, x,y]],          // page-normalised 0..1, origin top-left
+              "quote": { "exact": "...", "prefix": "...", "suffix": "..." },
+              "position": { "start": 1234, "end": 1290 }, // offsets in normalised page text
+              "bbox": [x0,y0,x1,y1] },
+  "style": { "color": "#ffd600", "opacity": 0.4, "width": 2 },
+  "content": { "markdown": "...", "role": "paragraph|heading:2|quote|item", "tags": [], "props": {} },
+  "pdf": { "objRef": "12 0 R" },                          // hint only, never identity
+  "tool": { "id": "exam-important", "rev": 3 },
+  "rev": { "n": 7, "hash": "sha1 of canonical fields", "by": "deviceId", "at": "ISO-8601" } }
+```
+- **List**: `{kind:"list", ordered, start, items:[{ref: annId | text, note, children:[...]}]}`. Numbers are computed when rendering. Each item references its source extract, so navigation back to the passage always works.
+- **Drawing**: `{kind:"drawing", scene:"path.excalidraw.md", map:[{elementId, annId}], transform:{page, origin, scale}}`.
+
+## 5. Identity
+- **Annotation**: UUID v4. Visible annotations carry it in the PDF `/NM`. Semantic ones never touch the PDF.
+- **Document**: our `docId` (UUID) in the sidecar. Resolve a PDF to it in order: remembered path+size+mtime, then PDF `/ID[0]`, then a content fingerprint (page count + text shingles of a few pages), then title+size. Ambiguous means ask the user to relink. A whole-file hash is only a cache key, never the identity.
+- Foreign annotations without `/NM` (made in other viewers) are adopted: assigned an NM on the next save and given a sidecar record.
+
+## 6. Anchoring and re-anchoring
+Selectors in the W3C Web Annotation style (text quote + prefix/suffix, text position, page + quads). Text is normalised first (NFC, ligatures, de-hyphenation, whitespace). Re-anchor when a page's text changes:
+1. exact quote near the stored position, prefix/suffix verified;
+2. fuzzy match on the same page (bitap-style threshold);
+3. nearby pages, then the whole document;
+4. geometry: quads still overlap text boxes with similar text;
+5. otherwise mark **orphaned** and list it for relinking with the last known snippet. Never auto-delete.
+A confidence score is stored; low confidence asks for confirmation. Scanned PDFs and complex scripts extract unreliably (inference), so geometry leads there. OCR is out of scope.
+
+## 7. PDF mapping (visible annotations)
+MuPDF 1.28.5 Java **verified**: `PDFPage.createAnnotation(type)` for every standard type (Text, FreeText, Line, Square, Circle, Polygon, PolyLine, Highlight, Underline, Squiggly, StrikeOut, Stamp, Caret, Ink, FileAttachment, ...); setters for flags, contents, rich contents, colour, opacity, author, line endings, border, quad points, vertices, ink list, icon, popup, line; `update()`, `requestSynthesis()`; `setAppearance(...)` with our own content stream; raw `getObject()` / trailer access; `PDFDocument.save(path, options)`, `canBeSavedIncrementally()`, journal/undo. **Untested:** how the synthesised appearance looks in Acrobat/Foxit/Xodo/PDF.js.
+| Kind | PDF subtype | Notes |
+|---|---|---|
+| highlight / underline / strike | Highlight / Underline / StrikeOut | QuadPoints, `/C`, `/CA`; MuPDF synthesises `/AP` |
+| ink | Ink | `setInkList` |
+| rectangle, circle | Square, Circle | |
+| line, arrow | Line | `setLine`, line endings |
+| polygon | Polygon / PolyLine | `setVertices` |
+| freetext | FreeText | default appearance; rich text support limited (inference) |
+| note, comment | Text | icon; replies via raw `/IRT`+`/RT` (no reply API seen, inference) |
+| image, stamp | Stamp | own `/AP` with an image XObject via `setAppearance` |
+| bookmark | `/Outlines` | document structure, not an annotation; edit via raw objects |
+Rules: always set `/NM`, `/M`, `/T`, creation date; let MuPDF synthesise `/AP` and use our own only for drawings and stamps; **never touch annotations we do not own**; save **incrementally** to a temp copy, then rename atomically; flattening is an explicit export option only.
+
+## 8. Markdown projection
+Per document a companion note; more notes can link into it. Managed block (Obsidian `%% %%` comments are hidden in reading view; callouts and `^block-id` are standard Obsidian syntax):
+```
+%% dk:begin id=<annId> rev=<n> h=<hash> %%
+> [!quote] p.12 #exam-important
+> exact quoted text
+Comment text (Markdown-owned)   ^dk-<short>
+[[file.pdf#page=12&dk=<annId>|p.12]]  [open](dokinote://open?doc=<docId>&ann=<annId>)
+%% dk:end %%
+```
+- Outside blocks nothing is ever touched. A user edit inside a block is detected by the stored hash. A block the user moves is found by its id. A block the user deletes is a tombstone: ask (soft-delete with history), never silently delete the PDF annotation.
+- Lists are one managed block of `-` / `1.` items, each ending in its own `^dk-id` and a source link. Nesting follows the model.
+- Frontmatter: `dk-doc`, `pdf: [[file.pdf]]`, tags. Colours are written as a property/callout type and read back.
+- Obsidian understands `#page=N`; whether it tolerates the extra `dk=` parameter is **untested**.
+
+## 9. Ownership (one owner per field)
+| Data | Owner |
+|---|---|
+| anchor, geometry | app / PDF (Markdown cannot change it) |
+| quoted text | extracted from the PDF; edits to it inside Markdown are notes, not source |
+| comment text | shared: three-way merge against the base revision |
+| tags, properties | Markdown (Obsidian is the better editor) |
+| colour / style | shared, field-level, last writer with a base check |
+| drawing objects | Excalidraw scene |
+| images | `assets/` (content-addressed) |
+| identity, revisions | sidecar |
+
+## 10. Synchronization
+Each projection remembers the base (rev + hash) it last wrote or read. Per annotation compare PDF-derived, sidecar and Markdown-derived hashes against the base:
+- one side changed: apply it to the others;
+- both changed different owned fields: merge field by field;
+- both changed the same field: keep the sidecar value, store the other as a **conflict** revision, write a `[!warning]` callout, list it in the app. Nothing is overwritten silently;
+- delete vs edit: keep the annotation and flag it.
+Duplicates: ids in `/NM` and block ids; a copied annotation gets a fresh id. History: the old record goes to `history/` before every overwrite (capped), recoverable per annotation. Triggers: document open/close, file mtime change on resume, plugin vault events. Writes are temp-file + rename in the same folder after a compare-and-swap check of mtime/hash. The plugin uses Obsidian's atomic read-modify-write for notes (inference, verify in the spike). No background daemon.
+
+## 11. Excalidraw bridge, custom tools, testing
+**Excalidraw.** Scene = `{type:"excalidraw", version:2, elements, appState, files}` (inference from memory, verify). One PDF annotation per top-level element, mapped by `elementId <-> annId`; `/AP` drawn by our code from the element geometry (freedraw -> ink path, shapes/arrows -> vector, text -> FreeText, image -> Stamp). Scene space maps to page space by the stored transform. Rough.js "hand-drawn" strokes and fonts cannot be reproduced exactly in a PDF: the PDF side is an approximation and the scene stays canonical. Flow: "Edit in Obsidian" opens the scene; a changed scene regenerates the PDF annotations of the changed elements. Never flatten automatically.
+**Custom tools.** Declarative JSON, same format for built-in tools:
+```json
+{ "id":"exam-important","name":"Exam Important","icon":"star","input":"text-selection",
+  "pdf":{"visible":true,"type":"highlight","color":"#ff5252","opacity":0.35},
+  "note":{"target":"[[Exam notes]]","section":"## Important","tags":["exam-important"],
+          "template":"> [!important] p.{{page}}\n> {{quote}}\n> {{comment}}","mode":"append"},
+  "sync":{"markdown":"two-way","pdf":"two-way"} }
+```
+Templates are plain substitution (no logic, no code). Scripted tools come much later, sandboxed with explicit capabilities (engine undecided). Annotations store `tool.id` + `tool.rev`.
+**Testing.** (a) JVM tests in CI: model, anchoring on perturbed text, merge/conflict (property-based), Markdown block round-trip, Excalidraw round-trip, golden files shared with the TypeScript plugin tests. (b) Emulator (extend `pdf-app/smoke`): create annotations, save incrementally, reopen, compare; fixture PDFs with unsupported objects (polygons, widgets, signatures) must keep their bytes. (c) Cross-viewer in CI: render with PDF.js, poppler, mutool and diff. (d) Acrobat/Foxit/Xodo: manual checklist for the user (cannot be automated here). The spec's round trips (PDF->Obsidian->PDF, Obsidian->PDF->Obsidian, drawing->AP->scene, extraction, lists, re-anchoring, conflicts, preservation) each get a test as their phase lands.
+
+## 12. Phases (each shippable on the phone)
+1. **Selection + semantic extraction + lists -> Markdown.** MuPDF `StructuredText.highlight/snapSelection/copy` exist (**verified API**, behaviour untested). Steps: (a) long-press selection with handles in `DocumentView`; (b) `annot-model` + sidecar writer + doc identity; (c) Extract as paragraph / heading / quote / list item, list builder with nesting and ordering; (d) companion note writer with managed blocks; (e) vault folder setting. Spikes written into this file: Obsidian API behaviour, Excalidraw file flavours. Works with plain Obsidian, no plugin.
+2. Visual annotations via MuPDF (section 7), incremental save, unknown objects preserved, cross-viewer render tests.
+3. Sync engine: journal, three-way merge, conflicts, history, re-anchoring.
+4. Obsidian plugin: live change detection, navigation back to the annotation, tool settings.
+5. Drawings: Excalidraw bridge, images, stamps.
+6. Custom-tool UI; scripting design.
+
+## 13. Limits and risks
+- MuPDF: no reply API seen, limited rich-text FreeText, appearance fidelity unverified. Raw object editing covers gaps at the cost of care.
+- Excalidraw look cannot be matched exactly in PDF (section 11).
+- Text extraction is weak on scans and some scripts; anchors fall back to geometry.
+- Sidecar-only semantic annotations are invisible to other PDF apps by design.
+- Obsidian behaviour (hidden folder access, atomic edits, URI handlers, Excalidraw formats) must be checked against current versions before relying on it.
+- Obsidian on the same phone can write the same files at any time; the design only reduces the window (small files, compare-and-swap, managed blocks).
+- The plugin cannot be run in Obsidian from CI; it is built in CI and tested by the user in Obsidian Android.
+- This is a large program; the phases keep every step usable.
+
+## 14. Open questions
+- Where the vault folder is chosen and where companion notes live per document.
+- Excalidraw flavour: `.excalidraw.md` (plugin default) vs plain `.excalidraw`.
+- Whether the PDF should ever carry the `docId` (default: no, file stays untouched).

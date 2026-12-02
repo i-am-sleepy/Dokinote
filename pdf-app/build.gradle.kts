@@ -34,7 +34,11 @@ android {
         }
     }
     buildTypes {
-        debug { signingConfig = signingConfigs.getByName("dev") }
+        debug {
+            signingConfig = signingConfigs.getByName("dev")
+            // Dev APKs are for reading speed tests on the phone: a debuggable app runs Compose much slower.
+            isDebuggable = false
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("dev")
