@@ -1,0 +1,37 @@
+"""Sample documents for the emulator smoke test. Usage: make_pdfs.py OUT_DIR   (needs: pip install pymupdf)"""
+import sys
+import pathlib
+import fitz  # PyMuPDF
+
+out = pathlib.Path(sys.argv[1])
+out.mkdir(parents=True, exist_ok=True)
+LOREM = ("Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore "
+         "et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut "
+         "aliquip ex ea commodo consequat. ") * 6
+
+doc = fitz.open()
+for i in range(40):
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((72, 100), f"Chapter {i // 10 + 1} - page {i + 1}", fontsize=24)
+    page.insert_textbox(fitz.Rect(72, 140, 523, 700), LOREM, fontsize=12)
+doc[0].insert_link({"kind": fitz.LINK_GOTO, "from": fitz.Rect(72, 720, 300, 750), "page": 20, "to": fitz.Point(0, 200)})
+doc[0].insert_link({"kind": fitz.LINK_URI, "from": fitz.Rect(72, 760, 300, 790), "uri": "https://example.com/"})
+doc[0].insert_text((72, 740), "Go to page 21 (internal link)", fontsize=12)
+doc[0].insert_text((72, 780), "https://example.com/ (external link)", fontsize=12)
+doc.set_toc([
+    [1, "Chapter 1", 1], [2, "Section 1.1", 3], [2, "Section 1.2", 6],
+    [1, "Chapter 2", 11], [2, "Section 2.1", 13],
+    [1, "Chapter 3", 21], [1, "Chapter 4", 31],
+])
+doc.set_metadata({"title": "Smoke test sample", "author": "Dokinote CI"})
+doc.save(out / "sample.pdf")
+doc.save(out / "locked.pdf", encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="test", owner_pw="owner")
+
+mixed = fitz.open()
+for i in range(12):
+    w, h = (842, 595) if i % 3 == 1 else (595, 842)
+    p = mixed.new_page(width=w, height=h)
+    p.insert_text((72, 100), f"Mixed sizes - page {i + 1}", fontsize=24)
+    p.draw_rect(fitz.Rect(40, 140, w - 40, h - 40), color=(0.2, 0.3, 0.8), width=3)
+mixed.save(out / "mixed.pdf")
+print("wrote", sorted(x.name for x in out.iterdir()))

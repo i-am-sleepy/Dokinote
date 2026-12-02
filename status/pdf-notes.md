@@ -13,6 +13,7 @@ Updated: 2026-12-02 (first viewer + file browser build, see "Compiles / untested
 - `gradle/libs.versions.toml`: coroutines + compose foundation/animation (block commented `track/pdf-notes`).
 - `docs/THIRD_PARTY.md` created here too (the office branch has its own; merge by combining the tables).
 - `CLAUDE.md`: one-line documentation rule.
+- `.github/workflows/pdf-smoke.yml` + `tools/smoke_wait.sh` (new files): emulator smoke test; scripts in `pdf-app/smoke/`. Output (screenshots, UI text dumps, logcat) on branch `ci-shots-track-pdf-notes`. UNTESTED until its first run passes.
 
 ## Known gaps / ideas
 - No text selection / copy, no thumbnails grid, no bookmarks, no rename/delete in the file browser (ask the user first).

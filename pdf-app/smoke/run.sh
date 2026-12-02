@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Runs on the CI runner against the emulator (called by android-emulator-runner). Deliberately NOT `set -e`:
+# a missing element must not stop the later steps. The only hard failures are a crash or a dead process.
+PKG=app.dokinote.pdf
+OUT=smoke-out
+HERE=pdf-app/smoke
+mkdir -p "$OUT/pdfs"
+APK=$(ls pdf-app/build/outputs/apk/debug/*.apk | head -1)
+
+shot() { sleep "${2:-2}"; adb exec-out screencap -p > "$OUT/$1.png"; python3 $HERE/ui.py list > "$OUT/$1.txt" 2>&1; echo "shot $1"; }
+tap() { python3 $HERE/ui.py tap "$@" | tee -a "$OUT/steps.txt"; sleep "${WAIT:-1.5}"; }
+swipe() { adb shell input swipe "$@"; sleep 1; }
+key() { adb shell input keyevent "$1"; sleep 1; }
+view() { adb shell am start -a android.intent.action.VIEW -d "file:///sdcard/Download/$1" -t application/pdf $PKG >/dev/null; }
+
+python3 $HERE/make_pdfs.py "$OUT/pdfs"
+adb shell wm size 720x1608
+adb shell wm density 280
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+adb shell input keyevent 82
+adb install -r "$APK" || exit 1
+adb shell appops set $PKG MANAGE_EXTERNAL_STORAGE allow
+for f in "$OUT"/pdfs/*.pdf; do adb push "$f" /sdcard/Download/ >/dev/null; done
+adb logcat -c
+
+# 1. Home (light), covers, then dark
+adb shell am start -n $PKG/app.dokinote.MainActivity >/dev/null
+shot 01_home 10
+shot 01b_home_covers 6
+adb shell cmd uimode night yes
+shot 02_home_dark 4
+adb shell cmd uimode night no
+sleep 2
+
+# 2. Viewer: open sample.pdf from the list
+tap "sample.pdf" --contains
+shot 03_viewer 5
+swipe 360 1300 360 400 300
+swipe 360 1300 360 400 300
+shot 04_scrolled 2
+adb shell input tap 360 800; sleep 0.15; adb shell input tap 360 800
+shot 05_double_tap_zoom 3
+adb shell input tap 360 800; sleep 0.15; adb shell input tap 360 800; sleep 1
+adb shell input tap 360 800
+shot 06_chrome_toggled 2
+adb shell input tap 360 800
+sleep 1
+
+# 3. Panels
+tap "Contents"
+shot 07_contents 2
+key 4
+tap "Options"
+shot 08_options 2
+key 4
+tap "Search in document"
+adb shell input text "Lorem"
+shot 09_search 4
+key 4
+key 4
+
+# 4. Page mode, swipe, colours
+tap "Scroll"
+shot 10_paged 3
+swipe 600 800 100 800 200
+shot 11_paged_next 3
+tap "White"
+shot 12_sepia 2
+tap "Sepia"
+shot 13_night 2
+tap "Night"
+sleep 1
+tap "More"
+shot 14_menu 2
+tap "Go to page"
+adb shell input text "30"
+shot 15_jump 2
+key 66
+shot 16_after_jump 3
+
+# 5. Mixed page sizes, password file
+key 4; key 4
+view mixed.pdf
+shot 17_mixed 5
+view locked.pdf
+shot 18_password 5
+adb shell input text "wrong"
+key 66
+shot 19_wrong_password 3
+tap "Password"
+adb shell input keyevent KEYCODE_MOVE_END
+for i in 1 2 3 4 5; do adb shell input keyevent KEYCODE_DEL; done
+adb shell input text "test"
+key 66
+shot 20_unlocked 5
+
+# 6. Back to home, settings
+key 4; key 4
+tap "Settings"
+shot 21_settings 3
+
+# Verdict
+adb logcat -d > "$OUT/logcat.txt"
+grep -E "app.dokinote|AndroidRuntime|TileRenderer|libc  |DEBUG|FATAL" "$OUT/logcat.txt" | tail -300 > "$OUT/logcat_app.txt"
+PID=$(adb shell pidof $PKG)
+echo "pid at end: '$PID'" | tee -a "$OUT/steps.txt"
+if grep -qE "FATAL EXCEPTION|Fatal signal|ANR in $PKG" "$OUT/logcat.txt"; then
+  echo "SMOKE: CRASH DETECTED" | tee -a "$OUT/steps.txt"
+  grep -B2 -A25 -E "FATAL EXCEPTION|Fatal signal" "$OUT/logcat.txt" | head -80 | tee "$OUT/crash.txt"
+  exit 1
+fi
+[ -n "$PID" ] || { echo "SMOKE: app not running at the end" | tee -a "$OUT/steps.txt"; exit 1; }
+echo "SMOKE: no crash" | tee -a "$OUT/steps.txt"
