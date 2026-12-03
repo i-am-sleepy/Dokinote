@@ -1,0 +1,145 @@
+package app.dokinote.data
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.dokinote.annot.Annotation
+import app.dokinote.annot.Anchor
+import app.dokinote.annot.DocRecord
+import app.dokinote.annot.Ids
+import app.dokinote.annot.ListItem
+import app.dokinote.annot.NoteMarkdown.Outcome
+import app.dokinote.annot.Quote
+import app.dokinote.annot.Rev
+import app.dokinote.engine.DocSession
+import app.dokinote.vault.Fingerprint
+import app.dokinote.vault.VaultStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** A text selection on one page, as the viewer hands it over for extraction. [page] is 0-based. */
+class SelectionData(
+    val page: Int, val start: Int, val end: Int, val quads: FloatArray,
+    val text: String, val prefix: String, val suffix: String,
+)
+
+/** Where an "item" extract goes: an existing list, or a new one with [newTitle]. */
+class ListChoice(val listId: String?, val newTitle: String, val ordered: Boolean, val level: Int)
+
+/** Remembers the last choices of the Extract sheet for the running app. */
+object ExtractDefaults {
+    var kind = "paragraph"
+    var headingLevel = 2
+    var listId: String? = null
+    var level = 0
+}
+
+/**
+ * Notes of one open document: finds its record in the vault, keeps its extracts (for the viewer overlay) and saves new
+ * ones. All vault work runs on the IO dispatcher, one operation at a time.
+ */
+class DocNotes(private val session: DocSession, private val name: String, private val path: String?, private val prefs: Prefs) {
+    /** Live extracts of this document, for the overlay and the list picker. */
+    var extracts by mutableStateOf<List<Annotation>>(emptyList())
+        private set
+    var lists by mutableStateOf<List<Annotation>>(emptyList())
+        private set
+
+    /** Title of the companion note once it exists. */
+    var noteTitle by mutableStateOf<String?>(null)
+        private set
+
+    private val lock = Mutex()
+    private var doc: DocRecord? = null
+
+    private fun store(): VaultStore? {
+        val p = prefs.vaultPath
+        if (p.isBlank()) return null
+        val f = File(p)
+        return if (f.isDirectory) VaultStore(f) else null
+    }
+
+    private suspend fun fingerprint(): Fingerprint {
+        val (a, b) = session.fingerprintTexts()
+        return Fingerprint.of(session.pageCount, a, b)
+    }
+
+    /** Looks the document up in the vault (writes nothing) and loads its extracts. */
+    suspend fun refresh() = lock.withLock {
+        withContext(Dispatchers.IO) {
+            doc = null
+            val s = store()
+            if (s == null) {
+                publish(emptyList())
+                return@withContext
+            }
+            try {
+                val found = s.findDoc(fingerprint(), name)?.let { s.rememberPath(it, path) }
+                doc = found
+                publish(if (found == null) emptyList() else s.readAnnotations(found.id), found)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                publish(emptyList())
+            }
+        }
+    }
+
+    private fun publish(all: List<Annotation>, d: DocRecord? = doc) {
+        val live = all.filter { !it.deleted }
+        extracts = live.filter { it.kind == "extract" && it.anchor != null }
+        lists = live.filter { it.kind == "list" }.sortedBy { it.rev.at }
+        noteTitle = d?.note?.takeIf { it.isNotEmpty() }?.substringAfterLast('/')?.removeSuffix(".md")
+    }
+
+    /** Saves the selection as an extract (and list item) and writes the note. Returns the note's file name. */
+    suspend fun add(sel: SelectionData, role: String, note: String, list: ListChoice?): Result<String> = lock.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val s = store() ?: return@withContext Result.failure(IllegalStateException("No vault folder is set"))
+                var d = doc ?: s.findDoc(fingerprint(), name) ?: run {
+                    val title = session.info().title?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.')
+                    s.newDoc(title, fingerprint(), session.pageCount, path)
+                }
+                d = s.rememberPath(d, path)
+                val by = prefs.deviceId
+                val now = Ids.now()
+                val extract = Annotation(
+                    id = Ids.newId(), doc = d.id, kind = "extract",
+                    anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix), sel.start, sel.end),
+                    role = if (list != null) "item" else role,
+                    note = if (list != null) "" else note,
+                    rev = Rev(1, now, by),
+                )
+                val changed = ArrayList<Annotation>()
+                changed.add(extract)
+                if (list != null) {
+                    val item = ListItem(extract.id, list.level, note)
+                    val existing = list.listId?.let { id -> s.readAnnotations(d.id).firstOrNull { it.id == id && !it.deleted } }
+                    changed.add(
+                        if (existing != null) existing.copy(items = existing.items + item, rev = existing.next(by, now))
+                        else Annotation(
+                            id = Ids.newId(), doc = d.id, kind = "list", title = list.newTitle.trim(),
+                            ordered = list.ordered, items = listOf(item), rev = Rev(1, now, by),
+                        )
+                    )
+                }
+                val saved = s.save(d, name, changed)
+                doc = saved.doc
+                publish(s.readAnnotations(saved.doc.id), saved.doc)
+                if (saved.outcomes.values.any { it == Outcome.CONFLICT }) {
+                    Result.success("${noteTitle ?: "note"} (a block you edited was left as it is)")
+                } else {
+                    Result.success(noteTitle ?: "note")
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+}

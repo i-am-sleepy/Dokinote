@@ -1,0 +1,216 @@
+package app.dokinote.annot
+
+/**
+ * The Markdown projection of extracts and lists (design section 8). Each record is one managed block:
+ *
+ *     %% dk:begin id=<annId> rev=<n> h=<hash of the body> p=<page> o=<text offset> %%
+ *     ...body...
+ *     %% dk:end %%
+ *
+ * Text outside blocks is never touched. A block whose body no longer matches its stored hash was edited by the user and
+ * is left alone ([Outcome.CONFLICT]). New blocks go in reading order (page, text offset).
+ */
+object NoteMarkdown {
+    enum class Outcome { INSERTED, REPLACED, UNCHANGED, CONFLICT }
+
+    class Rendered(val id: String, val rev: Int, val page: Int, val offset: Int, val body: String) {
+        val hash: String get() = bodyHash(body)
+        val full: String
+            get() = "%% dk:begin id=$id rev=$rev h=$hash p=$page o=$offset %%\n$body\n%% dk:end %%"
+    }
+
+    class Block(
+        val id: String, val rev: Int, val hash: String, val page: Int, val offset: Int,
+        /** Character range of the whole block, both marker lines included. */
+        val start: Int, val end: Int, val body: String,
+    )
+
+    class Upsert(val text: String, val outcome: Outcome)
+
+    fun bodyHash(body: String): String = Ids.sha1Hex(normalise(body)).take(8)
+
+    private fun normalise(body: String) = body.replace("\r\n", "\n").trim('\n', ' ')
+
+    fun link(docId: String, page: Int, annId: String) = "dokinote://open?doc=$docId&page=$page&ann=$annId"
+
+    // ------------------------------------------------------------------ escaping
+
+    /** Makes extracted text safe to put in Markdown: no accidental emphasis, tags, math, lists or comments. */
+    fun escape(text: String): String {
+        val sb = StringBuilder(text.length + 8)
+        for (i in text.indices) {
+            val c = text[i]
+            val next = if (i + 1 < text.length) text[i + 1] else ' '
+            val prev = if (i > 0) text[i - 1] else ' '
+            when {
+                c == '\\' || c == '*' || c == '_' || c == '`' || c == '[' || c == ']' || c == '<' || c == '$' || c == '~' || c == '|' ->
+                    sb.append('\\').append(c)
+                c == '#' && !next.isWhitespace() -> sb.append("\\#")
+                c == '=' && (next == '=' || prev == '=') -> sb.append("\\=")
+                c == '%' && (next == '%' || prev == '%') -> sb.append("\\%")
+                else -> sb.append(c)
+            }
+        }
+        return sb.toString().lines().joinToString("\n") { line ->
+            val t = line.trimStart()
+            when {
+                t.startsWith(">") -> "\\$t"
+                t.startsWith("-") || t.startsWith("+") -> "\\$t"
+                else -> {
+                    val digits = t.takeWhile { it in '0'..'9' }
+                    if (digits.isNotEmpty() && digits.length < t.length && (t[digits.length] == '.' || t[digits.length] == ')'))
+                        digits + "\\" + t.substring(digits.length)
+                    else t
+                }
+            }
+        }
+    }
+
+    private fun oneLine(text: String) = text.replace(Regex("\\s+"), " ").trim()
+
+    // ------------------------------------------------------------------ rendering
+
+    private fun pageOf(a: Annotation) = a.anchor?.page ?: 1
+
+    private fun blockId(a: Annotation) = "^dk-" + Ids.short(a.id)
+
+    fun renderExtract(a: Annotation): Rendered {
+        val anchor = a.anchor
+        val text = anchor?.quote?.exact.orEmpty()
+        val page = pageOf(a)
+        val link = "[p.$page](${link(a.doc, page, a.id)})"
+        val role = a.role
+        val body = when {
+            role == "quote" -> {
+                val sb = StringBuilder("> [!quote] $link")
+                for (line in escape(text).lines()) sb.append(if (line.isBlank()) "\n>" else "\n> $line")
+                if (a.note.isNotBlank()) {
+                    sb.append("\n>")
+                    for (line in a.note.trim().lines()) sb.append(if (line.isBlank()) "\n>" else "\n> $line")
+                }
+                sb.append("\n\n").append(blockId(a))
+                sb.toString()
+            }
+            role.startsWith("heading:") -> {
+                val level = (role.substringAfter(':').toIntOrNull() ?: 2).coerceIn(1, 6)
+                val sb = StringBuilder("#".repeat(level)).append(' ').append(escape(oneLine(text))).append("\n").append(link)
+                if (a.note.isNotBlank()) sb.append("\n\n").append(a.note.trim())
+                sb.toString()
+            }
+            else -> { // paragraph (and an item shown on its own)
+                val sb = StringBuilder(escape(text.trim())).append(' ').append(link)
+                if (a.note.isBlank()) sb.append(' ').append(blockId(a))
+                else sb.append("\n\n").append(a.note.trim()).append(' ').append(blockId(a))
+                sb.toString()
+            }
+        }
+        return Rendered(a.id, a.rev.n, page, anchor?.start ?: 0, body)
+    }
+
+    /** [sources] maps an extract id to its record; an item whose source is missing is written as a placeholder. */
+    fun renderList(list: Annotation, sources: Map<String, Annotation>): Rendered {
+        val sb = StringBuilder()
+        if (list.title.isNotBlank()) sb.append("**").append(escape(oneLine(list.title))).append("**\n\n")
+        var previous = -1
+        var n = 0
+        var firstPage = Int.MAX_VALUE
+        var firstOffset = 0
+        for (item in list.items) {
+            val src = sources[item.ref]
+            // Never jump two levels at once: Markdown would turn the item into a code block.
+            val level = item.level.coerceIn(0, previous + 1).coerceAtLeast(0)
+            previous = level
+            val indent = "    ".repeat(level)
+            val marker = if (list.ordered) "1. " else "- "
+            if (n > 0) sb.append('\n')
+            n++
+            val anchor = src?.anchor
+            if (anchor != null && (anchor.page < firstPage || (anchor.page == firstPage && anchor.start < firstOffset))) {
+                firstPage = anchor.page
+                firstOffset = anchor.start
+            }
+            val text = if (src == null) "(source missing)" else escape(oneLine(anchor?.quote?.exact.orEmpty()))
+            val id = "^dk-" + Ids.short(item.ref)
+            val link = if (src != null) " [p.${pageOf(src)}](${link(src.doc, pageOf(src), src.id)})" else ""
+            sb.append(indent).append(marker).append(text).append(link)
+            if (item.note.isBlank()) sb.append(' ').append(id)
+            else sb.append('\n').append(indent).append(" ".repeat(marker.length)).append(item.note.trim().replace("\n", " ")).append(' ').append(id)
+        }
+        if (n == 0) sb.append("*(empty list)*")
+        return Rendered(list.id, list.rev.n, if (firstPage == Int.MAX_VALUE) 0 else firstPage, firstOffset, sb.toString())
+    }
+
+    // ------------------------------------------------------------------ parsing and merging
+
+    private val begin = Regex("^%% dk:begin (.*) %%\\s*$")
+    private const val END = "%% dk:end %%"
+
+    fun parseBlocks(note: String): List<Block> {
+        val out = ArrayList<Block>()
+        var pos = 0
+        var open: Map<String, String>? = null
+        var openStart = 0
+        var bodyStart = 0
+        while (pos <= note.length) {
+            var eol = note.indexOf('\n', pos)
+            if (eol < 0) eol = note.length
+            val line = note.substring(pos, eol).trimEnd('\r')
+            if (open == null) {
+                val m = begin.matchEntire(line)
+                if (m != null) {
+                    open = m.groupValues[1].split(' ').filter { it.contains('=') }
+                        .associate { it.substringBefore('=') to it.substringAfter('=') }
+                    openStart = pos
+                    bodyStart = minOf(eol + 1, note.length)
+                }
+            } else if (line.trimEnd() == END) {
+                val o = open
+                val id = o["id"]
+                if (id != null) {
+                    val body = note.substring(minOf(bodyStart, pos), pos).replace("\r\n", "\n").trimEnd('\n')
+                    out.add(
+                        Block(
+                            id, o["rev"]?.toIntOrNull() ?: 0, o["h"] ?: "", o["p"]?.toIntOrNull() ?: 0,
+                            o["o"]?.toIntOrNull() ?: 0, openStart, pos + line.length, body,
+                        )
+                    )
+                }
+                open = null
+            }
+            pos = eol + 1
+        }
+        return out
+    }
+
+    /** A new note for a document: frontmatter that names the document, then the title. */
+    fun newNote(title: String, docId: String, pdfName: String): String {
+        val name = pdfName.replace("\\", "\\\\").replace("\"", "\\\"")
+        return "---\ndk-doc: $docId\npdf: \"$name\"\n---\n# ${oneLine(title)}\n"
+    }
+
+    fun upsert(note: String, r: Rendered): Upsert {
+        val blocks = parseBlocks(note)
+        val existing = blocks.firstOrNull { it.id == r.id }
+        if (existing != null) {
+            if (bodyHash(existing.body) != existing.hash) return Upsert(note, Outcome.CONFLICT)
+            if (normalise(existing.body) == normalise(r.body) && existing.rev == r.rev) return Upsert(note, Outcome.UNCHANGED)
+            return Upsert(note.substring(0, existing.start) + r.full + note.substring(existing.end), Outcome.REPLACED)
+        }
+        val next = blocks.firstOrNull { it.page > r.page || (it.page == r.page && it.offset > r.offset) }
+        if (next != null) {
+            return Upsert(note.substring(0, next.start) + r.full + "\n\n" + note.substring(next.start), Outcome.INSERTED)
+        }
+        val head = note.trimEnd('\n', '\r', ' ')
+        return Upsert(head + "\n\n" + r.full + "\n", Outcome.INSERTED)
+    }
+
+    /** Removes the block of [id] (and one blank line after it). Null when it is missing or was edited by the user. */
+    fun remove(note: String, id: String): String? {
+        val b = parseBlocks(note).firstOrNull { it.id == id } ?: return null
+        if (bodyHash(b.body) != b.hash) return null
+        var end = b.end
+        if (note.startsWith("\r\n", end)) end += 2 else if (note.startsWith("\n", end)) end += 1
+        if (note.startsWith("\r\n", end)) end += 2 else if (note.startsWith("\n", end)) end += 1
+        return note.substring(0, b.start) + note.substring(end)
+    }
+}

@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
     private fun openFrom(intent: Intent?): Boolean {
         val uri = intent?.data
         if (intent?.action != Intent.ACTION_VIEW || uri == null) return false
-        vm.openExternal(uri)
+        if (uri.scheme == "dokinote") vm.openNoteLink(uri) else vm.openExternal(uri)
         return true
     }
 

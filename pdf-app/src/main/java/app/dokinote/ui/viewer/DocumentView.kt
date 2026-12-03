@@ -26,6 +26,7 @@ import android.widget.OverScroller
 import app.dokinote.annot.PageText
 import app.dokinote.annot.TextSpan
 import app.dokinote.data.PageTheme
+import app.dokinote.data.SelectionData
 import app.dokinote.data.ScrollMode
 import app.dokinote.engine.DocSession
 import app.dokinote.engine.RenderJob
@@ -118,6 +119,7 @@ class DocumentView(context: Context) : View(context) {
     private val hitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFD600 }
     private val activeHitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FF6D00.toInt() }
     private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x553F8CFF }
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3322AA55 }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -202,6 +204,8 @@ class DocumentView(context: Context) : View(context) {
         highlights = emptyMap()
         activeHit = null
         resetSelection()
+        marks = emptyMap()
+        flashing = null
         next.renderer.aaLevel = if (sharp) 8 else 4
         attachSession()
         dropTiles()
@@ -515,6 +519,15 @@ class DocumentView(context: Context) : View(context) {
             }
         }
 
+        marks[f.page]?.forEach { q ->
+            quadPath(q, f)
+            canvas.drawPath(path, markPaint)
+        }
+        val fl = flashing
+        if (fl != null && fl.page == f.page) {
+            quadPath(fl.quads, f)
+            canvas.drawPath(path, activeHitPaint)
+        }
         highlights[f.page]?.forEach { hit ->
             quadPath(hit.quads, f)
             canvas.drawPath(path, if (hit === activeHit) activeHitPaint else hitPaint)
@@ -1072,6 +1085,39 @@ class DocumentView(context: Context) : View(context) {
         return s.text.proseOf(TextSpan(s.start, s.end)).ifBlank { null }
     }
 
+    /** What is selected, for extraction; null when nothing (or only blanks) is selected. */
+    fun currentSelection(): SelectionData? {
+        val s = sel ?: return null
+        val span = TextSpan(s.start, s.end)
+        val text = s.text.proseOf(span).ifBlank { return null }
+        val (prefix, suffix) = s.text.contextOf(span)
+        return SelectionData(s.page, s.start, s.end, s.quads.copyOf(), text, prefix, suffix)
+    }
+
+    /** Extracted passages to tint, by 0-based page: quads of 8 page-normalised floats each. */
+    fun setExtractions(byPage: Map<Int, List<FloatArray>>) {
+        if (byPage === marks) return
+        marks = byPage
+        invalidate()
+    }
+
+    private var marks: Map<Int, List<FloatArray>> = emptyMap()
+    private var flashing: SearchHit? = null
+    private val unflash = Runnable {
+        flashing = null
+        invalidate()
+    }
+
+    /** Scrolls to a passage and marks it for a few seconds (used by links from the notes). */
+    fun flash(page: Int, quads: FloatArray) {
+        val hit = SearchHit(page, quads)
+        flashing = hit
+        reveal(hit)
+        removeCallbacks(unflash)
+        postDelayed(unflash, 3500L)
+        invalidate()
+    }
+
     fun selectParagraph() {
         val s = sel ?: return
         s.text.blockAt(s.start)?.let { s.set(it.start, it.end) }
@@ -1295,6 +1341,7 @@ class DocumentView(context: Context) : View(context) {
         removeCallbacks(hideThumb)
         removeCallbacks(warm)
         removeCallbacks(autoScroll)
+        removeCallbacks(unflash)
         scope?.cancel()
         scope = null
         detachSession()

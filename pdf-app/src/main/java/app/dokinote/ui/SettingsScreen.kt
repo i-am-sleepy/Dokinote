@@ -1,6 +1,7 @@
 package app.dokinote.ui
 
 import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,8 +27,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import app.dokinote.data.Prefs
 import app.dokinote.data.ThemeMode
 import app.dokinote.ui.theme.toneColor
+import app.dokinote.ui.viewer.VaultPicker
 import kotlin.math.abs
 
 private val ACCENTS = listOf(
@@ -121,6 +128,9 @@ fun SettingsScreen(prefs: Prefs, onBack: () -> Unit) {
             SectionTitle("Reading", Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             ViewerOptions(prefs)
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            SectionTitle("Notes", Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            VaultRow(prefs)
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
             val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
             Text(
                 "Dokinote PDF $version\nAGPL-3.0-or-later. PDF engine: MuPDF, © Artifex Software.\n" +
@@ -130,5 +140,39 @@ fun SettingsScreen(prefs: Prefs, onBack: () -> Unit) {
                 modifier = Modifier.padding(20.dp),
             )
         }
+    }
+}
+
+/** Where extracted text is saved: an Obsidian vault folder on this phone. */
+@Composable
+private fun VaultRow(prefs: Prefs) {
+    val context = LocalContext.current
+    var picking by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { picking = true }.padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Obsidian vault", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                prefs.vaultPath.ifBlank { "Not chosen yet. Extracted text becomes notes in this folder." },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (prefs.vaultPath.isNotBlank()) TextButton(onClick = { prefs.vaultPath = "" }) { Text("Clear") }
+    }
+    if (picking) {
+        VaultPicker(
+            onPick = { f ->
+                if (f.canWrite()) {
+                    prefs.vaultPath = f.absolutePath
+                    picking = false
+                } else {
+                    Toast.makeText(context, "That folder is not writable", Toast.LENGTH_LONG).show()
+                }
+            },
+            onDismiss = { picking = false },
+        )
     }
 }

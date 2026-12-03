@@ -1,0 +1,219 @@
+package app.dokinote.annot
+
+import java.security.MessageDigest
+import java.time.Instant
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToLong
+
+const val SCHEMA_VERSION = 1
+
+object Ids {
+    fun newId(): String = UUID.randomUUID().toString()
+
+    /** Eight characters, used in Markdown block ids (`^dk-1a2b3c4d`) and links. */
+    fun short(id: String): String = id.replace("-", "").take(8)
+
+    fun sha1Hex(text: String): String =
+        MessageDigest.getInstance("SHA-1").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+    fun now(): String = Instant.now().toString()
+}
+
+/** The selected passage with its surroundings, to find it again when the page text changes. */
+data class Quote(val exact: String, val prefix: String = "", val suffix: String = "")
+
+/**
+ * Where an annotation sits. [page] is 1-based (as people and Obsidian count). [quads] holds 8 page-normalised floats per
+ * quad (ul, ur, ll, lr; x,y each; origin top-left). [start]/[end] are UTF-16 offsets into the normalised page text.
+ */
+class Anchor(val page: Int, val quads: FloatArray, val quote: Quote, val start: Int, val end: Int) {
+    fun bbox(): FloatArray {
+        if (quads.size < 8) return floatArrayOf(0f, 0f, 0f, 0f)
+        var l = Float.MAX_VALUE
+        var t = Float.MAX_VALUE
+        var r = -Float.MAX_VALUE
+        var b = -Float.MAX_VALUE
+        for (i in quads.indices step 2) {
+            l = min(l, quads[i]); r = max(r, quads[i])
+            t = min(t, quads[i + 1]); b = max(b, quads[i + 1])
+        }
+        return floatArrayOf(l, t, r, b)
+    }
+}
+
+/** One entry of a list: [ref] is the id of the extract it quotes, [level] its nesting depth (0 = top). */
+data class ListItem(val ref: String, val level: Int = 0, val note: String = "")
+
+data class Rev(val n: Int, val at: String, val by: String)
+
+/**
+ * One record in the vault sidecar. [kind] is "extract" (text taken from the PDF, invisible in the PDF itself) or "list".
+ * [extra] and [contentExtra] keep fields this version does not know, so newer writers are never damaged.
+ */
+data class Annotation(
+    val id: String,
+    val doc: String,
+    val kind: String,
+    val visibility: String = "semantic",
+    val anchor: Anchor? = null,
+    /** paragraph | heading:1..6 | quote | item */
+    val role: String = "paragraph",
+    /** The user's comment, Markdown. */
+    val note: String = "",
+    val tags: List<String> = emptyList(),
+    val title: String = "",
+    val ordered: Boolean = false,
+    val items: List<ListItem> = emptyList(),
+    val deleted: Boolean = false,
+    val rev: Rev,
+    val extra: Map<String, Any?> = emptyMap(),
+    val contentExtra: Map<String, Any?> = emptyMap(),
+) {
+    /** Hash of what the user can change or see; unchanged hash = nothing to write. */
+    fun contentHash(): String {
+        val sb = StringBuilder()
+        sb.append(kind).append('|').append(role).append('|').append(note).append('|').append(tags.joinToString(","))
+        sb.append('|').append(title).append('|').append(ordered).append('|').append(deleted)
+        for (i in items) sb.append('|').append(i.ref).append(':').append(i.level).append(':').append(i.note)
+        anchor?.let { sb.append('|').append(it.page).append(':').append(it.start).append(':').append(it.end).append(':').append(it.quote.exact) }
+        return Ids.sha1Hex(sb.toString())
+    }
+
+    fun next(by: String, at: String = Ids.now()): Rev = Rev(rev.n + 1, at, by)
+
+    fun toJson(): Map<String, Any?> {
+        val m = LinkedHashMap<String, Any?>()
+        m["schema"] = SCHEMA_VERSION
+        m["id"] = id
+        m["doc"] = doc
+        m["deleted"] = deleted
+        m["kind"] = kind
+        m["visibility"] = visibility
+        anchor?.let { a ->
+            val q = ArrayList<Any?>()
+            for (k in 0 until a.quads.size / 8) q.add((0 until 8).map { round5(a.quads[k * 8 + it]) })
+            m["anchor"] = linkedMapOf(
+                "page" to a.page,
+                "quads" to q,
+                "quote" to linkedMapOf("exact" to a.quote.exact, "prefix" to a.quote.prefix, "suffix" to a.quote.suffix),
+                "position" to linkedMapOf("start" to a.start, "end" to a.end),
+                "bbox" to a.bbox().map { round5(it) },
+            )
+        }
+        val c = LinkedHashMap<String, Any?>()
+        c["markdown"] = note
+        c["role"] = role
+        c["tags"] = tags
+        for ((k, v) in contentExtra) c[k] = v
+        m["content"] = c
+        if (kind == "list") {
+            m["title"] = title
+            m["ordered"] = ordered
+            m["items"] = items.map { linkedMapOf<String, Any?>("ref" to it.ref, "level" to it.level, "note" to it.note) }
+        }
+        m["rev"] = linkedMapOf("n" to rev.n, "at" to rev.at, "by" to rev.by)
+        for ((k, v) in extra) m[k] = v
+        return m
+    }
+
+    fun toJsonText(): String = Json.write(toJson())
+
+    companion object {
+        private val known = setOf(
+            "schema", "id", "doc", "deleted", "kind", "visibility", "anchor", "content", "title", "ordered", "items", "rev",
+        )
+
+        private fun round5(f: Float): Double = (f * 100000.0).roundToLong() / 100000.0
+
+        @Suppress("UNCHECKED_CAST")
+        fun fromJson(m: Map<String, Any?>): Annotation {
+            fun str(v: Any?, d: String = ""): String = v as? String ?: d
+            fun int(v: Any?, d: Int = 0): Int = (v as? Number)?.toInt() ?: d
+            val id = str(m["id"]).ifEmpty { throw Json.JsonException("Annotation without id") }
+            val a = (m["anchor"] as? Map<String, Any?>)?.let { am ->
+                val quads = (am["quads"] as? List<Any?>).orEmpty().flatMap { q ->
+                    (q as? List<Any?>).orEmpty().map { (it as? Number)?.toFloat() ?: 0f }
+                }
+                val q = am["quote"] as? Map<String, Any?>
+                val pos = am["position"] as? Map<String, Any?>
+                Anchor(
+                    int(am["page"], 1), quads.toFloatArray(),
+                    Quote(str(q?.get("exact")), str(q?.get("prefix")), str(q?.get("suffix"))),
+                    int(pos?.get("start")), int(pos?.get("end")),
+                )
+            }
+            val content = m["content"] as? Map<String, Any?> ?: emptyMap()
+            val r = m["rev"] as? Map<String, Any?>
+            return Annotation(
+                id = id,
+                doc = str(m["doc"]),
+                kind = str(m["kind"], "extract"),
+                visibility = str(m["visibility"], "semantic"),
+                anchor = a,
+                role = str(content["role"], "paragraph"),
+                note = str(content["markdown"]),
+                tags = (content["tags"] as? List<Any?>).orEmpty().mapNotNull { it as? String },
+                title = str(m["title"]),
+                ordered = m["ordered"] as? Boolean ?: false,
+                items = (m["items"] as? List<Any?>).orEmpty().mapNotNull { e ->
+                    val im = e as? Map<String, Any?> ?: return@mapNotNull null
+                    ListItem(str(im["ref"]), int(im["level"]), str(im["note"]))
+                },
+                deleted = m["deleted"] as? Boolean ?: false,
+                rev = Rev(int(r?.get("n"), 1), str(r?.get("at")), str(r?.get("by"))),
+                extra = m.filterKeys { it !in known },
+                contentExtra = content.filterKeys { it != "markdown" && it != "role" && it != "tags" },
+            )
+        }
+
+        fun fromJsonText(text: String): Annotation = fromJson(Json.parseObject(text))
+    }
+}
+
+/** What the vault knows about one PDF. [note] is the companion note's path relative to the vault root. */
+data class DocRecord(
+    val id: String,
+    val title: String,
+    val fingerprint: String,
+    val pages: Int,
+    val paths: List<String> = emptyList(),
+    val note: String = "",
+    val createdAt: String = Ids.now(),
+    val extra: Map<String, Any?> = emptyMap(),
+) {
+    fun toJson(): Map<String, Any?> {
+        val m = LinkedHashMap<String, Any?>()
+        m["schema"] = SCHEMA_VERSION
+        m["id"] = id
+        m["title"] = title
+        m["fingerprint"] = fingerprint
+        m["pages"] = pages
+        m["paths"] = paths
+        m["note"] = note
+        m["createdAt"] = createdAt
+        for ((k, v) in extra) m[k] = v
+        return m
+    }
+
+    fun toJsonText(): String = Json.write(toJson())
+
+    companion object {
+        private val known = setOf("schema", "id", "title", "fingerprint", "pages", "paths", "note", "createdAt")
+
+        @Suppress("UNCHECKED_CAST")
+        fun fromJson(m: Map<String, Any?>): DocRecord = DocRecord(
+            id = (m["id"] as? String)?.ifEmpty { null } ?: throw Json.JsonException("Document without id"),
+            title = m["title"] as? String ?: "",
+            fingerprint = m["fingerprint"] as? String ?: "",
+            pages = (m["pages"] as? Number)?.toInt() ?: 0,
+            paths = (m["paths"] as? List<Any?>).orEmpty().mapNotNull { it as? String },
+            note = m["note"] as? String ?: "",
+            createdAt = m["createdAt"] as? String ?: "",
+            extra = m.filterKeys { it !in known },
+        )
+
+        fun fromJsonText(text: String): DocRecord = fromJson(Json.parseObject(text))
+    }
+}

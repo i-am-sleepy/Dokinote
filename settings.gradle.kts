@@ -22,3 +22,4 @@ include(":pdf-app")
 include(":office-app")
 include(":pdf-engine")
 include(":annot-model") // track/pdf-notes: pure Kotlin annotation model
+include(":annot-vault") // track/pdf-notes: sidecar + companion note files (pure Kotlin/JVM)

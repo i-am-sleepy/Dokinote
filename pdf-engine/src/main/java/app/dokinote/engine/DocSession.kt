@@ -211,6 +211,13 @@ class DocSession private constructor(
         }.also { textCache[page] = it }
     }
 
+    /** Text of the first and of the last page: input for the document fingerprint (annotation track). */
+    suspend fun fingerprintTexts(): Pair<String, String> {
+        val first = pageText(0).text
+        val last = if (pageCount > 1) pageText(pageCount - 1).text else first
+        return first to last
+    }
+
     suspend fun info(): DocInfo = query { d ->
         fun meta(key: String): String? {
             val v: String? = d.getMetaData(key)

@@ -40,6 +40,21 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 |---|---|
 | `PageText.kt` | One page's text with per-character quads (page-normalised, top-left origin): `charAt`/`charNear`/`caretAt` hit-tests, `wordAt`, `blockAt`, `quadsOf(span)`, `proseOf(span)` (tidy copy text), `contextOf` (prefix/suffix for anchors); `PageTextBuilder`. Tests: `src/test/.../PageTextTest.kt` (CI: `annot-tests.yml`). |
 
+## annot-vault (module `annot-vault`, pure Kotlin/JVM)
+| File | Role |
+|---|---|
+| `VaultStore.kt` | Vault files: `.dokinote/{docs,ann,history}` JSON (atomic temp+rename, old revisions kept), companion note choice (`PDF Notes/<title>.md`, never takes over a foreign note), `save(doc, pdfName, changed)` = sidecar then note projection, `findDoc` by `Fingerprint`. |
+
+`annot-model` also holds `Json.kt` (tiny JSON, keeps unknown fields), `Records.kt` (`Annotation`, `DocRecord`, `Anchor`, `Quote`; page is 1-based) and `NoteMarkdown.kt` (block render/escape/parse/upsert/remove).
+
+## Notes in the app (annotation track)
+| File | Role |
+|---|---|
+| `data/Notes.kt` | `DocNotes` (per open document: finds the vault record, keeps extracts for the overlay, `add` saves an extract/list item), `SelectionData`, `ListChoice`, `ExtractDefaults`. Prefs: `vaultPath`, `deviceId`. |
+| `ui/viewer/ExtractSheet.kt` | Bottom sheet: kind, heading level, list + level, comment. |
+| `ui/viewer/VaultPicker.kt` | Vault folder dialog (`VaultScan` finds `.obsidian` folders; browse otherwise). Also used in Settings. |
+| `AppViewModel.openNoteLink` | Handles `dokinote://open?doc&page&ann`; `ViewerModel.reveal` is picked up by `Reader`, which scrolls and calls `DocumentView.flash`. |
+
 ## Testing
 - JVM tests for `annot-*`: `.github/workflows/annot-tests.yml` (summary on branch `ci-tests-track-pdf-notes`, wait with `tools/smoke_wait.sh track/pdf-notes "Annotation model tests"`).
 - Emulator smoke test: `.github/workflows/pdf-smoke.yml`, scripts in `pdf-app/smoke/` (`run.sh` drives the UI via `ui.py`, `make_pdfs.py` builds samples). Screenshots, UI text dumps and logcat land on branch `ci-shots-track-pdf-notes` (raw files via raw.githubusercontent.com). Wait for it with `tools/smoke_wait.sh`.

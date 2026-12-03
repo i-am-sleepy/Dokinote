@@ -1,0 +1,182 @@
+package app.dokinote.vault
+
+import app.dokinote.annot.Annotation
+import app.dokinote.annot.Anchor
+import app.dokinote.annot.DocRecord
+import app.dokinote.annot.Ids
+import app.dokinote.annot.ListItem
+import app.dokinote.annot.NoteMarkdown
+import app.dokinote.annot.NoteMarkdown.Outcome
+import app.dokinote.annot.Quote
+import app.dokinote.annot.Rev
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private fun tmp(): File = Files.createTempDirectory("vault").toFile().also { it.deleteOnExit() }
+
+private fun fp(text: String = "hello world this is a long enough page of text to be a strong fingerprint for the test case") =
+    Fingerprint.of(10, text, text.reversed())
+
+private fun extract(doc: String, page: Int, start: Int, text: String, role: String = "paragraph", n: Int = 1, id: String = Ids.newId()) =
+    Annotation(
+        id = id, doc = doc, kind = "extract", role = role,
+        anchor = Anchor(page, floatArrayOf(0.1f, 0.1f, 0.2f, 0.1f, 0.1f, 0.12f, 0.2f, 0.12f), Quote(text), start, start + text.length),
+        rev = Rev(n, "t", "dev"),
+    )
+
+class VaultStoreTest {
+    @Test
+    fun saveWritesSidecarNoteAndDocRecord() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val e = extract(doc.id, 3, 10, "A passage")
+        val saved = v.save(doc, "my.pdf", listOf(e))
+        assertEquals(Outcome.INSERTED, saved.outcomes[e.id])
+        assertEquals("PDF Notes/My Book.md", saved.doc.note)
+        val note = File(root, "PDF Notes/My Book.md").readText()
+        assertTrue(note.contains("dk-doc: ${doc.id}"))
+        assertTrue(note.contains("A passage [p.3]"))
+        assertEquals(listOf(e.id), v.readAnnotations(doc.id).map { it.id })
+        assertEquals("PDF Notes/My Book.md", v.readDoc(doc.id)?.note)
+        assertEquals(listOf(doc.id), v.listDocs().map { it.id })
+        // no temp files left behind
+        assertTrue(File(root, "PDF Notes").listFiles()!!.none { it.name.contains(".tmp") })
+    }
+
+    @Test
+    fun userTextAndHistorySurviveUpdates() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("Book", fp(), 10, null)
+        val e = extract(doc.id, 1, 0, "one")
+        var saved = v.save(doc, "b.pdf", listOf(e))
+        val noteFile = File(root, saved.doc.note)
+        noteFile.writeText(noteFile.readText() + "\nMy own thoughts here.\n")
+        val e2 = e.copy(note = "added", rev = Rev(2, "t", "dev"))
+        saved = v.save(saved.doc, "b.pdf", listOf(e2))
+        assertEquals(Outcome.REPLACED, saved.outcomes[e.id])
+        val text = noteFile.readText()
+        assertTrue(text.contains("My own thoughts here."))
+        assertTrue(text.contains("added ^dk-"))
+        assertTrue(File(root, ".dokinote/history/${e.id}/1.json").isFile)
+        assertEquals("added", v.readAnnotations(doc.id).single().note)
+    }
+
+    @Test
+    fun editedBlockIsKeptButSidecarStillUpdates() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("Book", fp(), 10, null)
+        val e = extract(doc.id, 1, 0, "one")
+        var saved = v.save(doc, "b.pdf", listOf(e))
+        val noteFile = File(root, saved.doc.note)
+        val edited = noteFile.readText().replace("one [p.1]", "my words [p.1]")
+        noteFile.writeText(edited)
+        saved = v.save(saved.doc, "b.pdf", listOf(e.copy(note = "n", rev = Rev(2, "t", "dev"))))
+        assertEquals(Outcome.CONFLICT, saved.outcomes[e.id])
+        assertEquals(edited, noteFile.readText())
+        assertEquals("n", v.readAnnotations(doc.id).single().note)
+    }
+
+    @Test
+    fun noteNamesNeverCollideWithOtherDocumentsOrForeignFiles() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val a = v.newDoc("Same: Title?", fp("aaaa" .repeat(30)), 1, null)
+        val b = v.newDoc("Same: Title?", fp("bbbb".repeat(30)), 1, null)
+        val sa = v.save(a, "a.pdf", listOf(extract(a.id, 1, 0, "x")))
+        val sb = v.save(b, "b.pdf", listOf(extract(b.id, 1, 0, "y")))
+        assertEquals("PDF Notes/Same- Title-.md", sa.doc.note)
+        assertEquals("PDF Notes/Same- Title- (2).md", sb.doc.note)
+        File(root, "PDF Notes/Mine.md").writeText("# my own note, no frontmatter\n")
+        val c = v.newDoc("Mine", fp("cccc".repeat(30)), 1, null)
+        val sc = v.save(c, "c.pdf", listOf(extract(c.id, 1, 0, "z")))
+        assertEquals("PDF Notes/Mine (2).md", sc.doc.note)
+        assertEquals("# my own note, no frontmatter\n", File(root, "PDF Notes/Mine.md").readText())
+        // saving again for the same doc reuses its own note
+        val again = v.save(sa.doc, "a.pdf", listOf(extract(a.id, 2, 0, "x2")))
+        assertEquals(sa.doc.note, again.doc.note)
+        assertEquals(2, NoteMarkdown.parseBlocks(File(root, sa.doc.note).readText()).size)
+    }
+
+    @Test
+    fun findDocByFingerprint() {
+        val v = VaultStore(tmp())
+        val strong = fp()
+        val doc = v.newDoc("T", strong, 10, "/a/x.pdf")
+        v.writeDoc(doc)
+        assertEquals(doc.id, v.findDoc(fp(), "renamed.pdf")?.id)
+        assertNull(v.findDoc(fp("something else entirely, long enough to be a strong fingerprint of another document"), "x.pdf"))
+        val weak = Fingerprint.of(5, "", "")
+        assertTrue(weak.weak)
+        val scan = v.newDoc("Scan", weak, 5, "/a/scan.pdf")
+        v.writeDoc(scan)
+        assertEquals(scan.id, v.findDoc(weak, "scan.pdf")?.id)
+        assertNull(v.findDoc(weak, "other.pdf")) // two scans with equal page counts are not the same document
+        val moved = v.rememberPath(doc, "/b/y.pdf")
+        assertEquals(listOf("/b/y.pdf", "/a/x.pdf"), moved.paths)
+        assertEquals(moved.paths, v.readDoc(doc.id)?.paths)
+    }
+
+    @Test
+    fun fingerprintIgnoresSpacingAndCase() {
+        val a = Fingerprint.of(3, "Hello,  World!\nThis is text " + "x".repeat(100), "End")
+        val b = Fingerprint.of(3, "hello world this is text " + "X".repeat(100), "end")
+        assertEquals(a.value, b.value)
+        assertFalse(a.weak)
+        assertFalse(a.value == Fingerprint.of(4, "Hello,  World!\nThis is text " + "x".repeat(100), "End").value)
+    }
+
+    @Test
+    fun listsProjectTheirItemsAndDeletionsRemoveBlocks() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("Book", fp(), 10, null)
+        val i1 = extract(doc.id, 2, 5, "first idea", "item")
+        val i2 = extract(doc.id, 2, 50, "sub idea", "item")
+        val list = Annotation(
+            id = Ids.newId(), doc = doc.id, kind = "list", title = "Ideas",
+            items = listOf(ListItem(i1.id, 0), ListItem(i2.id, 1)), rev = Rev(1, "t", "dev"),
+        )
+        val para = extract(doc.id, 1, 0, "Opening paragraph")
+        var saved = v.save(doc, "b.pdf", listOf(para, i1, i2, list))
+        val note = File(root, saved.doc.note)
+        val text = note.readText()
+        assertTrue(text.contains("- first idea [p.2]"))
+        assertTrue(text.contains("    - sub idea [p.2]"))
+        // reading order: paragraph (p.1) before the list (first source on p.2)
+        assertEquals(listOf(para.id, list.id), NoteMarkdown.parseBlocks(text).map { it.id })
+        // delete the paragraph
+        saved = v.save(saved.doc, "b.pdf", listOf(para.copy(deleted = true, rev = Rev(2, "t", "dev"))))
+        assertEquals(listOf(list.id), NoteMarkdown.parseBlocks(note.readText()).map { it.id })
+        assertTrue(v.readAnnotations(doc.id).first { it.id == para.id }.deleted)
+    }
+
+    @Test
+    fun unreadableSidecarFilesAreSkipped() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("Book", fp(), 10, null)
+        v.save(doc, "b.pdf", listOf(extract(doc.id, 1, 0, "ok")))
+        File(root, ".dokinote/ann/${doc.id}/broken.json").writeText("{ not json")
+        File(root, ".dokinote/docs/broken.json").writeText("[]")
+        assertEquals(1, v.readAnnotations(doc.id).size)
+        assertEquals(1, v.listDocs().size)
+        assertNotNull(v.readDoc(doc.id))
+    }
+
+    @Test
+    fun safeNames() {
+        assertEquals("a-b-c", VaultStore.safeName("a/b:c"))
+        assertEquals("Untitled", VaultStore.safeName("  ...  "))
+        assertEquals("Title with [brackets]".replace("[", "-").replace("]", "-"), VaultStore.safeName("Title with [brackets]"))
+        assertEquals(80, VaultStore.safeName("x".repeat(200)).length)
+    }
+}

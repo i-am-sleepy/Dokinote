@@ -35,6 +35,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import app.dokinote.data.SelectionData
+import app.dokinote.data.DocNotes
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -111,6 +118,36 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     var linkToOpen by remember { mutableStateOf<String?>(null) }
     var selecting by remember { mutableStateOf(false) }
     val search = remember { SearchState() }
+
+    // Notes: extracts of this document, the vault folder, and the Extract sheet.
+    val notes = remember(session) { DocNotes(session, model.ref.name, model.ref.path ?: model.stored?.path, prefs) }
+    LaunchedEffect(notes, prefs.vaultPath) { notes.refresh() }
+    var extractSel by remember { mutableStateOf<SelectionData?>(null) }
+    var pickingVault by remember { mutableStateOf(false) }
+    val marks = remember(notes.extracts) { notes.extracts.groupBy({ it.anchor!!.page - 1 }, { it.anchor!!.quads }) }
+
+    // A link from a note asked to show a passage: scroll to its page, then mark the passage once its record is loaded.
+    val reveal = model.reveal
+    LaunchedEffect(reveal, view) {
+        val v = view
+        if (reveal == null || v == null) return@LaunchedEffect
+        v.goToPage((reveal.page - 1).coerceIn(0, pages - 1))
+        val target = reveal.ann
+        if (target != null) {
+            val ann = withTimeoutOrNull(4000) {
+                snapshotFlow { notes.extracts.firstOrNull { it.id == target } }.filterNotNull().first()
+            }
+            val a = ann?.anchor
+            if (a != null) v.flash(a.page - 1, a.quads)
+        }
+        model.reveal = null
+    }
+
+    fun startExtract() {
+        val sel = view?.currentSelection() ?: return
+        extractSel = sel
+        if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) pickingVault = true
+    }
 
     // Immersive reading: the system bars follow the app bars.
     val root = LocalView.current
@@ -246,6 +283,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 v.setReadingInsets(topHeight, bottomHeight)
                 v.scrollMode = prefs.scrollMode
                 v.setHighlights(grouped, search.active)
+                v.setExtractions(marks)
             },
         )
 
@@ -299,6 +337,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         ) {
             SelectionBar(
                 onCopy = { copySelection() },
+                onExtract = { startExtract() },
                 onParagraph = { view?.selectParagraph() },
                 onPage = { view?.selectWholePage() },
                 onClose = { view?.clearSelection() },
@@ -340,6 +379,43 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             view?.goToPage(it)
         }
         Panel.DETAILS -> DetailsDialog(session, model.ref.name) { panel = Panel.NONE }
+    }
+
+    if (pickingVault) {
+        VaultPicker(
+            onPick = { f ->
+                if (f.canWrite()) {
+                    prefs.vaultPath = f.absolutePath
+                    pickingVault = false
+                } else {
+                    Toast.makeText(context, "That folder is not writable", Toast.LENGTH_LONG).show()
+                }
+            },
+            onDismiss = {
+                pickingVault = false
+                extractSel = null
+            },
+        )
+    }
+    val sel = extractSel
+    if (sel != null && !pickingVault) {
+        ExtractSheet(
+            quote = sel.text,
+            noteTitle = notes.noteTitle,
+            lists = notes.lists,
+            onDismiss = { extractSel = null },
+            onAdd = { role, note, list ->
+                extractSel = null
+                scope.launch {
+                    notes.add(sel, role, note, list)
+                        .onSuccess { name ->
+                            Toast.makeText(context, "Added to $name", Toast.LENGTH_SHORT).show()
+                            view?.clearSelection()
+                        }
+                        .onFailure { e -> Toast.makeText(context, "Could not save: ${e.message}", Toast.LENGTH_LONG).show() }
+                }
+            },
+        )
     }
 
     linkToOpen?.let { link ->

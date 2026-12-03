@@ -35,6 +35,13 @@
                 <data android:scheme="file" />
                 <data android:mimeType="application/pdf" />
             </intent-filter>
+            <!-- Links in the Obsidian notes: dokinote://open?doc=<id>&page=<n>&ann=<id> (annotation track). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dokinote" android:host="open" />
+            </intent-filter>
         </activity>
 
         <!-- Sharing a document hands other apps a temporary content Uri. -->

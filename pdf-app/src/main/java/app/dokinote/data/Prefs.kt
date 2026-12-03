@@ -54,4 +54,11 @@ class Prefs(context: Context) {
     var pageTheme: PageTheme by choice("pageTheme", PageTheme.WHITE) { PageTheme.valueOf(it) }
     var keepScreenOn: Boolean by bool("keepScreenOn", false)
     var sharpRendering: Boolean by bool("sharpRendering", false)
+
+    // Notes (annotation track): the Obsidian vault folder; empty = not chosen yet.
+    var vaultPath: String by Pref(sp.getString("vaultPath", "") ?: "", sp) { putString("vaultPath", it) }
+
+    /** Names this phone in revision records; created once. */
+    val deviceId: String
+        get() = sp.getString("deviceId", null) ?: app.dokinote.annot.Ids.newId().take(8).also { sp.edit().putString("deviceId", it).apply() }
 }

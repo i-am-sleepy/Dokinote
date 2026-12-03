@@ -1,5 +1,5 @@
 # Status: track/pdf-notes
-Updated: 2026-12-02 (phase 1 stage A: text selection built, awaiting phone test).
+Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes written, awaiting build + phone test).
 
 ## Done and verified on the phone
 - MuPDF spike app: benchmark, Office open/convert, redaction. Results in docs/tracks/PDF_NOTES.md.
@@ -9,20 +9,29 @@ Updated: 2026-12-02 (phase 1 stage A: text selection built, awaiting phone test)
 ## Verified in CI (emulator smoke test, 2026-12-02, no crash)
 - Home, viewer, contents, search highlights, paged mode, sepia/night, password pane, mixed page sizes ran on an x86_64 emulator (screenshots on branch `ci-shots-track-pdf-notes`). Emulator only: says nothing about phone speed.
 
-## Phase 1 stage A: text selection (CI build + 18 JVM tests green; emulator smoke shows it working; NOT yet tested on the phone)
+## Phase 1 stage A: text selection (user tested on the phone 2026-12-02: all works; Bangla is lower priority)
 - Long-press selects a word, dragging extends by word, two handles adjust by character (edge drag auto-scrolls), tap or Done clears; bar: Copy, Paragraph, Whole page. One page at a time. Copied text is tidy prose (hyphenated line breaks repaired, ligatures expanded).
 - Pure-Kotlin core in `annot-model` (`PageText`): 18 JVM tests pass locally; CI runs them via `annot-tests.yml`.
 - Emulator smoke (verified, emulator only): long-press selects the word, `input draganddrop` extends it word-wise over several lines, bar and handles draw (`04b_selection`, `04c_selection_page`, `04d_selection_drag` on `ci-shots-track-pdf-notes`). A long press far from any text line correctly selects nothing.
 - Handles are 9 dp teardrops under the line (hit radius 26 dp); size/feel is a guess until the phone test.
-- Ask the user to test: long-press on text, handle dragging, copy, Bengali/other scripts, two-column pages, zoomed-in selection, paged mode.
+
+## Phase 1 stage B1: extract to Obsidian notes (written; NOT yet compiled by CI or tested on the phone)
+- Selection bar has "Extract to notes": sheet picks paragraph / heading (H1-3) / quote / list item (existing or new list, numbered or not, nesting level 0-4) plus an optional comment. First use asks for the vault folder (in-app picker: detected vaults with `.obsidian`, or browse; also Settings > Notes).
+- Writes `<vault>/.dokinote/{docs,ann,history}` (canonical JSON, atomic writes, old revisions kept) and `<vault>/PDF Notes/<title>.md` (managed blocks `%% dk:begin ... %%`, reading order, text outside blocks never touched, a block the user edited is left alone and reported). Extracted passages are tinted green in the viewer.
+- Note links `[p.12](dokinote://open?doc=<docId>&page=12&ann=<annId>)` open this app at the passage (manifest intent filter, `AppViewModel.openNoteLink`, `DocumentView.flash`). The PDF is found through the doc record's `paths` (paths seen when the PDF was opened).
+- Document identity = fingerprint (page count + first/last page text); scans without text only match by file name.
+- 45 JVM tests pass locally (`annot-model` 36, `annot-vault` 9): JSON, records with unknown-field preservation, Markdown render/escape/upsert/conflict/remove, vault IO.
+- NOT built yet: editing/deleting extracts in the app (data layer supports it), tapping a tinted passage, list reordering, reading Markdown edits back (sync), Obsidian plugin.
+- Untested on the phone: whether Obsidian Android opens `dokinote://` links (if not, plan a fallback), vault detection on the real storage layout, write permission to the vault folder, note rendering in Obsidian (callouts, escaped text).
 
 ## Shared files touched (additive)
 - `gradle/libs.versions.toml`: coroutines + compose foundation/animation (block commented `track/pdf-notes`).
 - `docs/THIRD_PARTY.md` created here too (the office branch has its own; merge by combining the tables).
 - `CLAUDE.md`: one-line documentation rule.
 - `.github/workflows/pdf-smoke.yml` + `tools/smoke_wait.sh` (new files): emulator smoke test; scripts in `pdf-app/smoke/`. Output (screenshots, UI text dumps, logcat) on branch `ci-shots-track-pdf-notes`. `smoke_wait.sh` takes an optional workflow name.
-- `.github/workflows/annot-tests.yml` (new): runs `:annot-model:test`; summary on branch `ci-tests-track-pdf-notes`.
-- `settings.gradle.kts` (`include(":annot-model")`), root `build.gradle.kts` (`kotlin.jvm` plugin, apply false), `gradle/libs.versions.toml` (`kotlin-test`, `kotlin-jvm`), new module `annot-model` (pure Kotlin/JVM, no Android).
+- `.github/workflows/annot-tests.yml` (new): runs `:annot-model:test :annot-vault:test`; summary on branch `ci-tests-track-pdf-notes`.
+- `pdf-app/src/main/AndroidManifest.xml`: second VIEW intent filter for `dokinote://open` (app-track file).
+- `settings.gradle.kts` (`include(":annot-model")`, `include(":annot-vault")`), root `build.gradle.kts` (`kotlin.jvm` plugin, apply false), `gradle/libs.versions.toml` (`kotlin-test`, `kotlin-jvm`), new modules `annot-model` and `annot-vault` (pure Kotlin/JVM, no Android).
 
 ## Known gaps / ideas
 - No thumbnails grid, no bookmarks, no rename/delete in the file browser (ask the user first).
@@ -30,5 +39,6 @@ Updated: 2026-12-02 (phase 1 stage A: text selection built, awaiting phone test)
 - Tile and gesture tuning, memory use and smoothness on the vivo Y29 are unmeasured.
 
 ## Next
-1. User tests selection from nightly-track-pdf-notes (CI is green; re-run on Maven 429 if it recurs).
-2. Phase 1 stage B (design in `docs/tracks/PDF_NOTES_DESIGN.md`): Extract sheet (paragraph / heading / quote / list item + level), vault folder + sidecar JSON, companion Markdown note with managed blocks, `dokinote://` navigation back to the passage.
+1. CI build of stage B1 (re-run on Maven 429), user tests extract + links in Obsidian.
+2. B2: extractions panel (list, jump, edit comment/role, delete), tap a tinted passage, list editing/reordering.
+3. Phase 2+ per design (visual annotations to the PDF, sync engine, Obsidian plugin).

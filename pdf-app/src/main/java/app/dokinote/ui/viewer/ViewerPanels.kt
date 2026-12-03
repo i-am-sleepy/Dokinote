@@ -443,7 +443,9 @@ fun FailedPane(name: String, message: String, onBack: () -> Unit) = Pane(onBack)
 
 /** Actions for the selected text, shown in place of the bottom bar. */
 @Composable
-fun SelectionBar(onCopy: () -> Unit, onParagraph: () -> Unit, onPage: () -> Unit, onClose: () -> Unit) {
+fun SelectionBar(
+    onCopy: () -> Unit, onExtract: () -> Unit, onParagraph: () -> Unit, onPage: () -> Unit, onClose: () -> Unit,
+) {
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.inverseSurface,
@@ -452,11 +454,17 @@ fun SelectionBar(onCopy: () -> Unit, onParagraph: () -> Unit, onPage: () -> Unit
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         val on = MaterialTheme.colorScheme.inverseOnSurface
-        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onCopy) { Text("Copy", color = on) }
-            TextButton(onClick = onParagraph) { Text("Paragraph", color = on) }
-            TextButton(onClick = onPage) { Text("Whole page", color = on) }
-            TextButton(onClick = onClose) { Text("Done", color = on) }
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Select", color = on.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
+                TextButton(onClick = onParagraph) { Text("Paragraph", color = on) }
+                TextButton(onClick = onPage) { Text("Whole page", color = on) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onCopy) { Text("Copy", color = on) }
+                TextButton(onClick = onExtract) { Text("Extract to notes", color = MaterialTheme.colorScheme.inversePrimary) }
+                TextButton(onClick = onClose) { Text("Done", color = on) }
+            }
         }
     }
 }

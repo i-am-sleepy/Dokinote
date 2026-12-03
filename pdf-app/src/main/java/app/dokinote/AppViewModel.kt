@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -18,6 +19,7 @@ import app.dokinote.data.Stores
 import app.dokinote.engine.DocSession
 import app.dokinote.engine.DocSource
 import app.dokinote.engine.PasswordRequired
+import app.dokinote.vault.VaultStore
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -31,8 +33,12 @@ sealed interface DocState {
     class Ready(val session: DocSession) : DocState
 }
 
+/** Where to scroll to once a document is open: [page] is 1-based, [ann] the extract to mark (annotation track). */
+class Reveal(val page: Int, val ann: String?)
+
 /** One open (or opening) document. Survives configuration changes with the view model. */
 class ViewerModel(val ref: DocRef) {
+    var reveal by mutableStateOf<Reveal?>(null)
     var state by mutableStateOf<DocState>(DocState.Loading)
     /** Reading position: page index and fraction of that page above the top edge. */
     var page by mutableIntStateOf(0)
@@ -117,12 +123,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** A document sent by another app: show only the viewer, so Back returns to that app. */
     fun openExternal(uri: Uri) {
-        val ref = DocActions.refFor(app, uri)
+        openOnly(DocActions.refFor(app, uri))
+    }
+
+    private fun openOnly(ref: DocRef): ViewerModel {
         for (s in stack) if (s is Screen.Viewer) dispose(s.model)
         val model = ViewerModel(ref)
         stack.clear()
         stack.add(Screen.Viewer(nextId++, model))
         load(model, null)
+        return model
+    }
+
+    /**
+     * A link from an Obsidian note, dokinote://open?doc=<id>&page=<n>&ann=<id>: finds the PDF through the vault's
+     * document record and opens it at the passage. Back returns to the app that sent the link.
+     */
+    fun openNoteLink(uri: Uri) {
+        val doc = uri.getQueryParameter("doc")
+        val page = uri.getQueryParameter("page")?.toIntOrNull() ?: 1
+        val ann = uri.getQueryParameter("ann")
+        val vault = prefs.vaultPath
+        fun say(text: String) {
+            main.post { Toast.makeText(app, text, Toast.LENGTH_LONG).show() }
+        }
+        if (doc.isNullOrBlank()) return say("This link is incomplete.")
+        if (vault.isBlank()) return say("Choose your Obsidian vault in Settings first, so the PDF can be found.")
+        loader.execute {
+            val record = runCatching { VaultStore(File(vault)).readDoc(doc) }.getOrNull()
+            val file = record?.paths?.map { File(it) }?.firstOrNull { it.isFile && it.canRead() }
+            main.post {
+                if (file == null) {
+                    Toast.makeText(
+                        app, "Cannot find this PDF on this phone. Open it once from the file browser, then try again.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@post
+                }
+                val ref = DocRef(file.name, path = file.absolutePath)
+                val current = currentDocument
+                val model = if (current != null && current.ref.key == ref.key) current else openOnly(ref)
+                model.reveal = Reveal(page, ann)
+            }
+        }
     }
 
     fun load(model: ViewerModel, password: String?) {

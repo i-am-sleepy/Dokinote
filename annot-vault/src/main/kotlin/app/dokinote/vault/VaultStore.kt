@@ -1,0 +1,204 @@
+package app.dokinote.vault
+
+import app.dokinote.annot.Annotation
+import app.dokinote.annot.DocRecord
+import app.dokinote.annot.Ids
+import app.dokinote.annot.Json
+import app.dokinote.annot.NoteMarkdown
+import app.dokinote.annot.NoteMarkdown.Outcome
+import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+/** Result of writing records and their Markdown projection. [outcomes] is per annotation id. */
+class Saved(val note: File?, val outcomes: Map<String, Outcome>, val doc: DocRecord)
+
+/**
+ * Reads and writes the vault files (design section 3): the sidecar under `.dokinote/` is canonical, the companion note
+ * under `PDF Notes/` is a projection. Every write goes to a temp file in the same folder, then an atomic rename.
+ * One instance per vault folder; not thread-safe, callers serialise (the app uses one IO call at a time).
+ */
+class VaultStore(val root: File) {
+    private val dk = File(root, ".dokinote")
+    private val docs = File(dk, "docs")
+    private val ann = File(dk, "ann")
+    private val history = File(dk, "history")
+
+    // ------------------------------------------------------------------ files
+
+    private fun docFile(id: String) = File(docs, "$id.json")
+    private fun annDir(docId: String) = File(ann, docId)
+    private fun annFile(docId: String, id: String) = File(annDir(docId), "$id.json")
+
+    fun noteFile(doc: DocRecord): File? = doc.note.takeIf { it.isNotEmpty() }?.let { File(root, it) }
+
+    private fun writeAtomic(target: File, text: String) {
+        val dir = target.parentFile ?: throw IllegalStateException("No folder for $target")
+        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw java.io.IOException("Cannot create folder $dir")
+        val tmp = File(dir, ".${target.name}.tmp${System.nanoTime()}")
+        try {
+            tmp.writeBytes(text.toByteArray(Charsets.UTF_8))
+            try {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+
+    // ------------------------------------------------------------------ documents
+
+    fun readDoc(id: String): DocRecord? = readJson(docFile(id))?.let { runCatching { DocRecord.fromJson(it) }.getOrNull() }
+
+    fun listDocs(): List<DocRecord> =
+        docs.listFiles { f -> f.isFile && f.name.endsWith(".json") && !f.name.startsWith(".") }.orEmpty()
+            .mapNotNull { f -> readJson(f)?.let { runCatching { DocRecord.fromJson(it) }.getOrNull() } }
+
+    fun writeDoc(doc: DocRecord) = writeAtomic(docFile(doc.id), doc.toJsonText())
+
+    /**
+     * Finds the record of a PDF: by fingerprint, and for a weak fingerprint (no text, e.g. scans) only when a file of
+     * the same name was seen before. Null means the PDF is new to this vault.
+     */
+    fun findDoc(fingerprint: Fingerprint, fileName: String): DocRecord? = listDocs().firstOrNull { d ->
+        d.fingerprint == fingerprint.value && (!fingerprint.weak || d.paths.any { it.substringAfterLast('/') == fileName })
+    }
+
+    fun newDoc(title: String, fingerprint: Fingerprint, pages: Int, path: String?): DocRecord =
+        DocRecord(Ids.newId(), title, fingerprint.value, pages, listOfNotNull(path))
+
+    /** Remembers a path the PDF was opened from (so links can find it again). */
+    fun rememberPath(doc: DocRecord, path: String?): DocRecord {
+        if (path == null || path in doc.paths) return doc
+        val next = doc.copy(paths = (listOf(path) + doc.paths).take(8))
+        writeDoc(next)
+        return next
+    }
+
+    // ------------------------------------------------------------------ annotations
+
+    fun readAnnotations(docId: String): List<Annotation> =
+        annDir(docId).listFiles { f -> f.isFile && f.name.endsWith(".json") && !f.name.startsWith(".") }.orEmpty()
+            .mapNotNull { f -> readJson(f)?.let { runCatching { Annotation.fromJson(it) }.getOrNull() } }
+
+    fun writeAnnotation(a: Annotation) {
+        val f = annFile(a.doc, a.id)
+        if (f.isFile) keepHistory(f, a.id)
+        writeAtomic(f, a.toJsonText())
+    }
+
+    /** The old record goes to `history/<annId>/<rev>.json` before it is overwritten; the newest 20 are kept. */
+    private fun keepHistory(current: File, annId: String) {
+        val old = readJson(current) ?: return
+        val n = ((old["rev"] as? Map<*, *>)?.get("n") as? Number)?.toInt() ?: 0
+        val dir = File(history, annId)
+        try {
+            writeAtomic(File(dir, "$n.json"), Json.write(old))
+            dir.listFiles { f -> f.name.endsWith(".json") && !f.name.startsWith(".") }
+                ?.sortedByDescending { it.nameWithoutExtension.toIntOrNull() ?: -1 }?.drop(20)?.forEach { it.delete() }
+        } catch (_: Exception) {
+            // History is best effort; losing it must never block saving.
+        }
+    }
+
+    // ------------------------------------------------------------------ companion note
+
+    /** Chooses (once) the note file of a document and records it. Never takes over a note that belongs to another PDF. */
+    fun ensureNote(doc: DocRecord, pdfName: String): DocRecord {
+        if (doc.note.isNotEmpty()) return doc
+        val base = safeName(doc.title.ifBlank { pdfName.substringBeforeLast('.') })
+        var n = 1
+        while (true) {
+            val rel = "PDF Notes/" + base + (if (n == 1) "" else " ($n)") + ".md"
+            val f = File(root, rel)
+            if (!f.exists()) return doc.copy(note = rel).also { writeDoc(it) }
+            if (readNoteDocId(f) == doc.id) return doc.copy(note = rel).also { writeDoc(it) }
+            n++
+        }
+    }
+
+    private fun readNoteDocId(f: File): String? {
+        val head = runCatching { f.bufferedReader().use { r -> (0 until 8).mapNotNull { r.readLine() } } }.getOrNull() ?: return null
+        if (head.firstOrNull()?.trim() != "---") return null
+        return head.drop(1).takeWhile { it.trim() != "---" }.firstOrNull { it.startsWith("dk-doc:") }?.substringAfter(':')?.trim()
+    }
+
+    /**
+     * Writes [changed] to the sidecar, then projects them into the document's note. Deleted records remove their block.
+     * Lists take their text from the sources found in the sidecar. A user-edited block is left alone (CONFLICT).
+     */
+    fun save(doc: DocRecord, pdfName: String, changed: List<Annotation>): Saved {
+        val withNote = ensureNote(doc, pdfName)
+        for (a in changed) writeAnnotation(a)
+        val note = noteFile(withNote)!!
+        val all = readAnnotations(withNote.id).associateBy { it.id }
+        val outcomes = LinkedHashMap<String, Outcome>()
+        var attempt = 0
+        while (true) {
+            val before = if (note.isFile) note.lastModified() to note.length() else null
+            var text = if (note.isFile) note.readText(Charsets.UTF_8) else NoteMarkdown.newNote(withNote.title.ifBlank { pdfName }, withNote.id, pdfName)
+            outcomes.clear()
+            for (a in changed) {
+                when {
+                    a.kind == "extract" && a.role == "item" && !a.deleted -> outcomes[a.id] = Outcome.UNCHANGED // shown inside its list
+                    a.deleted -> {
+                        val removed = NoteMarkdown.remove(text, a.id)
+                        if (removed != null) text = removed
+                        outcomes[a.id] = if (removed != null) Outcome.REPLACED else Outcome.UNCHANGED
+                    }
+                    else -> {
+                        val rendered = if (a.kind == "list") NoteMarkdown.renderList(a, all) else NoteMarkdown.renderExtract(a)
+                        val u = NoteMarkdown.upsert(text, rendered)
+                        text = u.text
+                        outcomes[a.id] = u.outcome
+                    }
+                }
+            }
+            val original = if (note.isFile) note.readText(Charsets.UTF_8) else null
+            if (text == original) break
+            // Compare-and-swap: if something else wrote the note meanwhile, redo the merge on the new content once.
+            val now = if (note.isFile) note.lastModified() to note.length() else null
+            if (now != before && attempt == 0) {
+                attempt++
+                continue
+            }
+            writeAtomic(note, text)
+            break
+        }
+        return Saved(note, outcomes, withNote)
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun readJson(f: File): Map<String, Any?>? {
+        if (!f.isFile) return null
+        return try {
+            Json.parseObject(f.readText(Charsets.UTF_8))
+        } catch (_: Exception) {
+            null // unreadable or half-written by another tool: skip, never crash the app
+        }
+    }
+
+    companion object {
+        /** A file name Obsidian and Android accept: no path or link characters. */
+        fun safeName(title: String): String {
+            val s = title.replace(Regex("[\\\\/:*?\"<>|#^\\[\\]\\u0000-\\u001F]"), "-").replace(Regex("\\s+"), " ").trim().trim('.')
+            return s.take(80).trim().ifEmpty { "Untitled" }
+        }
+    }
+}
+
+/** Identity of a PDF from its content (design section 5): page count + normalised text of the first and last page. */
+class Fingerprint(val value: String, val weak: Boolean) {
+    companion object {
+        fun of(pageCount: Int, firstPageText: String, lastPageText: String): Fingerprint {
+            fun norm(s: String) = s.filter { it.isLetterOrDigit() }.lowercase().take(1500)
+            val a = norm(firstPageText)
+            val b = norm(lastPageText)
+            return Fingerprint(Ids.sha1Hex("$pageCount|$a|$b"), weak = a.length + b.length < 80)
+        }
+    }
+}

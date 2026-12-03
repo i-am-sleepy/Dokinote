@@ -84,6 +84,8 @@ MuPDF 1.28.5 Java **verified**: `PDFPage.createAnnotation(type)` for every stand
 | bookmark | `/Outlines` | document structure, not an annotation; edit via raw objects |
 Rules: always set `/NM`, `/M`, `/T`, creation date; let MuPDF synthesise `/AP` and use our own only for drawings and stamps; **never touch annotations we do not own**; save **incrementally** to a temp copy, then rename atomically; flattening is an explicit export option only.
 
+> Phase 1 as built (B1): record `page` is 1-based; list records hold `items:[{ref,level,note}]` and `title`, `ordered`; item extracts have `role:"item"` and appear only inside their list block; `content` = `{markdown, role, tags}`. Block header: `%% dk:begin id rev h p o %%` (h = first 8 hex of sha1 of the body, p = page, o = text offset, used for reading order). Links are `dokinote://open?doc=<docId>&page=<n>&ann=<annId>`. Fingerprint = sha1(pageCount | alnum-lowercase text of first and last page, 1500 chars each); fewer than 80 text characters = weak (needs matching file name). Not done yet: journal, wiki links to the PDF, tags UI.
+
 ## 8. Markdown projection
 Per document a companion note; more notes can link into it. Managed block (Obsidian `%% %%` comments are hidden in reading view; callouts and `^block-id` are standard Obsidian syntax):
 ```
