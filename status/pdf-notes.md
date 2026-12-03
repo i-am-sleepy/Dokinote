@@ -1,5 +1,5 @@
 # Status: track/pdf-notes
-Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes built, awaiting phone test).
+Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone test done; user's gripe list pending).
 
 ## Done and verified on the phone
 - MuPDF spike app: benchmark, Office open/convert, redaction. Results in docs/tracks/PDF_NOTES.md.
@@ -15,14 +15,24 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes built, awaiting
 - Emulator smoke (verified, emulator only): long-press selects the word, `input draganddrop` extends it word-wise over several lines, bar and handles draw (`04b_selection`, `04c_selection_page`, `04d_selection_drag` on `ci-shots-track-pdf-notes`). A long press far from any text line correctly selects nothing.
 - Handles are 9 dp teardrops under the line (hit radius 26 dp); size/feel is a guess until the phone test.
 
-## Phase 1 stage B1: extract to Obsidian notes (CI build, 45 JVM tests and emulator smoke green at 91d7672; NOT yet tested on the phone)
+## Phase 1 stage B1: first phone test (user, 2026-12-03, screenshots of the note and the tinted PDF)
+- Verified by user: `dokinote://` links in Obsidian Android open this app (no fallback needed). Text typed in the note survives later extracts, both outside and inside managed blocks. Quote callout looks fine. Green tint shows the extracted passages. Vault picker and writing to the vault worked.
+- Verified from screenshots: hyphenated line breaks are repaired in the note, two-column reading order is right, 4-level nesting (I. / A. / 1. / a)) renders with correct indents and a p.N link per item, notes are in reading order, a comment prints as its own paragraph.
+- Defects seen (inferred causes, not yet fixed):
+  1. `^dk-xxxx` block ids show as visible text at the end of each block (paragraph, last list item, and as a stray line under the quote callout). Likely cause: `%% dk:end %%` sits on the line right after the id, so Obsidian no longer sees the id as ending its block. Probable fix: blank line before the end marker (parser must accept both forms).
+  2. Link says p.312 but the book prints 316 on that page (PDF index vs printed page label). There is no page-label support yet; MuPDF can supply labels.
+  3. Quote text keeps the trailing comma of the selection ("...is heart failure,"). Nit.
+  4. Bullet markers plus the printed numerals ("- I. Increased...") look doubled. Design choice, user may want the numerals stripped when Numbered is off.
+- User has more gripes to give; sort them into prototype-level / design decision / later before building B2.
+
+## Phase 1 stage B1: extract to Obsidian notes (CI build, 45 JVM tests and emulator smoke green at 91d7672)
 - Selection bar has "Extract to notes": sheet picks paragraph / heading (H1-3) / quote / list item (existing or new list, numbered or not, nesting level 0-4) plus an optional comment. First use asks for the vault folder (in-app picker: detected vaults with `.obsidian`, or browse; also Settings > Notes).
 - Writes `<vault>/.dokinote/{docs,ann,history}` (canonical JSON, atomic writes, old revisions kept) and `<vault>/PDF Notes/<title>.md` (managed blocks `%% dk:begin ... %%`, reading order, text outside blocks never touched, a block the user edited is left alone and reported). Extracted passages are tinted green in the viewer.
 - Note links `[p.12](dokinote://open?doc=<docId>&page=12&ann=<annId>)` open this app at the passage (manifest intent filter, `AppViewModel.openNoteLink`, `DocumentView.flash`). The PDF is found through the doc record's `paths` (paths seen when the PDF was opened).
 - Document identity = fingerprint (page count + first/last page text); scans without text only match by file name.
 - 45 JVM tests pass locally (`annot-model` 36, `annot-vault` 9): JSON, records with unknown-field preservation, Markdown render/escape/upsert/conflict/remove, vault IO.
 - NOT built yet: editing/deleting extracts in the app (data layer supports it), tapping a tinted passage, list reordering, reading Markdown edits back (sync), Obsidian plugin.
-- Untested on the phone: whether Obsidian Android opens `dokinote://` links (if not, plan a fallback), vault detection on the real storage layout, write permission to the vault folder, note rendering in Obsidian (callouts, escaped text).
+- Still untested on the phone: escaped special characters in real notes, a second PDF in the same vault, a scanned PDF without text, extracting after the PDF was moved (paths/fingerprint match).
 
 ## Shared files touched (additive)
 - `gradle/libs.versions.toml`: coroutines + compose foundation/animation (block commented `track/pdf-notes`).
@@ -39,6 +49,6 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes built, awaiting
 - Tile and gesture tuning, memory use and smoothness on the vivo Y29 are unmeasured.
 
 ## Next
-1. User tests extract + links in Obsidian from nightly-track-pdf-notes.
+1. Collect the user's remaining gripes, fix the block-id display and page labels, then:
 2. B2: extractions panel (list, jump, edit comment/role, delete), tap a tinted passage, list editing/reordering.
 3. Phase 2+ per design (visual annotations to the PDF, sync engine, Obsidian plugin).
