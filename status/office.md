@@ -86,6 +86,11 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 - BUG found by the user (0.2.0-0.3.0): the analyzer reported language tags ("en-US", "zh-CN") as missing fonts for MRCP.docx, because it read `w:eastAsia`/`w:cs` attributes from every element (also `<w:lang>`). Fixed in 0.3.1: only `<w:rFonts>` / `<a:latin|ea|cs>` count, East-Asian and complex-script fonts only count when the text actually contains those scripts, language-tag-looking names are ignored. With the fix MRCP lists only Times New Roman, Symbol, Courier New, Wingdings, all of which have bundled look-alikes, so no dialog. "Remove added fonts" now lets the user pick which added fonts to delete.
 - Lesson: false alarms cost the user real time. Any "you need X" message must come from a check that was tested against real files first.
 
+## 2026-12-03: editing v0 test results, grey box investigation
+- User tested editing v0 on the phone: typing, bold, underline, adding text and saving a copy all work, no errors. Table cell content is editable and cells grow with new lines; the table boxes/header cells themselves cannot be changed (no table UI yet, expected).
+- BUG (fixed in 0.3.2, untested): underline sometimes did not show until italic was toggled twice. Cause: tiles were refreshed only on cursor callbacks, and formatting a selection moves no cursor. Now every command is sent with "notify when finished" (UNO result callback) and every edit schedules a debounced refresh.
+- Grey box (shaded rectangle + two transparent text boxes, WPS-made) is still empty on the phone. Desktop LibreOffice 24.2 draws it correctly both as PDF and as LibreOfficeKit tiles (`office-lo/repro/lokpaint.c`, same paintTile call as the viewer), so it is not the docx and not the tile method. Open question: 26.2 regression or Android-only. `lo-repro.yml` renders the synthetic stand-in `office-lo/repro/box-over-shapes.docx` with desktop 24.2 and the latest desktop 26.2 to find out.
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 

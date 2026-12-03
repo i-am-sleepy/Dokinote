@@ -1,0 +1,60 @@
+name: lo-repro
+# Renders office-lo/repro/box-over-shapes.docx with desktop LibreOffice 24.2 and 26.2 and publishes the PNGs to branch ci-log-lo-repro.
+on:
+  push:
+    branches: ['track/office']
+    paths:
+      - 'office-lo/repro/**'
+      - '.github/workflows/lo-repro.yml'
+permissions:
+  contents: write
+jobs:
+  repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: LibreOffice 24.2 from apt, plus the LibreOfficeKit headers
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libreoffice-writer libreofficekit-dev fonts-liberation python3-pil 2>&1 | tail -n 2
+
+      - name: LibreOffice 26.2 from the Document Foundation
+        shell: bash
+        run: |
+          ver=$(curl -s https://download.documentfoundation.org/libreoffice/stable/ | grep -o '>26\.2\.[0-9]*/' | tr -d '>/' | sort -V | tail -1)
+          echo "26.2 version found: $ver" | tee -a log.txt
+          curl -sSL -o lo26.tar.gz "https://download.documentfoundation.org/libreoffice/stable/$ver/deb/x86_64/LibreOffice_${ver}_Linux_x86-64_deb.tar.gz"
+          tar xzf lo26.tar.gz
+          sudo dpkg -i LibreOffice_*/DEBS/*.deb 2>&1 | tail -n 3
+          ls -d /opt/libreoffice* | tee -a log.txt
+
+      - name: Render
+        shell: bash
+        run: |
+          gcc office-lo/repro/lokpaint.c -o lokpaint -I/usr/include -ldl
+          export SAL_USE_VCLPLUGIN=svp
+          mkdir -p out
+          P26=$(ls -d /opt/libreoffice26.2*/program | head -1)
+          for pair in "24.2:/usr/lib/libreoffice/program" "26.2:$P26"; do
+            v=${pair%%:*}; prog=${pair#*:}
+            echo "== $v ($prog)" | tee -a log.txt
+            LOK_PROGRAM_DIR="$prog" ./lokpaint "file://$PWD/office-lo/repro/box-over-shapes.docx" 0 "out/$v.raw" 2>&1 | grep -v '^/' | tee -a log.txt || true
+            python3 office-lo/repro/raw2png.py "out/$v.raw" "out/$v.png" || true
+          done
+
+      - name: Publish PNGs and log to branch ci-log-lo-repro
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          mkdir -p /tmp/logrepo && cd /tmp/logrepo
+          git init -q -b ci-log-lo-repro
+          cp "${GITHUB_WORKSPACE}"/out/*.png . 2>/dev/null || true
+          cp "${GITHUB_WORKSPACE}"/log.txt . 2>/dev/null || echo "(no log)" > log.txt
+          git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "lo repro ${GITHUB_RUN_ID}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-log-lo-repro
