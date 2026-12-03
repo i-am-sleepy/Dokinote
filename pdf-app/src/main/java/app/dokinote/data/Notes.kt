@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import app.dokinote.annot.Annotation
 import app.dokinote.annot.Anchor
 import app.dokinote.annot.DocRecord
+import app.dokinote.annot.Edits
 import app.dokinote.annot.Ids
 import app.dokinote.annot.ListItem
 import app.dokinote.annot.NoteMarkdown.Outcome
@@ -26,15 +27,18 @@ class SelectionData(
     val text: String, val prefix: String, val suffix: String,
 )
 
-/** Where an "item" extract goes: an existing list, or a new one with [newTitle]. */
-class ListChoice(val listId: String?, val newTitle: String, val ordered: Boolean, val level: Int)
+/**
+ * Where an "item" extract goes: an existing list/line/flow, or a new one with [newTitle]. [style] is "" (bullets, or
+ * numbers when [ordered]), "line", "flow" or "vflow" (see Annotation.style).
+ */
+class ListChoice(val listId: String?, val newTitle: String, val ordered: Boolean, val level: Int, val style: String = "")
 
 /** Remembers the last choices of the Extract sheet for the running app. */
 object ExtractDefaults {
     var kind = "paragraph"
     var headingLevel = 2
-    var listId: String? = null
     var level = 0
+    var vertical = false
 }
 
 /**
@@ -46,6 +50,10 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     var extracts by mutableStateOf<List<Annotation>>(emptyList())
         private set
     var lists by mutableStateOf<List<Annotation>>(emptyList())
+        private set
+
+    /** False when the user switched notes off for this PDF. */
+    var enabled by mutableStateOf(true)
         private set
 
     /** Title of the companion note once it exists. */
@@ -94,6 +102,16 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         extracts = live.filter { it.kind == "extract" && it.anchor != null }
         lists = live.filter { it.kind == "list" }.sortedBy { it.rev.at }
         noteTitle = d?.note?.takeIf { it.isNotEmpty() }?.substringAfterLast('/')?.removeSuffix(".md")
+        enabled = d?.noNotes != true
+    }
+
+    /** The vault record of this PDF, created when missing (writes the record only, not a note). */
+    private suspend fun ensureDoc(s: VaultStore): DocRecord {
+        val d = doc ?: s.findDoc(fingerprint(), name) ?: run {
+            val title = session.info().title?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.')
+            s.newDoc(title, fingerprint(), session.pageCount, path)
+        }
+        return s.rememberPath(d, path)
     }
 
     /** Saves the selection as an extract (and list item) and writes the note. Returns the note's file name. */
@@ -101,11 +119,8 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         withContext(Dispatchers.IO) {
             try {
                 val s = store() ?: return@withContext Result.failure(IllegalStateException("No vault folder is set"))
-                var d = doc ?: s.findDoc(fingerprint(), name) ?: run {
-                    val title = session.info().title?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.')
-                    s.newDoc(title, fingerprint(), session.pageCount, path)
-                }
-                d = s.rememberPath(d, path)
+                val d = ensureDoc(s)
+                if (d.noNotes) return@withContext Result.failure(IllegalStateException("Notes are switched off for this PDF"))
                 val by = prefs.deviceId
                 val now = Ids.now()
                 val extract = Annotation(
@@ -124,7 +139,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                         if (existing != null) existing.copy(items = existing.items + item, rev = existing.next(by, now))
                         else Annotation(
                             id = Ids.newId(), doc = d.id, kind = "list", title = list.newTitle.trim(),
-                            ordered = list.ordered, items = listOf(item), rev = Rev(1, now, by),
+                            ordered = list.ordered, style = list.style, items = listOf(item), rev = Rev(1, now, by),
                         )
                     )
                 }
@@ -136,6 +151,54 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                 } else {
                     Result.success(noteTitle ?: "note")
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    /** Deletes one extract (a list takes its items along; an item leaves its list). The note block goes too unless you edited it. */
+    suspend fun delete(id: String): Result<String> = change { all, by -> Edits.delete(all, id, by) }
+
+    /** Deletes every extract and list of this PDF. */
+    suspend fun clear(): Result<String> = change { all, by -> Edits.deleteAll(all, by) }
+
+    /** Changes the comment, and the role of a plain extract or the nesting level of a list item. Null keeps a field. */
+    suspend fun edit(id: String, role: String? = null, note: String? = null, level: Int? = null): Result<String> =
+        change { all, by -> Edits.edit(all, id, by, role = role, note = note, level = level) }
+
+    private suspend fun change(plan: (List<Annotation>, String) -> List<Annotation>): Result<String> = lock.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val s = store() ?: return@withContext Result.failure(IllegalStateException("No vault folder is set"))
+                val d = doc ?: return@withContext Result.failure(IllegalStateException("Nothing was extracted from this PDF yet"))
+                val changed = plan(s.readAnnotations(d.id), prefs.deviceId)
+                if (changed.isEmpty()) return@withContext Result.success("Nothing to change")
+                val saved = s.save(d, name, changed)
+                doc = saved.doc
+                publish(s.readAnnotations(saved.doc.id), saved.doc)
+                val kept = saved.outcomes.values.any { it == Outcome.CONFLICT }
+                Result.success(if (kept) "Done (a block you edited was left in the note)" else "Done")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    /** Switches notes on or off for this PDF (kept in the vault record, so it follows the vault). */
+    suspend fun setEnabled(on: Boolean): Result<Unit> = lock.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val s = store() ?: return@withContext Result.failure(IllegalStateException("Choose a vault folder first"))
+                val updated = ensureDoc(s).copy(noNotes = !on)
+                s.writeDoc(updated)
+                doc = updated
+                publish(s.readAnnotations(updated.id), updated)
+                Result.success(Unit)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

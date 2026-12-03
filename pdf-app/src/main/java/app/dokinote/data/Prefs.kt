@@ -56,6 +56,8 @@ class Prefs(context: Context) {
     var sharpRendering: Boolean by bool("sharpRendering", false)
 
     // Notes (annotation track): the Obsidian vault folder; empty = not chosen yet.
+    /** Dotted underline under passages already extracted to the notes. */
+    var showMarks: Boolean by bool("showMarks", true)
     var vaultPath: String by Pref(sp.getString("vaultPath", "") ?: "", sp) { putString("vaultPath", it) }
 
     /** Names this phone in revision records; created once. */

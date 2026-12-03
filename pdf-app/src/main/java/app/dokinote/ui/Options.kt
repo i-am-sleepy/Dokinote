@@ -77,6 +77,9 @@ fun ViewerOptions(prefs: Prefs) {
         prefs.pageTheme,
     ) { prefs.pageTheme = it }
     SwitchRow("Keep screen on", "While a document is open", prefs.keepScreenOn) { prefs.keepScreenOn = it }
+    SwitchRow("Mark extracted text", "Dotted underline under text already extracted to notes", prefs.showMarks) {
+        prefs.showMarks = it
+    }
     SwitchRow("Sharper rendering", "Smoother edges, slower on scanned pages", prefs.sharpRendering) {
         prefs.sharpRendering = it
     }

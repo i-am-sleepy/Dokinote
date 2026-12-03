@@ -1,0 +1,59 @@
+package app.dokinote.annot
+
+/**
+ * Changes to the records of one document, as the list of records to write. Nothing is removed from the vault: a deleted
+ * record gets `deleted = true` and a new revision, so the history keeps it.
+ */
+object Edits {
+    private fun gone(a: Annotation, by: String, at: String) = a.copy(deleted = true, rev = a.next(by, at))
+
+    /** Makes [id] disappear: a list takes its items with it; an item leaves its list (an emptied list goes too). */
+    fun delete(all: List<Annotation>, id: String, by: String, at: String = Ids.now()): List<Annotation> {
+        val live = all.filter { !it.deleted }
+        val target = live.firstOrNull { it.id == id } ?: return emptyList()
+        val out = ArrayList<Annotation>()
+        out.add(gone(target, by, at))
+        if (target.kind == "list") {
+            val refs = target.items.map { it.ref }.toSet()
+            live.filter { it.kind == "extract" && it.id in refs }.forEach { out.add(gone(it, by, at)) }
+        } else if (target.role == "item") {
+            for (l in live) {
+                if (l.kind != "list" || l.items.none { it.ref == id }) continue
+                val rest = l.items.filter { it.ref != id }
+                out.add(if (rest.isEmpty()) gone(l, by, at) else l.copy(items = rest, rev = l.next(by, at)))
+            }
+        }
+        return out
+    }
+
+    /** Everything live in the document. */
+    fun deleteAll(all: List<Annotation>, by: String, at: String = Ids.now()): List<Annotation> =
+        all.filter { !it.deleted }.map { gone(it, by, at) }
+
+    /**
+     * Changes the comment (and the role of a plain extract, or the nesting level of a list item). Null leaves a field
+     * alone. Returns nothing when nothing would change.
+     */
+    fun edit(
+        all: List<Annotation>, id: String, by: String, at: String = Ids.now(),
+        role: String? = null, note: String? = null, level: Int? = null,
+    ): List<Annotation> {
+        val live = all.filter { !it.deleted }
+        val a = live.firstOrNull { it.id == id && it.kind == "extract" } ?: return emptyList()
+        if (a.role == "item") {
+            val out = ArrayList<Annotation>()
+            for (l in live) {
+                if (l.kind != "list" || l.items.none { it.ref == id }) continue
+                val items = l.items.map { i ->
+                    if (i.ref == id) i.copy(note = note ?: i.note, level = (level ?: i.level).coerceIn(0, 8)) else i
+                }
+                if (items != l.items) out.add(l.copy(items = items, rev = l.next(by, at)))
+            }
+            return out
+        }
+        val newRole = role?.takeIf { it != "item" } ?: a.role
+        val newNote = note ?: a.note
+        if (newRole == a.role && newNote == a.note) return emptyList()
+        return listOf(a.copy(role = newRole, note = newNote, rev = a.next(by, at)))
+    }
+}

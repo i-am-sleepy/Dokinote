@@ -65,6 +65,8 @@ data class Annotation(
     val tags: List<String> = emptyList(),
     val title: String = "",
     val ordered: Boolean = false,
+    /** For lists: "" = bullets (or numbers when [ordered]), "line" = texts side by side, "flow" = side by side with arrows, "vflow" = stacked with arrows. */
+    val style: String = "",
     val items: List<ListItem> = emptyList(),
     val deleted: Boolean = false,
     val rev: Rev,
@@ -75,7 +77,7 @@ data class Annotation(
     fun contentHash(): String {
         val sb = StringBuilder()
         sb.append(kind).append('|').append(role).append('|').append(note).append('|').append(tags.joinToString(","))
-        sb.append('|').append(title).append('|').append(ordered).append('|').append(deleted)
+        sb.append('|').append(title).append('|').append(ordered).append('|').append(style).append('|').append(deleted)
         for (i in items) sb.append('|').append(i.ref).append(':').append(i.level).append(':').append(i.note)
         anchor?.let { sb.append('|').append(it.page).append(':').append(it.start).append(':').append(it.end).append(':').append(it.quote.exact) }
         return Ids.sha1Hex(sb.toString())
@@ -111,6 +113,7 @@ data class Annotation(
         if (kind == "list") {
             m["title"] = title
             m["ordered"] = ordered
+            if (style.isNotEmpty()) m["style"] = style
             m["items"] = items.map { linkedMapOf<String, Any?>("ref" to it.ref, "level" to it.level, "note" to it.note) }
         }
         m["rev"] = linkedMapOf("n" to rev.n, "at" to rev.at, "by" to rev.by)
@@ -122,7 +125,7 @@ data class Annotation(
 
     companion object {
         private val known = setOf(
-            "schema", "id", "doc", "deleted", "kind", "visibility", "anchor", "content", "title", "ordered", "items", "rev",
+            "schema", "id", "doc", "deleted", "kind", "visibility", "anchor", "content", "title", "ordered", "style", "items", "rev",
         )
 
         private fun round5(f: Float): Double = (f * 100000.0).roundToLong() / 100000.0
@@ -157,6 +160,7 @@ data class Annotation(
                 tags = (content["tags"] as? List<Any?>).orEmpty().mapNotNull { it as? String },
                 title = str(m["title"]),
                 ordered = m["ordered"] as? Boolean ?: false,
+                style = str(m["style"]),
                 items = (m["items"] as? List<Any?>).orEmpty().mapNotNull { e ->
                     val im = e as? Map<String, Any?> ?: return@mapNotNull null
                     ListItem(str(im["ref"]), int(im["level"]), str(im["note"]))
@@ -182,6 +186,8 @@ data class DocRecord(
     val note: String = "",
     val createdAt: String = Ids.now(),
     val extra: Map<String, Any?> = emptyMap(),
+    /** The user switched notes off for this PDF: no Extract button, nothing is written to the vault. */
+    val noNotes: Boolean = false,
 ) {
     fun toJson(): Map<String, Any?> {
         val m = LinkedHashMap<String, Any?>()
@@ -193,6 +199,7 @@ data class DocRecord(
         m["paths"] = paths
         m["note"] = note
         m["createdAt"] = createdAt
+        if (noNotes) m["noNotes"] = true
         for ((k, v) in extra) m[k] = v
         return m
     }
@@ -200,7 +207,7 @@ data class DocRecord(
     fun toJsonText(): String = Json.write(toJson())
 
     companion object {
-        private val known = setOf("schema", "id", "title", "fingerprint", "pages", "paths", "note", "createdAt")
+        private val known = setOf("schema", "id", "title", "fingerprint", "pages", "paths", "note", "createdAt", "noNotes")
 
         @Suppress("UNCHECKED_CAST")
         fun fromJson(m: Map<String, Any?>): DocRecord = DocRecord(
@@ -211,6 +218,7 @@ data class DocRecord(
             paths = (m["paths"] as? List<Any?>).orEmpty().mapNotNull { it as? String },
             note = m["note"] as? String ?: "",
             createdAt = m["createdAt"] as? String ?: "",
+            noNotes = m["noNotes"] as? Boolean ?: false,
             extra = m.filterKeys { it !in known },
         )
 

@@ -28,8 +28,15 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone te
 
 ## User requests after the first phone test (2026-12-03; details in design doc section 15)
 - Quick (B2): delete one extract / clear a PDF's extracts / hide marks; marker = grey dotted underline instead of green tint (real highlights come with annotations); per-PDF "no notes" switch.
-- Design change (B3): topic notes fed by several books (note record + assignment). Question for user: default order across books.
+- Design change (B3): topic notes fed by several books (note record + assignment). User chose: topic-note order = order extracted (single-book notes stay in PDF order). Build order chosen by user: B2 (delete/hide) first, then topic notes (B3).
 - Later: brushes with a floating options ribbon (phase 6 style tools), live manual ordering from Obsidian (plugin phase).
+
+## Phase 1 stage B2 (built 2026-12-03 evening, UNTESTED on the phone; CI result below once known)
+- Top-bar menu "Extracts": list of this PDF's extracts and lists in note order; tap jumps and flashes; per-row menu edits (comment, role, nesting) or deletes; "Clear all"; "Notes for this PDF" switch (Extract button disappears); "Dotted marks" switch (also in Options / Settings). Deleting removes the note block unless the user edited it (then it stays, a toast says so; sidecar keeps the old revision in history).
+- Marks are now a grey dotted underline, not a tint (real highlights come with annotations).
+- New list styles via the Extract sheet kinds **Line** (texts side by side with a gap), **Flow** (side by side with arrows, optional "Top to bottom" = vertical flow), only the first text carries the p.N link. Same list records (`Annotation.style` = "" | line | flow | vflow), so delete/edit/jump work the same.
+- 57 JVM tests pass locally (new: Edits, chains, delete with edited block, layout migration).
+- Not done: tap a dotted passage to act on it, rename a list/line, reorder items, printed page labels, topic notes (B3).
 
 ## Phase 1 stage B1: extract to Obsidian notes (CI build, 45 JVM tests and emulator smoke green at 91d7672)
 - Selection bar has "Extract to notes": sheet picks paragraph / heading (H1-3) / quote / list item (existing or new list, numbered or not, nesting level 0-4) plus an optional comment. First use asks for the vault folder (in-app picker: detected vaults with `.obsidian`, or browse; also Settings > Notes).
@@ -56,5 +63,6 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone te
 
 ## Next
 1. User checks on the phone that block ids are hidden (nightly build after the push).
-2. B2 (extractions panel, delete/hide, dotted-underline marks, per-PDF no-notes switch): extractions panel (list, jump, edit comment/role, delete), tap a tinted passage, list editing/reordering.
-3. Phase 2+ per design (visual annotations to the PDF, sync engine, Obsidian plugin).
+2. User tests B2 on the phone (delete/clear, hide marks, notes switch, Line / Flow output in Obsidian, ids hidden).
+3. B3: topic notes (several PDFs, one note; order = order extracted), then list rename/reorder, tap a dotted passage.
+4. Phase 2+ per design (visual annotations to the PDF, sync engine, Obsidian plugin).

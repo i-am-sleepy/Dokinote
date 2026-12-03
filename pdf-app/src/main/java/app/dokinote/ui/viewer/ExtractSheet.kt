@@ -33,12 +33,22 @@ import app.dokinote.annot.Annotation
 import app.dokinote.data.ExtractDefaults
 import app.dokinote.data.ListChoice
 
-private enum class Kind(val label: String) { PARAGRAPH("Paragraph"), HEADING("Heading"), QUOTE("Quote"), ITEM("List item") }
+private enum class Kind(val label: String) {
+    PARAGRAPH("Paragraph"), HEADING("Heading"), QUOTE("Quote"), ITEM("List"), LINE("Line"), FLOW("Flow"),
+}
+
+/** Lists, lines and flows are all list records; the style tells them apart. */
+private fun Kind.holds(a: Annotation): Boolean = when (this) {
+    Kind.ITEM -> a.style.isEmpty()
+    Kind.LINE -> a.style == "line"
+    Kind.FLOW -> a.style == "flow" || a.style == "vflow"
+    else -> false
+}
 
 /**
- * Asks what the selected text should become in the companion note: paragraph, heading, quote or list item (with its list
- * and nesting level), plus an optional comment. [onAdd] gets the role ("paragraph", "heading:2", "quote", "item"),
- * the comment, and the list choice for items.
+ * Asks what the selected text should become in the companion note: paragraph, heading, quote, list item (with its list
+ * and nesting level), or a part of a line or flow (texts side by side, with a gap or with arrows), plus an optional
+ * comment. [onAdd] gets the role ("paragraph", "heading:2", "quote", "item"), the comment, and the group choice.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,9 +61,12 @@ fun ExtractSheet(
 ) {
     var kind by remember { mutableStateOf(Kind.values().firstOrNull { it.name.lowercase() == ExtractDefaults.kind } ?: Kind.PARAGRAPH) }
     var heading by remember { mutableIntStateOf(ExtractDefaults.headingLevel) }
-    var listId by remember { mutableStateOf(ExtractDefaults.listId?.takeIf { id -> lists.any { it.id == id } } ?: lists.lastOrNull()?.id) }
-    var newTitle by remember { mutableStateOf("List ${lists.size + 1}") }
+    // The group changed last is the default, so the next extract joins it (the next text lands next to the last one).
+    val groups = lists.filter { kind.holds(it) }
+    var groupId by remember(kind) { mutableStateOf(groups.lastOrNull()?.id) }
+    var newTitle by remember(kind) { mutableStateOf(if (kind == Kind.ITEM) "List ${groups.size + 1}" else "") }
     var ordered by remember { mutableStateOf(false) }
+    var vertical by remember { mutableStateOf(ExtractDefaults.vertical) }
     var level by remember { mutableIntStateOf(ExtractDefaults.level) }
     var note by remember { mutableStateOf("") }
 
@@ -81,31 +94,51 @@ fun ExtractSheet(
                     }
                 }
             }
-            if (kind == Kind.ITEM) {
-                Text("List", style = MaterialTheme.typography.labelLarge)
+            if (kind == Kind.ITEM || kind == Kind.LINE || kind == Kind.FLOW) {
+                val noun = kind.label
+                Text(noun, style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth().horizontalChips(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    lists.forEach { l ->
+                    groups.forEachIndexed { i, l ->
                         FilterChip(
-                            selected = listId == l.id, onClick = { listId = l.id },
-                            label = { Text(l.title.ifBlank { "Untitled list" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            selected = groupId == l.id, onClick = { groupId = l.id },
+                            label = { Text(l.title.ifBlank { "$noun ${i + 1}" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
-                    FilterChip(selected = listId == null, onClick = { listId = null }, label = { Text("New list") })
+                    FilterChip(selected = groupId == null, onClick = { groupId = null }, label = { Text("New $noun") })
                 }
-                if (listId == null) {
-                    OutlinedTextField(
-                        newTitle, { newTitle = it }, label = { Text("List title") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    FilterChip(selected = ordered, onClick = { ordered = !ordered }, label = { Text("Numbered") })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (kind == Kind.LINE) {
                     Text(
-                        if (level == 0) "Top level" else "Nested, level ${level + 1}",
-                        Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                        "Texts sit side by side with a gap. Only the first one gets a page link.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(onClick = { level = (level - 1).coerceAtLeast(0) }, enabled = level > 0) { Text("Outdent") }
-                    TextButton(onClick = { level = (level + 1).coerceAtMost(4) }, enabled = level < 4) { Text("Indent") }
+                } else if (kind == Kind.FLOW) {
+                    Text(
+                        "Texts follow each other with arrows. Only the first one gets a page link.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (groupId == null) {
+                    OutlinedTextField(
+                        newTitle, { newTitle = it },
+                        label = { Text(if (kind == Kind.ITEM) "List title" else "Title (optional)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (kind == Kind.ITEM) {
+                        FilterChip(selected = ordered, onClick = { ordered = !ordered }, label = { Text("Numbered") })
+                    }
+                    if (kind == Kind.FLOW) {
+                        FilterChip(selected = vertical, onClick = { vertical = !vertical }, label = { Text("Top to bottom") })
+                    }
+                }
+                if (kind == Kind.ITEM) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (level == 0) "Top level" else "Nested, level ${level + 1}",
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                        )
+                        TextButton(onClick = { level = (level - 1).coerceAtLeast(0) }, enabled = level > 0) { Text("Outdent") }
+                        TextButton(onClick = { level = (level + 1).coerceAtMost(4) }, enabled = level < 4) { Text("Indent") }
+                    }
                 }
             }
             OutlinedTextField(
@@ -122,13 +155,15 @@ fun ExtractSheet(
                 Button(onClick = {
                     ExtractDefaults.kind = kind.name.lowercase()
                     ExtractDefaults.headingLevel = heading
-                    ExtractDefaults.listId = listId
                     ExtractDefaults.level = level
+                    ExtractDefaults.vertical = vertical
                     when (kind) {
                         Kind.PARAGRAPH -> onAdd("paragraph", note, null)
                         Kind.HEADING -> onAdd("heading:$heading", note, null)
                         Kind.QUOTE -> onAdd("quote", note, null)
-                        Kind.ITEM -> onAdd("item", note, ListChoice(listId, newTitle.ifBlank { "List" }, ordered, level))
+                        Kind.ITEM -> onAdd("item", note, ListChoice(groupId, newTitle.ifBlank { "List" }, ordered, level, ""))
+                        Kind.LINE -> onAdd("item", note, ListChoice(groupId, newTitle.trim(), false, 0, "line"))
+                        Kind.FLOW -> onAdd("item", note, ListChoice(groupId, newTitle.trim(), false, 0, if (vertical) "vflow" else "flow"))
                     }
                 }) { Text("Add") }
             }

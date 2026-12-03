@@ -69,7 +69,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Panel { NONE, CONTENTS, OPTIONS, JUMP, DETAILS }
+private enum class Panel { NONE, CONTENTS, OPTIONS, JUMP, DETAILS, EXTRACTS }
 
 /** In-document search state; the search itself runs in [Reader]. */
 class SearchState {
@@ -124,7 +124,14 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     LaunchedEffect(notes, prefs.vaultPath) { notes.refresh() }
     var extractSel by remember { mutableStateOf<SelectionData?>(null) }
     var pickingVault by remember { mutableStateOf(false) }
-    val marks = remember(notes.extracts) { notes.extracts.groupBy({ it.anchor!!.page - 1 }, { it.anchor!!.quads }) }
+    val marks = remember(notes.extracts, prefs.showMarks) {
+        if (prefs.showMarks) notes.extracts.groupBy({ it.anchor!!.page - 1 }, { it.anchor!!.quads })
+        else emptyMap<Int, List<FloatArray>>()
+    }
+    fun report(r: Result<String>) {
+        r.onSuccess { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+            .onFailure { Toast.makeText(context, "Could not change the notes: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
 
     // A link from a note asked to show a passage: scroll to its page, then mark the passage once its record is loaded.
     val reveal = model.reveal
@@ -144,6 +151,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     }
 
     fun startExtract() {
+        if (!notes.enabled) return
         val sel = view?.currentSelection() ?: return
         extractSel = sel
         if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) pickingVault = true
@@ -306,6 +314,8 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                         onShare = { DocActions.share(context, session.file, model.ref.name) },
                         onPrint = { context.activity()?.let { DocActions.print(it, session.file, model.ref.name) } },
                         onDetails = { panel = Panel.DETAILS },
+                        extractCount = notes.extracts.size,
+                        onExtracts = { panel = Panel.EXTRACTS },
                     )
                 }
             }
@@ -336,6 +346,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             exit = slideOutVertically { it } + fadeOut(),
         ) {
             SelectionBar(
+                canExtract = notes.enabled,
                 onCopy = { copySelection() },
                 onExtract = { startExtract() },
                 onParagraph = { view?.selectParagraph() },
@@ -379,6 +390,25 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             view?.goToPage(it)
         }
         Panel.DETAILS -> DetailsDialog(session, model.ref.name) { panel = Panel.NONE }
+        Panel.EXTRACTS -> ExtractionsSheet(
+            notes = notes, prefs = prefs,
+            vaultReady = prefs.vaultPath.isNotBlank() && File(prefs.vaultPath).isDirectory,
+            onJump = { a ->
+                panel = Panel.NONE
+                a.anchor?.let { view?.flash(it.page - 1, it.quads) }
+            },
+            onDelete = { a -> scope.launch { report(notes.delete(a.id)) } },
+            onClear = { scope.launch { report(notes.clear()) } },
+            onEdit = { id, role, note, level -> scope.launch { report(notes.edit(id, role, note, level)) } },
+            onEnabled = { on ->
+                scope.launch {
+                    notes.setEnabled(on).onFailure {
+                        Toast.makeText(context, "Could not change this: ${it.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onDismiss = { panel = Panel.NONE },
+        )
     }
 
     if (pickingVault) {

@@ -309,4 +309,43 @@ class NoteMarkdownTest {
         assertTrue(crlfFixed.contains("^dk-a\r\n\r\n%% dk:end %%"))
         assertEquals(1, NoteMarkdown.parseBlocks(crlfFixed).size)
     }
+
+    private fun chain(style: String, vararg ids: String): Pair<Annotation, Map<String, Annotation>> {
+        val src = ids.mapIndexed { i, id -> extract(id, 3 + i, 10 * i, "text $id") }
+        val list = Annotation(
+            id = "dddddddd-0000", doc = DOC, kind = "list", title = "", style = style,
+            items = ids.mapIndexed { i, id -> ListItem(id, 0, if (i == 1) "why" else "") },
+            rev = Rev(1, "t", "dev"),
+        )
+        return list to src.associateBy { it.id }
+    }
+
+    @Test
+    fun lineAndFlowsPutTextsNextToEachOtherWithOnlyTheFirstLinked() {
+        val (line, srcs) = chain("line", "a", "b", "c")
+        val l = NoteMarkdown.renderList(line, srcs).body
+        assertEquals(1, Regex("\\[p\\.").findAll(l).count())
+        assertTrue(l.startsWith("text a [p.3](dokinote://open?doc=$DOC&page=3&ann=a) &emsp; text b (why) &emsp; text c ^dk-dddddddd"))
+        val (flow, s2) = chain("flow", "a", "b", "c")
+        val f = NoteMarkdown.renderList(flow, s2).body
+        assertTrue(f.contains(" \u2192 text b (why) \u2192 text c ^dk-dddddddd"))
+        assertEquals(1, Regex("\\[p\\.").findAll(f).count())
+        assertEquals(3, NoteMarkdown.renderList(flow, s2).page) // block position = first text
+        val (v, s3) = chain("vflow", "a", "b")
+        val vb = NoteMarkdown.renderList(v, s3).body
+        assertTrue(vb.contains(")  \n\u2193  \ntext b (why) ^dk-dddddddd"))
+        assertFalse(vb.contains("\n\n")) // one paragraph, so the block id stays at its end
+    }
+
+    @Test
+    fun chainBlocksUpsertLikeAnyOther() {
+        var note = NoteMarkdown.newNote("T", DOC, "x.pdf")
+        val (flow, srcs) = chain("flow", "a", "b")
+        note = NoteMarkdown.upsert(note, NoteMarkdown.renderList(flow, srcs)).text
+        val more = flow.copy(items = flow.items + ListItem("c"), rev = flow.next("dev", "t2"))
+        val u = NoteMarkdown.upsert(note, NoteMarkdown.renderList(more, srcs + ("c" to extract("c", 5, 0, "text c"))))
+        assertEquals(Outcome.REPLACED, u.outcome)
+        assertTrue(u.text.contains("text c ^dk-dddddddd"))
+        assertEquals(1, NoteMarkdown.parseBlocks(u.text).size)
+    }
 }

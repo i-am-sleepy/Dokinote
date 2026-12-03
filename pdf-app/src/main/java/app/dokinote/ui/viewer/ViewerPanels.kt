@@ -89,6 +89,7 @@ fun ViewerTopBar(
     title: String, subtitle: String,
     onBack: () -> Unit, onSearch: () -> Unit, onJump: () -> Unit,
     onShare: () -> Unit, onPrint: () -> Unit, onDetails: () -> Unit,
+    extractCount: Int = 0, onExtracts: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     TopAppBar(
@@ -112,6 +113,7 @@ fun ViewerTopBar(
                         action()
                     }
                     MenuItem(Icons.Pin, "Go to page") { pick(onJump) }
+                    MenuItem(Icons.ViewList, if (extractCount > 0) "Extracts ($extractCount)" else "Extracts") { pick(onExtracts) }
                     MenuItem(Icons.Share, "Share") { pick(onShare) }
                     MenuItem(Icons.Print, "Print") { pick(onPrint) }
                     MenuItem(Icons.Info, "Details") { pick(onDetails) }
@@ -445,6 +447,7 @@ fun FailedPane(name: String, message: String, onBack: () -> Unit) = Pane(onBack)
 @Composable
 fun SelectionBar(
     onCopy: () -> Unit, onExtract: () -> Unit, onParagraph: () -> Unit, onPage: () -> Unit, onClose: () -> Unit,
+    canExtract: Boolean = true,
 ) {
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -462,7 +465,9 @@ fun SelectionBar(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onCopy) { Text("Copy", color = on) }
-                TextButton(onClick = onExtract) { Text("Extract to notes", color = MaterialTheme.colorScheme.inversePrimary) }
+                if (canExtract) {
+                    TextButton(onClick = onExtract) { Text("Extract to notes", color = MaterialTheme.colorScheme.inversePrimary) }
+                }
                 TextButton(onClick = onClose) { Text("Done", color = on) }
             }
         }

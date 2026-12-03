@@ -112,6 +112,7 @@ object NoteMarkdown {
 
     /** [sources] maps an extract id to its record; an item whose source is missing is written as a placeholder. */
     fun renderList(list: Annotation, sources: Map<String, Annotation>): Rendered {
+        if (list.style == "line" || list.style == "flow" || list.style == "vflow") return renderChain(list, sources)
         val sb = StringBuilder()
         if (list.title.isNotBlank()) sb.append("**").append(escape(oneLine(list.title))).append("**\n\n")
         var previous = -1
@@ -140,6 +141,38 @@ object NoteMarkdown {
             else sb.append('\n').append(indent).append(" ".repeat(marker.length)).append(item.note.trim().replace("\n", " ")).append(' ').append(id)
         }
         if (n == 0) sb.append("*(empty list)*")
+        return Rendered(list.id, list.rev.n, if (firstPage == Int.MAX_VALUE) 0 else firstPage, firstOffset, sb.toString())
+    }
+
+    /**
+     * A line or flow: the items one after another in the order they were added, side by side ("line": a gap, "flow": an
+     * arrow) or stacked with arrows ("vflow"). Only the first text carries the page link, to keep the note small.
+     */
+    private fun renderChain(list: Annotation, sources: Map<String, Annotation>): Rendered {
+        val sb = StringBuilder()
+        if (list.title.isNotBlank()) sb.append("**").append(escape(oneLine(list.title))).append("**\n\n")
+        val sep = when (list.style) {
+            "flow" -> " \u2192 "
+            "vflow" -> "  \n\u2193  \n" // two trailing spaces = hard line break
+            else -> " &emsp; "
+        }
+        var firstPage = Int.MAX_VALUE
+        var firstOffset = 0
+        var n = 0
+        for (item in list.items) {
+            val src = sources[item.ref]
+            val anchor = src?.anchor
+            if (anchor != null && (anchor.page < firstPage || (anchor.page == firstPage && anchor.start < firstOffset))) {
+                firstPage = anchor.page
+                firstOffset = anchor.start
+            }
+            if (n > 0) sb.append(sep)
+            sb.append(if (src == null) "(source missing)" else escape(oneLine(anchor?.quote?.exact.orEmpty())))
+            if (n == 0 && src != null) sb.append(" [p.${pageOf(src)}](${link(src.doc, pageOf(src), src.id)})")
+            if (item.note.isNotBlank()) sb.append(" (").append(item.note.trim().replace("\n", " ")).append(')')
+            n++
+        }
+        if (n == 0) sb.append("*(empty list)*") else sb.append(" ^dk-").append(Ids.short(list.id))
         return Rendered(list.id, list.rev.n, if (firstPage == Int.MAX_VALUE) 0 else firstPage, firstOffset, sb.toString())
     }
 

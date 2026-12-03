@@ -147,7 +147,12 @@ class VaultStore(val root: File) {
                     a.deleted -> {
                         val removed = NoteMarkdown.remove(text, a.id)
                         if (removed != null) text = removed
-                        outcomes[a.id] = if (removed != null) Outcome.REPLACED else Outcome.UNCHANGED
+                        // A block the user edited stays in the note: report it instead of silently keeping it.
+                        outcomes[a.id] = when {
+                            removed != null -> Outcome.REPLACED
+                            NoteMarkdown.parseBlocks(text).any { it.id == a.id } -> Outcome.CONFLICT
+                            else -> Outcome.UNCHANGED
+                        }
                     }
                     else -> {
                         val rendered = if (a.kind == "list") NoteMarkdown.renderList(a, all) else NoteMarkdown.renderExtract(a)

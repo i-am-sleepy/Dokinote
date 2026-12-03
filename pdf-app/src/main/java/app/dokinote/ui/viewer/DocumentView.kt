@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -119,7 +120,14 @@ class DocumentView(context: Context) : View(context) {
     private val hitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFD600 }
     private val activeHitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FF6D00.toInt() }
     private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x553F8CFF }
-    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x3322AA55 }
+    /** Extracted passages: a grey dotted underline (not a highlight; highlights are real annotations, later). */
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xDD8A8A8A.toInt()
+        strokeWidth = 1.6f * density
+        strokeCap = Paint.Cap.ROUND
+        pathEffect = DashPathEffect(floatArrayOf(0.1f, 3.6f * density), 0f)
+    }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -520,7 +528,7 @@ class DocumentView(context: Context) : View(context) {
         }
 
         marks[f.page]?.forEach { q ->
-            quadPath(q, f)
+            underlinePath(q, f)
             canvas.drawPath(path, markPaint)
         }
         val fl = flashing
@@ -536,6 +544,18 @@ class DocumentView(context: Context) : View(context) {
         if (s != null && s.page == f.page) {
             quadPath(s.quads, f)
             canvas.drawPath(path, selPaint)
+        }
+    }
+
+    /** Fills [path] with the bottom edge of each quad, just below the text, for the dotted extraction mark. */
+    private fun underlinePath(q: FloatArray, f: Frame) {
+        path.reset()
+        val dy = 1f * density
+        var k = 0
+        while (k + 7 < q.size) {
+            path.moveTo(f.left + q[k + 4] * f.width, f.top + q[k + 5] * f.height + dy)
+            path.lineTo(f.left + q[k + 6] * f.width, f.top + q[k + 7] * f.height + dy)
+            k += 8
         }
     }
 
@@ -1094,7 +1114,7 @@ class DocumentView(context: Context) : View(context) {
         return SelectionData(s.page, s.start, s.end, s.quads.copyOf(), text, prefix, suffix)
     }
 
-    /** Extracted passages to tint, by 0-based page: quads of 8 page-normalised floats each. */
+    /** Extracted passages to underline, by 0-based page: quads of 8 page-normalised floats each. */
     fun setExtractions(byPage: Map<Int, List<FloatArray>>) {
         if (byPage === marks) return
         marks = byPage

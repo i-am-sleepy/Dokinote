@@ -3,6 +3,7 @@ package app.dokinote.vault
 import app.dokinote.annot.Annotation
 import app.dokinote.annot.Anchor
 import app.dokinote.annot.DocRecord
+import app.dokinote.annot.Edits
 import app.dokinote.annot.Ids
 import app.dokinote.annot.ListItem
 import app.dokinote.annot.NoteMarkdown
@@ -193,5 +194,28 @@ class VaultStoreTest {
         assertEquals(current, f.readText())
         assertFalse(v.tidyNote(saved.doc))
         assertTrue(File(root, "PDF Notes").listFiles()!!.none { it.name.contains(".tmp") })
+    }
+
+    @Test
+    fun deleteRemovesTheBlockOrReportsAnEditedOne() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("Book", fp(), 10, null)
+        val a = extract(doc.id, 1, 0, "alpha")
+        val b = extract(doc.id, 2, 0, "beta")
+        var saved = v.save(doc, "b.pdf", listOf(a, b))
+        val f = File(root, saved.doc.note)
+        // delete a: its block goes, the sidecar keeps the record as deleted
+        saved = v.save(saved.doc, "b.pdf", Edits.delete(v.readAnnotations(doc.id), a.id, "dev"))
+        assertEquals(Outcome.REPLACED, saved.outcomes[a.id])
+        assertFalse(f.readText().contains("alpha"))
+        assertTrue(v.readAnnotations(doc.id).first { it.id == a.id }.deleted)
+        assertTrue(File(root, ".dokinote/history/${a.id}/1.json").isFile)
+        // delete b after the user edited its block: the block stays and is reported
+        f.writeText(f.readText().replace("beta [p.2]", "my beta [p.2]"))
+        saved = v.save(saved.doc, "b.pdf", Edits.delete(v.readAnnotations(doc.id), b.id, "dev"))
+        assertEquals(Outcome.CONFLICT, saved.outcomes[b.id])
+        assertTrue(f.readText().contains("my beta"))
+        assertTrue(v.readAnnotations(doc.id).first { it.id == b.id }.deleted)
     }
 }

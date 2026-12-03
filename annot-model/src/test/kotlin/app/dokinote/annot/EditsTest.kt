@@ -1,0 +1,74 @@
+package app.dokinote.annot
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class EditsTest {
+    private val doc = "doc-1"
+    private fun ex(id: String, role: String = "paragraph", note: String = "") = Annotation(
+        id = id, doc = doc, kind = "extract", role = role, note = note,
+        anchor = Anchor(1, floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f), Quote("t$id"), 0, 3),
+        rev = Rev(1, "t", "dev"),
+    )
+    private fun list(id: String, vararg refs: String) = Annotation(
+        id = id, doc = doc, kind = "list", items = refs.map { ListItem(it) }, rev = Rev(1, "t", "dev"),
+    )
+
+    @Test
+    fun deletingAPlainExtractMarksItGone() {
+        val out = Edits.delete(listOf(ex("a"), ex("b")), "a", "me", "t2")
+        assertEquals(listOf("a"), out.map { it.id })
+        assertTrue(out[0].deleted)
+        assertEquals(2, out[0].rev.n)
+        assertEquals("me", out[0].rev.by)
+    }
+
+    @Test
+    fun deletingAListTakesItsItemsAndDeletingTheLastItemTakesTheList() {
+        val all = listOf(ex("a", "item"), ex("b", "item"), ex("c"), list("L", "a", "b"))
+        val whole = Edits.delete(all, "L", "me").associateBy { it.id }
+        assertEquals(setOf("L", "a", "b"), whole.keys)
+        assertTrue(whole.values.all { it.deleted })
+        val one = Edits.delete(all, "a", "me").associateBy { it.id }
+        assertEquals(setOf("a", "L"), one.keys)
+        assertTrue(one.getValue("a").deleted)
+        assertEquals(listOf("b"), one.getValue("L").items.map { it.ref })
+        assertTrue(!one.getValue("L").deleted)
+        val both = Edits.delete(listOf(ex("a", "item"), list("L", "a")), "a", "me").associateBy { it.id }
+        assertTrue(both.getValue("L").deleted)
+    }
+
+    @Test
+    fun deletedOrUnknownRecordsAreIgnoredAndClearTakesAllLive() {
+        val gone = ex("a").copy(deleted = true)
+        assertEquals(emptyList(), Edits.delete(listOf(gone), "a", "me"))
+        assertEquals(emptyList(), Edits.delete(listOf(ex("a")), "zzz", "me"))
+        val all = listOf(gone, ex("b"), list("L", "c"), ex("c", "item"))
+        assertEquals(setOf("b", "L", "c"), Edits.deleteAll(all, "me").map { it.id }.toSet())
+    }
+
+    @Test
+    fun editChangesCommentRoleAndItemLevel() {
+        val all = listOf(ex("a", note = "x"), ex("i", "item"), list("L", "i"))
+        val e = Edits.edit(all, "a", "me", note = "y", role = "quote").single()
+        assertEquals("y", e.note)
+        assertEquals("quote", e.role)
+        assertEquals(2, e.rev.n)
+        assertEquals(emptyList(), Edits.edit(all, "a", "me", note = "x"))
+        assertEquals("paragraph", Edits.edit(all, "a", "me", role = "item", note = "z").single().role) // never becomes an item
+        val l = Edits.edit(all, "i", "me", note = "c", level = 2).single()
+        assertEquals("L", l.id)
+        assertEquals(ListItem("i", 2, "c"), l.items.single())
+    }
+
+    @Test
+    fun styleAndNoNotesRoundTripThroughJson() {
+        val l = list("L", "a").copy(style = "flow", title = "T")
+        assertEquals("flow", Annotation.fromJsonText(l.toJsonText()).style)
+        assertEquals("", Annotation.fromJsonText(list("M", "a").toJsonText()).style)
+        val d = DocRecord("d", "T", "fp", 3, noNotes = true)
+        assertTrue(DocRecord.fromJson(Json.parseObject(d.toJsonText())).noNotes)
+        assertEquals(false, DocRecord.fromJson(Json.parseObject(DocRecord("d", "T", "fp", 3).toJsonText())).noNotes)
+    }
+}
