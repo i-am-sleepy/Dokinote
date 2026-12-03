@@ -1,5 +1,5 @@
 # Status: track/pdf-notes
-Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes written, awaiting build + phone test).
+Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes built, awaiting phone test).
 
 ## Done and verified on the phone
 - MuPDF spike app: benchmark, Office open/convert, redaction. Results in docs/tracks/PDF_NOTES.md.
@@ -15,7 +15,7 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes written, awaiti
 - Emulator smoke (verified, emulator only): long-press selects the word, `input draganddrop` extends it word-wise over several lines, bar and handles draw (`04b_selection`, `04c_selection_page`, `04d_selection_drag` on `ci-shots-track-pdf-notes`). A long press far from any text line correctly selects nothing.
 - Handles are 9 dp teardrops under the line (hit radius 26 dp); size/feel is a guess until the phone test.
 
-## Phase 1 stage B1: extract to Obsidian notes (written; NOT yet compiled by CI or tested on the phone)
+## Phase 1 stage B1: extract to Obsidian notes (CI build, 45 JVM tests and emulator smoke green at 91d7672; NOT yet tested on the phone)
 - Selection bar has "Extract to notes": sheet picks paragraph / heading (H1-3) / quote / list item (existing or new list, numbered or not, nesting level 0-4) plus an optional comment. First use asks for the vault folder (in-app picker: detected vaults with `.obsidian`, or browse; also Settings > Notes).
 - Writes `<vault>/.dokinote/{docs,ann,history}` (canonical JSON, atomic writes, old revisions kept) and `<vault>/PDF Notes/<title>.md` (managed blocks `%% dk:begin ... %%`, reading order, text outside blocks never touched, a block the user edited is left alone and reported). Extracted passages are tinted green in the viewer.
 - Note links `[p.12](dokinote://open?doc=<docId>&page=12&ann=<annId>)` open this app at the passage (manifest intent filter, `AppViewModel.openNoteLink`, `DocumentView.flash`). The PDF is found through the doc record's `paths` (paths seen when the PDF was opened).
@@ -39,6 +39,6 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes written, awaiti
 - Tile and gesture tuning, memory use and smoothness on the vivo Y29 are unmeasured.
 
 ## Next
-1. CI build of stage B1 (re-run on Maven 429), user tests extract + links in Obsidian.
+1. User tests extract + links in Obsidian from nightly-track-pdf-notes.
 2. B2: extractions panel (list, jump, edit comment/role, delete), tap a tinted passage, list editing/reordering.
 3. Phase 2+ per design (visual annotations to the PDF, sync engine, Obsidian plugin).
