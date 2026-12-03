@@ -179,4 +179,19 @@ class VaultStoreTest {
         assertEquals("Title with [brackets]".replace("[", "-").replace("]", "-"), VaultStore.safeName("Title with [brackets]"))
         assertEquals(80, VaultStore.safeName("x".repeat(200)).length)
     }
+
+    @Test
+    fun tidyNoteFixesTheOldBlockLayoutOnce() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("Book", fp(), 10, null)
+        val saved = v.save(doc, "b.pdf", listOf(extract(doc.id, 1, 0, "one")))
+        val f = File(root, saved.doc.note)
+        val current = f.readText()
+        f.writeText(current.replace("\n\n%% dk:end %%", "\n%% dk:end %%")) // a note from an older build
+        assertTrue(v.tidyNote(saved.doc))
+        assertEquals(current, f.readText())
+        assertFalse(v.tidyNote(saved.doc))
+        assertTrue(File(root, "PDF Notes").listFiles()!!.none { it.name.contains(".tmp") })
+    }
 }

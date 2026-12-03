@@ -251,4 +251,62 @@ class NoteMarkdownTest {
         assertTrue(out.contains("keep me"))
         assertNull(NoteMarkdown.remove(note, "zzz"))
     }
+
+    @Test
+    fun endMarkerFollowsABlankLineSoObsidianHidesTheBlockId() {
+        val p = NoteMarkdown.renderExtract(extract("aaaaaaaa", 1, 0, "one")).full
+        assertTrue(p.endsWith(" ^dk-aaaaaaaa\n\n%% dk:end %%"))
+        val q = NoteMarkdown.renderExtract(extract("bbbbbbbb", 1, 0, "two", "quote")).full
+        assertTrue(q.endsWith("\n^dk-bbbbbbbb\n\n%% dk:end %%"))
+        val list = Annotation(
+            id = "cccccccc", doc = DOC, kind = "list", title = "L", items = listOf(ListItem("aaaaaaaa", 0, "")),
+            rev = Rev(1, "t", "dev"),
+        )
+        val l = NoteMarkdown.renderList(list, mapOf("aaaaaaaa" to extract("aaaaaaaa", 1, 0, "one"))).let {
+            NoteMarkdown.upsert(NoteMarkdown.newNote("T", DOC, "x.pdf"), it).text
+        }
+        assertTrue(l.contains(" ^dk-aaaaaaaa\n\n%% dk:end %%"))
+    }
+
+    private fun oldLayout(note: String) = note.replace("\n\n%% dk:end %%", "\n%% dk:end %%")
+
+    @Test
+    fun oldLayoutBlocksParseAndAreMigrated() {
+        var note = NoteMarkdown.newNote("T", DOC, "x.pdf") + "\nmine\n"
+        note = NoteMarkdown.upsert(note, NoteMarkdown.renderExtract(extract("a", 1, 0, "one"))).text
+        note = NoteMarkdown.upsert(note, NoteMarkdown.renderExtract(extract("b", 2, 0, "two", "quote"))).text
+        val old = oldLayout(note)
+        assertTrue(old != note)
+        // the old layout still parses and its hashes are valid
+        val blocks = NoteMarkdown.parseBlocks(old)
+        assertEquals(listOf("a", "b"), blocks.map { it.id })
+        assertTrue(blocks.all { it.hash == NoteMarkdown.bodyHash(it.body) })
+        // upserting the same record rewrites the block into the new layout
+        val u = NoteMarkdown.upsert(old, NoteMarkdown.renderExtract(extract("a", 1, 0, "one")))
+        assertEquals(Outcome.REPLACED, u.outcome)
+        assertTrue(u.text.contains(" ^dk-a\n\n%% dk:end %%"))
+        // normaliseLayout fixes every block, keeps user text, and is idempotent
+        val fixed = NoteMarkdown.normaliseLayout(old)
+        assertEquals(note, fixed)
+        assertEquals(fixed, NoteMarkdown.normaliseLayout(fixed))
+        assertTrue(fixed.contains("\nmine\n"))
+        // and the note is then stable under upsert
+        assertEquals(Outcome.UNCHANGED, NoteMarkdown.upsert(fixed, NoteMarkdown.renderExtract(extract("b", 2, 0, "two", "quote"))).outcome)
+    }
+
+    @Test
+    fun normaliseLayoutHandlesCrlfAndEditedBlocks() {
+        var note = NoteMarkdown.newNote("T", DOC, "x.pdf")
+        note = NoteMarkdown.upsert(note, NoteMarkdown.renderExtract(extract("a", 1, 0, "one"))).text
+        val edited = oldLayout(note).replace("one [p.1]", "my own words [p.1]")
+        val fixed = NoteMarkdown.normaliseLayout(edited)
+        val b = NoteMarkdown.parseBlocks(fixed).single()
+        assertTrue(b.body.contains("my own words"))
+        assertTrue(b.hash != NoteMarkdown.bodyHash(b.body)) // still recognised as edited
+        assertEquals(Outcome.CONFLICT, NoteMarkdown.upsert(fixed, NoteMarkdown.renderExtract(extract("a", 1, 0, "one", n = 2))).outcome)
+        val crlf = oldLayout(note).replace("\n", "\r\n")
+        val crlfFixed = NoteMarkdown.normaliseLayout(crlf)
+        assertTrue(crlfFixed.contains("^dk-a\r\n\r\n%% dk:end %%"))
+        assertEquals(1, NoteMarkdown.parseBlocks(crlfFixed).size)
+    }
 }

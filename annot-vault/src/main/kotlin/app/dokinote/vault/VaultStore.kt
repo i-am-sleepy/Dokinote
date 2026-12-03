@@ -157,6 +157,7 @@ class VaultStore(val root: File) {
                     }
                 }
             }
+            text = NoteMarkdown.normaliseLayout(text)
             val original = if (note.isFile) note.readText(Charsets.UTF_8) else null
             if (text == original) break
             // Compare-and-swap: if something else wrote the note meanwhile, redo the merge on the new content once.
@@ -169,6 +170,16 @@ class VaultStore(val root: File) {
             break
         }
         return Saved(note, outcomes, withNote)
+    }
+
+    /** Rewrites an existing note in the current block layout (whitespace only). Returns true when it changed the file. */
+    fun tidyNote(doc: DocRecord): Boolean {
+        val note = noteFile(doc)?.takeIf { it.isFile } ?: return false
+        val text = note.readText(Charsets.UTF_8)
+        val tidy = NoteMarkdown.normaliseLayout(text)
+        if (tidy == text) return false
+        writeAtomic(note, tidy)
+        return true
     }
 
     // ------------------------------------------------------------------ helpers

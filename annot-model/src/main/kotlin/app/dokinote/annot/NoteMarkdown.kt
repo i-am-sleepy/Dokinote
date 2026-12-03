@@ -5,6 +5,7 @@ package app.dokinote.annot
  *
  *     %% dk:begin id=<annId> rev=<n> h=<hash of the body> p=<page> o=<text offset> %%
  *     ...body...
+ *     (blank line)
  *     %% dk:end %%
  *
  * Text outside blocks is never touched. A block whose body no longer matches its stored hash was edited by the user and
@@ -16,7 +17,9 @@ object NoteMarkdown {
     class Rendered(val id: String, val rev: Int, val page: Int, val offset: Int, val body: String) {
         val hash: String get() = bodyHash(body)
         val full: String
-            get() = "%% dk:begin id=$id rev=$rev h=$hash p=$page o=$offset %%\n$body\n%% dk:end %%"
+            // The blank line before the end marker matters: with the marker on the very next line Obsidian no longer treats
+            // the trailing `^dk-...` as a block id and shows it as text (seen on the phone, 2026-12-03).
+            get() = "%% dk:begin id=$id rev=$rev h=$hash p=$page o=$offset %%\n$body\n\n%% dk:end %%"
     }
 
     class Block(
@@ -182,6 +185,23 @@ object NoteMarkdown {
         return out
     }
 
+    /**
+     * Adds the blank line before every end marker that lacks one (notes written before 2026-12-03 show `^dk-...` ids in
+     * Obsidian). Only whitespace after a block's last line changes, so hashes and edited blocks are unaffected.
+     */
+    fun normaliseLayout(note: String): String {
+        var text = note
+        for (b in parseBlocks(note).asReversed()) {
+            val s = text.lastIndexOf('\n', b.end - 1) + 1 // start of the end-marker line
+            if (s <= b.start) continue
+            if (!text.substring(b.start, s).replace("\r", "").endsWith("\n\n")) {
+                val nl = if (s >= 2 && text[s - 2] == '\r') "\r\n" else "\n"
+                text = text.substring(0, s) + nl + text.substring(s)
+            }
+        }
+        return text
+    }
+
     /** A new note for a document: frontmatter that names the document, then the title. */
     fun newNote(title: String, docId: String, pdfName: String): String {
         val name = pdfName.replace("\\", "\\\\").replace("\"", "\\\"")
@@ -193,7 +213,8 @@ object NoteMarkdown {
         val existing = blocks.firstOrNull { it.id == r.id }
         if (existing != null) {
             if (bodyHash(existing.body) != existing.hash) return Upsert(note, Outcome.CONFLICT)
-            if (normalise(existing.body) == normalise(r.body) && existing.rev == r.rev) return Upsert(note, Outcome.UNCHANGED)
+            // Identical text (line endings aside), so a block in the older layout (no blank line before the end marker) is rewritten too.
+            if (note.substring(existing.start, existing.end).replace("\r\n", "\n") == r.full) return Upsert(note, Outcome.UNCHANGED)
             return Upsert(note.substring(0, existing.start) + r.full + note.substring(existing.end), Outcome.REPLACED)
         }
         val next = blocks.firstOrNull { it.page > r.page || (it.page == r.page && it.offset > r.offset) }

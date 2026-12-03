@@ -23,7 +23,13 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone te
   2. Link says p.312 but the book prints 316 on that page (PDF index vs printed page label). There is no page-label support yet; MuPDF can supply labels.
   3. Quote text keeps the trailing comma of the selection ("...is heart failure,"). Nit.
   4. Bullet markers plus the printed numerals ("- I. Increased...") look doubled. Design choice, user may want the numerals stripped when Numbered is off.
-- User has more gripes to give; sort them into prototype-level / design decision / later before building B2.
+- User decisions on the above: visible ids must be fixed (done in code, see below); wrong page number and doubled numerals are accepted for now.
+- Fixed 2026-12-03 (CI build + phone check pending): block layout now has a blank line before `%% dk:end %%`; `NoteMarkdown.normaliseLayout` and `VaultStore.tidyNote` (called from `DocNotes.refresh`) migrate old notes on open. 49 JVM tests pass locally. Verify on the phone: ids hidden in reading view.
+
+## User requests after the first phone test (2026-12-03; details in design doc section 15)
+- Quick (B2): delete one extract / clear a PDF's extracts / hide marks; marker = grey dotted underline instead of green tint (real highlights come with annotations); per-PDF "no notes" switch.
+- Design change (B3): topic notes fed by several books (note record + assignment). Question for user: default order across books.
+- Later: brushes with a floating options ribbon (phase 6 style tools), live manual ordering from Obsidian (plugin phase).
 
 ## Phase 1 stage B1: extract to Obsidian notes (CI build, 45 JVM tests and emulator smoke green at 91d7672)
 - Selection bar has "Extract to notes": sheet picks paragraph / heading (H1-3) / quote / list item (existing or new list, numbered or not, nesting level 0-4) plus an optional comment. First use asks for the vault folder (in-app picker: detected vaults with `.obsidian`, or browse; also Settings > Notes).
@@ -49,6 +55,6 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone te
 - Tile and gesture tuning, memory use and smoothness on the vivo Y29 are unmeasured.
 
 ## Next
-1. Collect the user's remaining gripes, fix the block-id display and page labels, then:
-2. B2: extractions panel (list, jump, edit comment/role, delete), tap a tinted passage, list editing/reordering.
+1. User checks on the phone that block ids are hidden (nightly build after the push).
+2. B2 (extractions panel, delete/hide, dotted-underline marks, per-PDF no-notes switch): extractions panel (list, jump, edit comment/role, delete), tap a tinted passage, list editing/reordering.
 3. Phase 2+ per design (visual annotations to the PDF, sync engine, Obsidian plugin).

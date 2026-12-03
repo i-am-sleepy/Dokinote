@@ -45,7 +45,7 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 |---|---|
 | `VaultStore.kt` | Vault files: `.dokinote/{docs,ann,history}` JSON (atomic temp+rename, old revisions kept), companion note choice (`PDF Notes/<title>.md`, never takes over a foreign note), `save(doc, pdfName, changed)` = sidecar then note projection, `findDoc` by `Fingerprint`. |
 
-`annot-model` also holds `Json.kt` (tiny JSON, keeps unknown fields), `Records.kt` (`Annotation`, `DocRecord`, `Anchor`, `Quote`; page is 1-based) and `NoteMarkdown.kt` (block render/escape/parse/upsert/remove).
+`annot-model` also holds `Json.kt` (tiny JSON, keeps unknown fields), `Records.kt` (`Annotation`, `DocRecord`, `Anchor`, `Quote`; page is 1-based) and `NoteMarkdown.kt` (block render/escape/parse/upsert/remove). Block layout ends with a blank line before `%% dk:end %%` (else Obsidian shows the `^dk-` id); `normaliseLayout` / `VaultStore.tidyNote` migrate old notes.
 
 ## Notes in the app (annotation track)
 | File | Role |

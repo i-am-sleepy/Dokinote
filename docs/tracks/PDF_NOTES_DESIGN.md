@@ -156,3 +156,11 @@ Templates are plain substitution (no logic, no code). Scripted tools come much l
 - Where the vault folder is chosen and where companion notes live per document.
 - Excalidraw flavour: `.excalidraw.md` (plugin default) vs plain `.excalidraw`.
 - Whether the PDF should ever carry the `docId` (default: no, file stays untouched).
+
+## 15. Requests from the first phone test (user, 2026-12-03)
+- Fixed: visible `^dk-` ids (blank line before `%% dk:end %%`; notes from older builds are tidied when the PDF opens). Accepted as is: links use the PDF page index (no printed page labels), numerals shown next to bullets.
+- **Topic notes (several books, one note).** Needs a note record (`.dokinote/notes/<noteId>.json`: title, file, docs) and an annotation-to-note assignment (default: the document's own note). Projection key becomes (note, annotation); frontmatter `dk-doc` becomes `dk-note`; the block marker gains `doc=`. Order across books: see status file (decision pending).
+- **Delete and hide.** Per-extract delete (sidecar tombstone, block removed if unedited), "clear this PDF's extracts", hide-marks toggle. The extraction mark is NOT an annotation: grey dotted underline; a coloured highlight is reserved for real highlight annotations (phase 2).
+- **Per-PDF "no notes" switch** (doc record flag): annotations stay in the sidecar/PDF, no Markdown is written.
+- **Brushes (later).** Tools = declarative presets (action extract / list / highlight; options unit word|line|paragraph, role, level). Applied by dragging over text; a floating options ribbon sits above the bottom bar. The Extract sheet options become the brush options (phase 6 custom tools).
+- **Manual order (later, needs the Obsidian plugin).** Default stays (document, page, offset). Optional per-note override (`pos`, `level`) kept in the sidecar; unknown fields are already preserved.

@@ -67,7 +67,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         return Fingerprint.of(session.pageCount, a, b)
     }
 
-    /** Looks the document up in the vault (writes nothing) and loads its extracts. */
+    /** Looks the document up in the vault and loads its extracts (only writes: the remembered path, and a one-time note layout tidy). */
     suspend fun refresh() = lock.withLock {
         withContext(Dispatchers.IO) {
             doc = null
@@ -79,6 +79,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
             try {
                 val found = s.findDoc(fingerprint(), name)?.let { s.rememberPath(it, path) }
                 doc = found
+                if (found != null) runCatching { s.tidyNote(found) } // one-time layout fix for notes written by older builds
                 publish(if (found == null) emptyList() else s.readAnnotations(found.id), found)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
