@@ -11,8 +11,11 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/** Result of writing records and their Markdown projection. [outcomes] is per annotation id. */
-class Saved(val note: File?, val outcomes: Map<String, Outcome>, val doc: DocRecord)
+/**
+ * Result of writing records and their Markdown projection. [outcomes] is per annotation id; [keptEdits] lists the ids
+ * whose note block was removed although the user had edited it (a copy of the edited text is in the vault history).
+ */
+class Saved(val note: File?, val outcomes: Map<String, Outcome>, val doc: DocRecord, val keptEdits: List<String> = emptyList())
 
 /**
  * Reads and writes the vault files (design section 3): the sidecar under `.dokinote/` is canonical, the companion note
@@ -104,6 +107,15 @@ class VaultStore(val root: File) {
         }
     }
 
+    /** The text of a block the user edited, saved before the block is deleted: `history/<annId>/removed-<hash>.md`. */
+    private fun backupBlock(annId: String, raw: String) {
+        try {
+            writeAtomic(File(File(history, annId), "removed-" + Ids.sha1Hex(raw).take(8) + ".md"), raw + "\n")
+        } catch (_: Exception) {
+            // Best effort, like the record history.
+        }
+    }
+
     // ------------------------------------------------------------------ companion note
 
     /** Chooses (once) the note file of a document and records it. Never takes over a note that belongs to another PDF. */
@@ -136,22 +148,28 @@ class VaultStore(val root: File) {
         val note = noteFile(withNote)!!
         val all = readAnnotations(withNote.id).associateBy { it.id }
         val outcomes = LinkedHashMap<String, Outcome>()
+        val keptEdits = ArrayList<String>()
         var attempt = 0
         while (true) {
             val before = if (note.isFile) note.lastModified() to note.length() else null
             var text = if (note.isFile) note.readText(Charsets.UTF_8) else NoteMarkdown.newNote(withNote.title.ifBlank { pdfName }, withNote.id, pdfName)
             outcomes.clear()
+            keptEdits.clear()
             for (a in changed) {
                 when {
                     a.kind == "extract" && a.role == "item" && !a.deleted -> outcomes[a.id] = Outcome.UNCHANGED // shown inside its list
                     a.deleted -> {
-                        val removed = NoteMarkdown.remove(text, a.id)
-                        if (removed != null) text = removed
-                        // A block the user edited stays in the note: report it instead of silently keeping it.
-                        outcomes[a.id] = when {
-                            removed != null -> Outcome.REPLACED
-                            NoteMarkdown.parseBlocks(text).any { it.id == a.id } -> Outcome.CONFLICT
-                            else -> Outcome.UNCHANGED
+                        // Deleting is the user's explicit act, so a block they edited goes too; their edit is kept in history.
+                        val block = NoteMarkdown.parseBlocks(text).firstOrNull { it.id == a.id }
+                        if (block == null) {
+                            outcomes[a.id] = Outcome.UNCHANGED
+                        } else {
+                            if (NoteMarkdown.bodyHash(block.body) != block.hash) {
+                                backupBlock(a.id, text.substring(block.start, block.end))
+                                keptEdits.add(a.id)
+                            }
+                            text = NoteMarkdown.remove(text, a.id, force = true) ?: text
+                            outcomes[a.id] = Outcome.REPLACED
                         }
                     }
                     else -> {
@@ -174,7 +192,7 @@ class VaultStore(val root: File) {
             writeAtomic(note, text)
             break
         }
-        return Saved(note, outcomes, withNote)
+        return Saved(note, outcomes, withNote, keptEdits.toList())
     }
 
     /** Rewrites an existing note in the current block layout (whitespace only). Returns true when it changed the file. */

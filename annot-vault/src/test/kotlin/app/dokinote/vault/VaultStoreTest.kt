@@ -197,7 +197,7 @@ class VaultStoreTest {
     }
 
     @Test
-    fun deleteRemovesTheBlockOrReportsAnEditedOne() {
+    fun deleteRemovesTheBlockEvenWhenEditedAndKeepsTheEdit() {
         val root = tmp()
         val v = VaultStore(root)
         val doc = v.newDoc("Book", fp(), 10, null)
@@ -208,14 +208,19 @@ class VaultStoreTest {
         // delete a: its block goes, the sidecar keeps the record as deleted
         saved = v.save(saved.doc, "b.pdf", Edits.delete(v.readAnnotations(doc.id), a.id, "dev"))
         assertEquals(Outcome.REPLACED, saved.outcomes[a.id])
+        assertTrue(saved.keptEdits.isEmpty())
         assertFalse(f.readText().contains("alpha"))
         assertTrue(v.readAnnotations(doc.id).first { it.id == a.id }.deleted)
         assertTrue(File(root, ".dokinote/history/${a.id}/1.json").isFile)
-        // delete b after the user edited its block: the block stays and is reported
+        // delete b after the user edited its block: it goes too, and the edited text is kept in the history
         f.writeText(f.readText().replace("beta [p.2]", "my beta [p.2]"))
         saved = v.save(saved.doc, "b.pdf", Edits.delete(v.readAnnotations(doc.id), b.id, "dev"))
-        assertEquals(Outcome.CONFLICT, saved.outcomes[b.id])
-        assertTrue(f.readText().contains("my beta"))
+        assertEquals(Outcome.REPLACED, saved.outcomes[b.id])
+        assertEquals(listOf(b.id), saved.keptEdits)
+        assertFalse(f.readText().contains("my beta"))
         assertTrue(v.readAnnotations(doc.id).first { it.id == b.id }.deleted)
+        val backups = File(root, ".dokinote/history/${b.id}").listFiles { x -> x.name.startsWith("removed-") }!!
+        assertEquals(1, backups.size)
+        assertTrue(backups[0].readText().contains("my beta"))
     }
 }

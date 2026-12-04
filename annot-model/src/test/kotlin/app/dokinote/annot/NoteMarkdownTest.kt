@@ -226,6 +226,11 @@ class NoteMarkdownTest {
         assertEquals(Outcome.CONFLICT, u.outcome)
         assertEquals(edited, u.text)
         assertNull(NoteMarkdown.remove(edited, "a"))
+        // a deletion the user asked for (force) removes the edited block, and only that block
+        val kept = NoteMarkdown.upsert(edited, NoteMarkdown.renderExtract(extract("b", 2, 0, "other"))).text
+        val gone = NoteMarkdown.remove(kept, "a", force = true)!!
+        assertFalse(gone.contains("my own words"))
+        assertEquals(listOf("b"), NoteMarkdown.parseBlocks(gone).map { it.id })
     }
 
     @Test

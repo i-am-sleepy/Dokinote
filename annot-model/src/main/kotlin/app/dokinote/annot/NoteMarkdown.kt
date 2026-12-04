@@ -258,10 +258,13 @@ object NoteMarkdown {
         return Upsert(head + "\n\n" + r.full + "\n", Outcome.INSERTED)
     }
 
-    /** Removes the block of [id] (and one blank line after it). Null when it is missing or was edited by the user. */
-    fun remove(note: String, id: String): String? {
+    /**
+     * Removes the block of [id] (and one blank line after it). Null when it is missing, or when the user edited it and
+     * [force] is false (a deletion the user asked for in the app passes force = true and keeps a copy of the edit).
+     */
+    fun remove(note: String, id: String, force: Boolean = false): String? {
         val b = parseBlocks(note).firstOrNull { it.id == id } ?: return null
-        if (bodyHash(b.body) != b.hash) return null
+        if (!force && bodyHash(b.body) != b.hash) return null
         var end = b.end
         if (note.startsWith("\r\n", end)) end += 2 else if (note.startsWith("\n", end)) end += 1
         if (note.startsWith("\r\n", end)) end += 2 else if (note.startsWith("\n", end)) end += 1

@@ -249,7 +249,7 @@ private fun ConfirmDialog(title: String, detail: String, onDismiss: () -> Unit, 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (detail.isNotBlank()) Text(detail, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "It is removed from the note too, unless you edited that part of the note. The old version is kept in the vault history.",
+                    "It is removed from the note too. If you edited that part of the note, your edit is kept in the vault history.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

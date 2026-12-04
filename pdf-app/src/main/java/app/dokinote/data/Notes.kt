@@ -179,8 +179,12 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                 val saved = s.save(d, name, changed)
                 doc = saved.doc
                 publish(s.readAnnotations(saved.doc.id), saved.doc)
-                val kept = saved.outcomes.values.any { it == Outcome.CONFLICT }
-                Result.success(if (kept) "Done (a block you edited was left in the note)" else "Done")
+                val msg = when {
+                    saved.outcomes.values.any { it == Outcome.CONFLICT } -> "Done (a part of the note you edited was left as it is)"
+                    saved.keptEdits.isNotEmpty() -> "Done (your edits to it are kept in the vault history)"
+                    else -> "Done"
+                }
+                Result.success(msg)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

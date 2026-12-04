@@ -53,7 +53,7 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 | `data/Notes.kt` | `DocNotes` (per open document: finds the vault record, keeps extracts for the overlay, `add` saves an extract/list item), `SelectionData`, `ListChoice`, `ExtractDefaults`. Prefs: `vaultPath`, `deviceId`. |
 | `ui/viewer/ExtractSheet.kt` | Bottom sheet: kind (paragraph / heading / quote / list / line / flow), heading level, group (the last one used is preselected, so the next text joins it), numbered / top-to-bottom, nesting level, comment. |
 | `ui/viewer/ExtractionsSheet.kt` | Top-bar menu "Extracts": entries in note order, tap = jump + flash, menu = edit / delete, clear all, notes on/off for this PDF, dotted-marks switch. |
-| `DocNotes.delete/clear/edit/setEnabled` | Go through `annot-model` `Edits` and `VaultStore.save` (note block removed unless the user edited it; `DocRecord.noNotes`). |
+| `DocNotes.delete/clear/edit/setEnabled` | Go through `annot-model` `Edits` and `VaultStore.save` (note block removed, a user-edited block is backed up to the vault history first; `DocRecord.noNotes`). |
 | `DocumentView.setExtractions` | Grey dotted underline per passage (`underlinePath`), hidden by `Prefs.showMarks`. |
 | `ui/viewer/VaultPicker.kt` | Vault folder dialog (`VaultScan` finds `.obsidian` folders; browse otherwise). Also used in Settings. |
 | `AppViewModel.openNoteLink` | Handles `dokinote://open?doc&page&ann`; `ViewerModel.reveal` is picked up by `Reader`, which scrolls and calls `DocumentView.flash`. |
