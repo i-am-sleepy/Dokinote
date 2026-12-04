@@ -223,4 +223,53 @@ class VaultStoreTest {
         assertEquals(1, backups.size)
         assertTrue(backups[0].readText().contains("my beta"))
     }
+
+    @Test
+    fun aTopicNoteCollectsSeveralPdfsInTheOrderExtracted() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val d1 = v.newDoc("Guyton", fp(), 100, null)
+        val d2 = v.newDoc("Robbins", Fingerprint.of(7, "other book text that is long enough ".repeat(5), "last ".repeat(30)), 50, null)
+        val topic = v.newTopic("Edema")
+        val a = extract(d1.id, 30, 0, "alpha from guyton").copy(topic = topic.id)
+        val b = extract(d2.id, 2, 0, "beta from robbins").copy(topic = topic.id)
+        val c = extract(d1.id, 3, 0, "gamma earlier page in guyton").copy(topic = topic.id)
+        val s1 = v.save(d1, "g.pdf", listOf(a))
+        v.save(d2, "r.pdf", listOf(b))
+        v.save(s1.doc, "g.pdf", listOf(c))
+        // nothing went into the PDFs' own notes
+        assertEquals("", s1.doc.note)
+        assertFalse(File(root, "PDF Notes").listFiles()!!.any { it.name.startsWith("Guyton") || it.name.startsWith("Robbins") })
+        val t = v.readTopic(topic.id)!!
+        assertEquals("PDF Notes/Edema.md", t.file)
+        val text = File(root, t.file).readText()
+        assertTrue(text.startsWith("---\ndk-note: ${topic.id}\n---\n# Edema"))
+        val order = NoteMarkdown.parseBlocks(text).map { it.id }
+        assertEquals(listOf(a.id, b.id, c.id), order) // order extracted, not page order
+        assertTrue(text.contains("doc=${d1.id}") && text.contains("doc=${d2.id}"))
+        assertEquals(listOf(topic.id), v.listTopics().map { it.id })
+        // editing the topic note's text outside the blocks survives another save
+        File(root, t.file).writeText(text + "\nmy summary\n")
+        v.save(d2, "r.pdf", listOf(extract(d2.id, 1, 0, "delta").copy(topic = topic.id)))
+        val after = File(root, t.file).readText()
+        assertTrue(after.contains("my summary"))
+        assertEquals(4, NoteMarkdown.parseBlocks(after).size)
+        assertTrue(after.indexOf("delta") < after.indexOf("my summary")) // appended after the last block
+        // deleting removes the block from the topic note
+        v.save(d1, "g.pdf", Edits.delete(v.readAnnotations(d1.id), a.id, "dev"))
+        assertFalse(File(root, t.file).readText().contains("alpha from guyton"))
+        assertEquals(3, NoteMarkdown.parseBlocks(File(root, t.file).readText()).size)
+    }
+
+    @Test
+    fun aTopicNoteNeverTakesOverAForeignFile() {
+        val root = tmp()
+        File(root, "PDF Notes").mkdirs()
+        File(root, "PDF Notes/Edema.md").writeText("my own note\n")
+        val v = VaultStore(root)
+        val t = v.ensureTopicNote(v.newTopic("Edema"))
+        assertEquals("PDF Notes/Edema (2).md", t.file)
+        assertEquals("my own note\n", File(root, "PDF Notes/Edema.md").readText())
+        assertEquals(t, v.ensureTopicNote(t)) // chosen once
+    }
 }

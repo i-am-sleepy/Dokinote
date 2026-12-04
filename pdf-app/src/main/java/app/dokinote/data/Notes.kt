@@ -12,6 +12,7 @@ import app.dokinote.annot.ListItem
 import app.dokinote.annot.NoteMarkdown.Outcome
 import app.dokinote.annot.Quote
 import app.dokinote.annot.Rev
+import app.dokinote.annot.TopicRecord
 import app.dokinote.engine.DocSession
 import app.dokinote.vault.Fingerprint
 import app.dokinote.vault.VaultStore
@@ -33,6 +34,9 @@ class SelectionData(
  */
 class ListChoice(val listId: String?, val newTitle: String, val ordered: Boolean, val level: Int, val style: String = "")
 
+/** Which note an extract goes to: a topic note ([topicId]), a new one ([newTopicTitle]), or the PDF's own note (both empty). */
+class NoteTarget(val topicId: String = "", val newTopicTitle: String = "")
+
 /** Remembers the last choices of the Extract sheet for the running app. */
 object ExtractDefaults {
     var kind = "paragraph"
@@ -50,6 +54,10 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     var extracts by mutableStateOf<List<Annotation>>(emptyList())
         private set
     var lists by mutableStateOf<List<Annotation>>(emptyList())
+        private set
+
+    /** Topic notes of the vault (for the Extract sheet and the list of extracts). */
+    var topics by mutableStateOf<List<TopicRecord>>(emptyList())
         private set
 
     /** False when the user switched notes off for this PDF. */
@@ -82,9 +90,11 @@ class DocNotes(private val session: DocSession, private val name: String, privat
             val s = store()
             if (s == null) {
                 publish(emptyList())
+                topics = emptyList()
                 return@withContext
             }
             try {
+                topics = s.listTopics()
                 val found = s.findDoc(fingerprint(), name)?.let { s.rememberPath(it, path) }
                 doc = found
                 if (found != null) runCatching { s.tidyNote(found) } // one-time layout fix for notes written by older builds
@@ -115,7 +125,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     }
 
     /** Saves the selection as an extract (and list item) and writes the note. Returns the note's file name. */
-    suspend fun add(sel: SelectionData, role: String, note: String, list: ListChoice?): Result<String> = lock.withLock {
+    suspend fun add(sel: SelectionData, role: String, note: String, list: ListChoice?, target: NoteTarget = NoteTarget()): Result<String> = lock.withLock {
         withContext(Dispatchers.IO) {
             try {
                 val s = store() ?: return@withContext Result.failure(IllegalStateException("No vault folder is set"))
@@ -123,8 +133,17 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                 if (d.noNotes) return@withContext Result.failure(IllegalStateException("Notes are switched off for this PDF"))
                 val by = prefs.deviceId
                 val now = Ids.now()
+                // A text joining an existing list/line/flow goes where that group goes; otherwise the chosen target decides.
+                val existingList = list?.listId?.let { id -> s.readAnnotations(d.id).firstOrNull { it.id == id && !it.deleted } }
+                val topicId: String = when {
+                    existingList != null -> existingList.topic
+                    target.newTopicTitle.isNotBlank() -> s.newTopic(target.newTopicTitle).id
+                    target.topicId.isNotEmpty() ->
+                        s.readTopic(target.topicId)?.id ?: return@withContext Result.failure(IllegalStateException("That topic note no longer exists"))
+                    else -> ""
+                }
                 val extract = Annotation(
-                    id = Ids.newId(), doc = d.id, kind = "extract",
+                    id = Ids.newId(), doc = d.id, kind = "extract", topic = topicId,
                     anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix), sel.start, sel.end),
                     role = if (list != null) "item" else role,
                     note = if (list != null) "" else note,
@@ -134,22 +153,25 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                 changed.add(extract)
                 if (list != null) {
                     val item = ListItem(extract.id, list.level, note)
-                    val existing = list.listId?.let { id -> s.readAnnotations(d.id).firstOrNull { it.id == id && !it.deleted } }
+                    val existing = existingList
                     changed.add(
                         if (existing != null) existing.copy(items = existing.items + item, rev = existing.next(by, now))
                         else Annotation(
-                            id = Ids.newId(), doc = d.id, kind = "list", title = list.newTitle.trim(),
+                            id = Ids.newId(), doc = d.id, kind = "list", topic = topicId, title = list.newTitle.trim(),
                             ordered = list.ordered, style = list.style, items = listOf(item), rev = Rev(1, now, by),
                         )
                     )
                 }
                 val saved = s.save(d, name, changed)
                 doc = saved.doc
+                topics = s.listTopics()
                 publish(s.readAnnotations(saved.doc.id), saved.doc)
+                prefs.lastTopic = topicId
+                val where = topicId.takeIf { it.isNotEmpty() }?.let { id -> topics.firstOrNull { it.id == id }?.title } ?: noteTitle ?: "note"
                 if (saved.outcomes.values.any { it == Outcome.CONFLICT }) {
-                    Result.success("${noteTitle ?: "note"} (a block you edited was left as it is)")
+                    Result.success("$where (a block you edited was left as it is)")
                 } else {
-                    Result.success(noteTitle ?: "note")
+                    Result.success(where)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -159,7 +181,10 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         }
     }
 
-    /** Deletes one extract (a list takes its items along; an item leaves its list). The note block goes too unless you edited it. */
+    /** Title of a topic note, for lists of extracts. */
+    fun topicTitle(id: String): String? = topics.firstOrNull { it.id == id }?.title
+
+    /** Deletes one extract (a list takes its items along; an item leaves its list). The note block goes too (an edit of it is kept in the vault history). */
     suspend fun delete(id: String): Result<String> = change { all, by -> Edits.delete(all, id, by) }
 
     /** Deletes every extract and list of this PDF. */

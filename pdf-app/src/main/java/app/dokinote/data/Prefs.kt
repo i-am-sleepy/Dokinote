@@ -58,6 +58,8 @@ class Prefs(context: Context) {
     // Notes (annotation track): the Obsidian vault folder; empty = not chosen yet.
     /** Dotted underline under passages already extracted to the notes. */
     var showMarks: Boolean by bool("showMarks", true)
+    /** The note the last extract went into: a topic note id, or empty for the PDF's own note. */
+    var lastTopic: String by Pref(sp.getString("lastTopic", "") ?: "", sp) { putString("lastTopic", it) }
     var vaultPath: String by Pref(sp.getString("vaultPath", "") ?: "", sp) { putString("vaultPath", it) }
 
     /** Names this phone in revision records; created once. */

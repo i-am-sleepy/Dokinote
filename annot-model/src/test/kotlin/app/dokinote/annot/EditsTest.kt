@@ -11,6 +11,7 @@ class EditsTest {
         anchor = Anchor(1, floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f), Quote("t$id"), 0, 3),
         rev = Rev(1, "t", "dev"),
     )
+    private fun at(page: Int) = Anchor(page, floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f), Quote("t"), 0, 3)
     private fun list(id: String, vararg refs: String) = Annotation(
         id = id, doc = doc, kind = "list", items = refs.map { ListItem(it) }, rev = Rev(1, "t", "dev"),
     )
@@ -70,5 +71,28 @@ class EditsTest {
         val d = DocRecord("d", "T", "fp", 3, noNotes = true)
         assertTrue(DocRecord.fromJson(Json.parseObject(d.toJsonText())).noNotes)
         assertEquals(false, DocRecord.fromJson(Json.parseObject(DocRecord("d", "T", "fp", 3).toJsonText())).noNotes)
+    }
+
+    @Test
+    fun topicAssignmentAndTopicRecordRoundTrip() {
+        val a = ex("a").copy(topic = "t1")
+        assertEquals("t1", Annotation.fromJsonText(a.toJsonText()).topic)
+        assertEquals("", Annotation.fromJsonText(ex("b").toJsonText()).topic)
+        assertTrue(a.contentHash() != ex("a").contentHash())
+        val t = TopicRecord("t1", "Edema", "PDF Notes/Edema.md", extra = mapOf("future" to "x"))
+        val back = TopicRecord.fromJson(Json.parseObject(t.toJsonText()))
+        assertEquals(t.copy(createdAt = back.createdAt), back)
+        assertEquals("x", back.extra["future"])
+    }
+
+    @Test
+    fun appendModePutsNewBlocksAfterTheLastOne() {
+        var note = NoteMarkdown.newTopicNote("T", "t1")
+        note = NoteMarkdown.upsert(note, NoteMarkdown.renderExtract(ex("late").copy(anchor = at(90))), true).text
+        note = NoteMarkdown.upsert(note, NoteMarkdown.renderExtract(ex("early").copy(anchor = at(2))), true).text
+        assertEquals(listOf("late", "early"), NoteMarkdown.parseBlocks(note).map { it.id })
+        val reading = NoteMarkdown.upsert(note, NoteMarkdown.renderExtract(ex("mid").copy(anchor = at(50)))).text
+        // without append, a block goes before the first block that is later in the PDF
+        assertEquals(listOf("mid", "late", "early"), NoteMarkdown.parseBlocks(reading).map { it.id })
     }
 }

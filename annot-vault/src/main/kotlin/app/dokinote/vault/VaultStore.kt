@@ -6,6 +6,7 @@ import app.dokinote.annot.Ids
 import app.dokinote.annot.Json
 import app.dokinote.annot.NoteMarkdown
 import app.dokinote.annot.NoteMarkdown.Outcome
+import app.dokinote.annot.TopicRecord
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -132,30 +133,53 @@ class VaultStore(val root: File) {
         }
     }
 
-    private fun readNoteDocId(f: File): String? {
+    private fun readNoteDocId(f: File): String? = readFrontKey(f, "dk-doc")
+
+    /** A value from the note's frontmatter (`dk-doc`, `dk-note`), or null. */
+    private fun readFrontKey(f: File, key: String): String? {
         val head = runCatching { f.bufferedReader().use { r -> (0 until 8).mapNotNull { r.readLine() } } }.getOrNull() ?: return null
         if (head.firstOrNull()?.trim() != "---") return null
-        return head.drop(1).takeWhile { it.trim() != "---" }.firstOrNull { it.startsWith("dk-doc:") }?.substringAfter(':')?.trim()
+        return head.drop(1).takeWhile { it.trim() != "---" }.firstOrNull { it.startsWith("$key:") }?.substringAfter(':')?.trim()
     }
 
     /**
-     * Writes [changed] to the sidecar, then projects them into the document's note. Deleted records remove their block.
-     * Lists take their text from the sources found in the sidecar. A user-edited block is left alone (CONFLICT).
+     * Writes [changed] to the sidecar, then projects them into their notes: the document's own note, or the topic note
+     * an annotation was assigned to (new blocks go to the end there: the order extracted). Deleted records remove their
+     * block (a block the user edited goes too, its text is kept in the history). Lists take their text from the sources
+     * found in the sidecar. An edit from the app never overwrites a block the user edited (CONFLICT).
      */
     fun save(doc: DocRecord, pdfName: String, changed: List<Annotation>): Saved {
-        val withNote = ensureNote(doc, pdfName)
+        val withNote = if (changed.any { it.topic.isEmpty() && !it.deleted }) ensureNote(doc, pdfName) else doc
         for (a in changed) writeAnnotation(a)
-        val note = noteFile(withNote)!!
         val all = readAnnotations(withNote.id).associateBy { it.id }
         val outcomes = LinkedHashMap<String, Outcome>()
         val keptEdits = ArrayList<String>()
+        for ((topicId, group) in changed.groupBy { it.topic }) {
+            if (topicId.isEmpty()) {
+                val own = noteFile(withNote)
+                if (own == null) group.forEach { outcomes[it.id] = Outcome.UNCHANGED }
+                else project(own, { NoteMarkdown.newNote(withNote.title.ifBlank { pdfName }, withNote.id, pdfName) }, group, all, false, outcomes, keptEdits)
+            } else {
+                val topic = readTopic(topicId)?.let { t -> if (t.file.isEmpty() && group.all { it.deleted }) t else ensureTopicNote(t) }
+                val file = topic?.file?.takeIf { it.isNotEmpty() }?.let { File(root, it) }
+                if (topic == null || file == null) group.forEach { outcomes[it.id] = Outcome.UNCHANGED }
+                else project(file, { NoteMarkdown.newTopicNote(topic.title, topic.id) }, group, all, true, outcomes, keptEdits)
+            }
+        }
+        return Saved(noteFile(withNote), outcomes, withNote, keptEdits.toList())
+    }
+
+    /** Applies [group] to one note file. [fresh] makes the text of a note that does not exist yet. */
+    private fun project(
+        note: File, fresh: () -> String, group: List<Annotation>, all: Map<String, Annotation>, append: Boolean,
+        outcomes: MutableMap<String, Outcome>, keptEdits: MutableList<String>,
+    ) {
         var attempt = 0
         while (true) {
             val before = if (note.isFile) note.lastModified() to note.length() else null
-            var text = if (note.isFile) note.readText(Charsets.UTF_8) else NoteMarkdown.newNote(withNote.title.ifBlank { pdfName }, withNote.id, pdfName)
-            outcomes.clear()
-            keptEdits.clear()
-            for (a in changed) {
+            var text = if (note.isFile) note.readText(Charsets.UTF_8) else fresh()
+            for (a in group) {
+                keptEdits.remove(a.id)
                 when {
                     a.kind == "extract" && a.role == "item" && !a.deleted -> outcomes[a.id] = Outcome.UNCHANGED // shown inside its list
                     a.deleted -> {
@@ -174,7 +198,7 @@ class VaultStore(val root: File) {
                     }
                     else -> {
                         val rendered = if (a.kind == "list") NoteMarkdown.renderList(a, all) else NoteMarkdown.renderExtract(a)
-                        val u = NoteMarkdown.upsert(text, rendered)
+                        val u = NoteMarkdown.upsert(text, rendered, append)
                         text = u.text
                         outcomes[a.id] = u.outcome
                     }
@@ -182,7 +206,7 @@ class VaultStore(val root: File) {
             }
             text = NoteMarkdown.normaliseLayout(text)
             val original = if (note.isFile) note.readText(Charsets.UTF_8) else null
-            if (text == original) break
+            if (text == original) return
             // Compare-and-swap: if something else wrote the note meanwhile, redo the merge on the new content once.
             val now = if (note.isFile) note.lastModified() to note.length() else null
             if (now != before && attempt == 0) {
@@ -190,9 +214,37 @@ class VaultStore(val root: File) {
                 continue
             }
             writeAtomic(note, text)
-            break
+            return
         }
-        return Saved(note, outcomes, withNote, keptEdits.toList())
+    }
+
+    // ------------------------------------------------------------------ topic notes
+
+    private fun topicFile(id: String) = File(File(dk, "notes"), "$id.json")
+
+    fun readTopic(id: String): TopicRecord? = readJson(topicFile(id))?.let { runCatching { TopicRecord.fromJson(it) }.getOrNull() }
+
+    fun listTopics(): List<TopicRecord> =
+        File(dk, "notes").listFiles { f -> f.isFile && f.name.endsWith(".json") && !f.name.startsWith(".") }.orEmpty()
+            .mapNotNull { f -> readJson(f)?.let { runCatching { TopicRecord.fromJson(it) }.getOrNull() } }
+            .sortedBy { it.createdAt }
+
+    fun writeTopic(t: TopicRecord) = writeAtomic(topicFile(t.id), t.toJsonText())
+
+    /** A new topic note record (its file is chosen when the first block is written). */
+    fun newTopic(title: String): TopicRecord = TopicRecord(Ids.newId(), title.trim().ifEmpty { "Topic" }).also { writeTopic(it) }
+
+    /** Chooses (once) the file of a topic note: `PDF Notes/<title>.md`, never one that belongs to something else. */
+    fun ensureTopicNote(topic: TopicRecord): TopicRecord {
+        if (topic.file.isNotEmpty()) return topic
+        val base = safeName(topic.title)
+        var n = 1
+        while (true) {
+            val rel = "PDF Notes/" + base + (if (n == 1) "" else " ($n)") + ".md"
+            val f = File(root, rel)
+            if (!f.exists() || readFrontKey(f, "dk-note") == topic.id) return topic.copy(file = rel).also { writeTopic(it) }
+            n++
+        }
     }
 
     /** Rewrites an existing note in the current block layout (whitespace only). Returns true when it changed the file. */

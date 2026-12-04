@@ -67,6 +67,8 @@ data class Annotation(
     val ordered: Boolean = false,
     /** For lists: "" = bullets (or numbers when [ordered]), "line" = texts side by side, "flow" = side by side with arrows, "vflow" = stacked with arrows. */
     val style: String = "",
+    /** The topic note this goes into (a [TopicRecord] id); empty = the document's own note. */
+    val topic: String = "",
     val items: List<ListItem> = emptyList(),
     val deleted: Boolean = false,
     val rev: Rev,
@@ -77,7 +79,7 @@ data class Annotation(
     fun contentHash(): String {
         val sb = StringBuilder()
         sb.append(kind).append('|').append(role).append('|').append(note).append('|').append(tags.joinToString(","))
-        sb.append('|').append(title).append('|').append(ordered).append('|').append(style).append('|').append(deleted)
+        sb.append('|').append(title).append('|').append(ordered).append('|').append(style).append('|').append(topic).append('|').append(deleted)
         for (i in items) sb.append('|').append(i.ref).append(':').append(i.level).append(':').append(i.note)
         anchor?.let { sb.append('|').append(it.page).append(':').append(it.start).append(':').append(it.end).append(':').append(it.quote.exact) }
         return Ids.sha1Hex(sb.toString())
@@ -116,6 +118,7 @@ data class Annotation(
             if (style.isNotEmpty()) m["style"] = style
             m["items"] = items.map { linkedMapOf<String, Any?>("ref" to it.ref, "level" to it.level, "note" to it.note) }
         }
+        if (topic.isNotEmpty()) m["topic"] = topic
         m["rev"] = linkedMapOf("n" to rev.n, "at" to rev.at, "by" to rev.by)
         for ((k, v) in extra) m[k] = v
         return m
@@ -125,7 +128,7 @@ data class Annotation(
 
     companion object {
         private val known = setOf(
-            "schema", "id", "doc", "deleted", "kind", "visibility", "anchor", "content", "title", "ordered", "style", "items", "rev",
+            "schema", "id", "doc", "deleted", "kind", "visibility", "anchor", "content", "title", "ordered", "style", "topic", "items", "rev",
         )
 
         private fun round5(f: Float): Double = (f * 100000.0).roundToLong() / 100000.0
@@ -161,6 +164,7 @@ data class Annotation(
                 title = str(m["title"]),
                 ordered = m["ordered"] as? Boolean ?: false,
                 style = str(m["style"]),
+                topic = str(m["topic"]),
                 items = (m["items"] as? List<Any?>).orEmpty().mapNotNull { e ->
                     val im = e as? Map<String, Any?> ?: return@mapNotNull null
                     ListItem(str(im["ref"]), int(im["level"]), str(im["note"]))
@@ -223,5 +227,42 @@ data class DocRecord(
         )
 
         fun fromJsonText(text: String): DocRecord = fromJson(Json.parseObject(text))
+    }
+}
+
+/**
+ * A note that collects extracts from several PDFs (a topic studied in three textbooks). [file] is its path relative to
+ * the vault root, chosen when the note is first written. Extracts join it through [Annotation.topic].
+ */
+data class TopicRecord(
+    val id: String,
+    val title: String,
+    val file: String = "",
+    val createdAt: String = Ids.now(),
+    val extra: Map<String, Any?> = emptyMap(),
+) {
+    fun toJson(): Map<String, Any?> {
+        val m = LinkedHashMap<String, Any?>()
+        m["schema"] = SCHEMA_VERSION
+        m["id"] = id
+        m["title"] = title
+        m["file"] = file
+        m["createdAt"] = createdAt
+        for ((k, v) in extra) m[k] = v
+        return m
+    }
+
+    fun toJsonText(): String = Json.write(toJson())
+
+    companion object {
+        private val known = setOf("schema", "id", "title", "file", "createdAt")
+
+        fun fromJson(m: Map<String, Any?>) = TopicRecord(
+            id = (m["id"] as? String)?.takeIf { it.isNotEmpty() } ?: throw Json.JsonException("Topic without id"),
+            title = m["title"] as? String ?: "",
+            file = m["file"] as? String ?: "",
+            createdAt = m["createdAt"] as? String ?: "",
+            extra = m.filterKeys { it !in known },
+        )
     }
 }

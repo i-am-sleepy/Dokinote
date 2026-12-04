@@ -30,8 +30,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dokinote.annot.Annotation
+import app.dokinote.annot.TopicRecord
 import app.dokinote.data.ExtractDefaults
 import app.dokinote.data.ListChoice
+import app.dokinote.data.NoteTarget
+
+private const val NEW_TOPIC = "\u0000new"
 
 private enum class Kind(val label: String) {
     PARAGRAPH("Paragraph"), HEADING("Heading"), QUOTE("Quote"), ITEM("List"), LINE("Line"), FLOW("Flow"),
@@ -55,15 +59,20 @@ private fun Kind.holds(a: Annotation): Boolean = when (this) {
 fun ExtractSheet(
     quote: String,
     noteTitle: String?,
+    topics: List<TopicRecord>,
+    defaultTopic: String,
     lists: List<Annotation>,
     onDismiss: () -> Unit,
-    onAdd: (role: String, note: String, list: ListChoice?) -> Unit,
+    onAdd: (role: String, note: String, list: ListChoice?, target: NoteTarget) -> Unit,
 ) {
     var kind by remember { mutableStateOf(Kind.values().firstOrNull { it.name.lowercase() == ExtractDefaults.kind } ?: Kind.PARAGRAPH) }
     var heading by remember { mutableIntStateOf(ExtractDefaults.headingLevel) }
+    // Where it goes: this PDF's own note (""), a topic note (its id) or a new topic note (NEW_TOPIC).
+    var target by remember { mutableStateOf(defaultTopic.takeIf { id -> topics.any { it.id == id } } ?: "") }
+    var newTopic by remember { mutableStateOf("") }
     // The group changed last is the default, so the next extract joins it (the next text lands next to the last one).
-    val groups = lists.filter { kind.holds(it) }
-    var groupId by remember(kind) { mutableStateOf(groups.lastOrNull()?.id) }
+    val groups = lists.filter { kind.holds(it) && target != NEW_TOPIC && it.topic == target }
+    var groupId by remember(kind, target) { mutableStateOf(groups.lastOrNull()?.id) }
     var newTitle by remember(kind) { mutableStateOf(if (kind == Kind.ITEM) "List ${groups.size + 1}" else "") }
     var ordered by remember { mutableStateOf(false) }
     var vertical by remember { mutableStateOf(ExtractDefaults.vertical) }
@@ -81,6 +90,23 @@ fun ExtractSheet(
                 quote, maxLines = 4, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text("Note", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalChips(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = target == "", onClick = { target = "" }, label = { Text("This PDF") })
+                topics.forEach { t ->
+                    FilterChip(
+                        selected = target == t.id, onClick = { target = t.id },
+                        label = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                }
+                FilterChip(selected = target == NEW_TOPIC, onClick = { target = NEW_TOPIC }, label = { Text("New topic") })
+            }
+            if (target == NEW_TOPIC) {
+                OutlinedTextField(
+                    newTopic, { newTopic = it }, label = { Text("Topic note title") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Text("As", style = MaterialTheme.typography.labelLarge)
             Row(Modifier.horizontalChips(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Kind.values().forEach { k ->
@@ -146,24 +172,32 @@ fun ExtractSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                if (noteTitle != null) "Goes into the note \"$noteTitle\" in your vault."
-                else "A note for this PDF will be created in the \"PDF Notes\" folder of your vault.",
+                when {
+                    target == NEW_TOPIC -> "A new note for this topic will be created in the \"PDF Notes\" folder. Texts from other PDFs can join it, in the order you extract them."
+                    target != "" -> "Goes to the end of the topic note \"${topics.firstOrNull { it.id == target }?.title ?: ""}\" (in the order you extract)."
+                    noteTitle != null -> "Goes into the note \"$noteTitle\" in your vault."
+                    else -> "A note for this PDF will be created in the \"PDF Notes\" folder of your vault."
+                },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
-                Button(onClick = {
+                Button(enabled = target != NEW_TOPIC || newTopic.isNotBlank(), onClick = {
+                    val to = NoteTarget(
+                        topicId = if (target == NEW_TOPIC) "" else target,
+                        newTopicTitle = if (target == NEW_TOPIC) newTopic.trim() else "",
+                    )
                     ExtractDefaults.kind = kind.name.lowercase()
                     ExtractDefaults.headingLevel = heading
                     ExtractDefaults.level = level
                     ExtractDefaults.vertical = vertical
                     when (kind) {
-                        Kind.PARAGRAPH -> onAdd("paragraph", note, null)
-                        Kind.HEADING -> onAdd("heading:$heading", note, null)
-                        Kind.QUOTE -> onAdd("quote", note, null)
-                        Kind.ITEM -> onAdd("item", note, ListChoice(groupId, newTitle.ifBlank { "List" }, ordered, level, ""))
-                        Kind.LINE -> onAdd("item", note, ListChoice(groupId, newTitle.trim(), false, 0, "line"))
-                        Kind.FLOW -> onAdd("item", note, ListChoice(groupId, newTitle.trim(), false, 0, if (vertical) "vflow" else "flow"))
+                        Kind.PARAGRAPH -> onAdd("paragraph", note, null, to)
+                        Kind.HEADING -> onAdd("heading:$heading", note, null, to)
+                        Kind.QUOTE -> onAdd("quote", note, null, to)
+                        Kind.ITEM -> onAdd("item", note, ListChoice(groupId, newTitle.ifBlank { "List" }, ordered, level, ""), to)
+                        Kind.LINE -> onAdd("item", note, ListChoice(groupId, newTitle.trim(), false, 0, "line"), to)
+                        Kind.FLOW -> onAdd("item", note, ListChoice(groupId, newTitle.trim(), false, 0, if (vertical) "vflow" else "flow"), to)
                     }
                 }) { Text("Add") }
             }

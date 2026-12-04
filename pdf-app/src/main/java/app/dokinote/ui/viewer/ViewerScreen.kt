@@ -432,12 +432,14 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         ExtractSheet(
             quote = sel.text,
             noteTitle = notes.noteTitle,
+            topics = notes.topics,
+            defaultTopic = prefs.lastTopic,
             lists = notes.lists,
             onDismiss = { extractSel = null },
-            onAdd = { role, note, list ->
+            onAdd = { role, note, list, target ->
                 extractSel = null
                 scope.launch {
-                    notes.add(sel, role, note, list)
+                    notes.add(sel, role, note, list, target)
                         .onSuccess { name ->
                             Toast.makeText(context, "Added to $name", Toast.LENGTH_SHORT).show()
                             view?.clearSelection()

@@ -15,6 +15,11 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone te
 - Emulator smoke (verified, emulator only): long-press selects the word, `input draganddrop` extends it word-wise over several lines, bar and handles draw (`04b_selection`, `04c_selection_page`, `04d_selection_drag` on `ci-shots-track-pdf-notes`). A long press far from any text line correctly selects nothing.
 - Handles are 9 dp teardrops under the line (hit radius 26 dp); size/feel is a guess until the phone test.
 
+## Phase 1 stage B3: topic notes (built 2026-12-04, UNTESTED on the phone; CI result pending)
+- Extract sheet has a **Note** row: "This PDF" (own note), an existing topic note, or "New topic" (title). The last choice is remembered (`Prefs.lastTopic`). Topic notes live at `PDF Notes/<title>.md`; new blocks go to the end, in the order extracted; other PDFs can add to the same note. Groups (list / line / flow) are per PDF and per note. The Extracts panel shows "→ topic title" on extracts that go to a topic note; delete/edit work the same.
+- 61 JVM tests pass locally (new: topic note across two PDFs, foreign file protection, append order, topic JSON round trip). A test caught the topic id not being written to the sidecar; fixed.
+- Not done: use an existing Obsidian note as a topic note, move an extract to another note, rename/delete a topic, cross-PDF groups.
+
 ## Phase 1 stage B1: first phone test (user, 2026-12-03, screenshots of the note and the tinted PDF)
 - Verified by user: `dokinote://` links in Obsidian Android open this app (no fallback needed). Text typed in the note survives later extracts, both outside and inside managed blocks. Quote callout looks fine. Green tint shows the extracted passages. Vault picker and writing to the vault worked.
 - Verified from screenshots: hyphenated line breaks are repaired in the note, two-column reading order is right, 4-level nesting (I. / A. / 1. / a)) renders with correct indents and a p.N link per item, notes are in reading order, a comment prints as its own paragraph.
@@ -65,5 +70,5 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone te
 ## Next
 1. User checks on the phone that block ids are hidden (nightly build after the push).
 2. User tests B2 on the phone (delete/clear, hide marks, notes switch, Line / Flow output in Obsidian, ids hidden).
-3. B3: topic notes (several PDFs, one note; order = order extracted), then list rename/reorder, tap a dotted passage.
+3. User tests B3; then list rename/reorder, tap a dotted passage, existing-note topics (ask the user), printed page labels if wanted.
 4. Phase 2+ per design (visual annotations to the PDF, sync engine, Obsidian plugin).

@@ -241,7 +241,14 @@ object NoteMarkdown {
         return "---\ndk-doc: $docId\npdf: \"$name\"\n---\n# ${oneLine(title)}\n"
     }
 
-    fun upsert(note: String, r: Rendered): Upsert {
+    /** A new topic note: frontmatter that names the topic, then the title. */
+    fun newTopicNote(title: String, topicId: String): String = "---\ndk-note: $topicId\n---\n# ${oneLine(title)}\n"
+
+    /**
+     * Writes the block into the note: replaced in place when it is already there, otherwise inserted in reading order
+     * (page, offset), or, with [append], after the last block (in the order extracted, for topic notes).
+     */
+    fun upsert(note: String, r: Rendered, append: Boolean = false): Upsert {
         val blocks = parseBlocks(note)
         val existing = blocks.firstOrNull { it.id == r.id }
         if (existing != null) {
@@ -250,7 +257,11 @@ object NoteMarkdown {
             if (note.substring(existing.start, existing.end).replace("\r\n", "\n") == r.full) return Upsert(note, Outcome.UNCHANGED)
             return Upsert(note.substring(0, existing.start) + r.full + note.substring(existing.end), Outcome.REPLACED)
         }
-        val next = blocks.firstOrNull { it.page > r.page || (it.page == r.page && it.offset > r.offset) }
+        if (append) {
+            val last = blocks.lastOrNull()
+            if (last != null) return Upsert(note.substring(0, last.end) + "\n\n" + r.full + note.substring(last.end), Outcome.INSERTED)
+        }
+        val next = if (append) null else blocks.firstOrNull { it.page > r.page || (it.page == r.page && it.offset > r.offset) }
         if (next != null) {
             return Upsert(note.substring(0, next.start) + r.full + "\n\n" + note.substring(next.start), Outcome.INSERTED)
         }

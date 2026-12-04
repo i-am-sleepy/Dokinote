@@ -59,6 +59,10 @@ private fun roleLabel(a: Annotation) = when {
     else -> "Paragraph"
 }
 
+/** " → Topic title" for an extract that goes into a topic note. */
+private fun topicSuffix(notes: DocNotes, a: Annotation): String =
+    if (a.topic.isEmpty()) "" else " \u2192 " + (notes.topicTitle(a.topic) ?: "topic note")
+
 private fun groupLabel(l: Annotation) = when (l.style) {
     "line" -> "Line"
     "flow" -> "Flow →"
@@ -135,7 +139,7 @@ fun ExtractionsSheet(
                     is Entry.Single -> item(key = e.a.id) {
                         Row0(
                             page = e.a.anchor!!.page, title = e.a.anchor!!.quote.exact,
-                            detail = roleLabel(e.a) + (if (e.a.note.isNotBlank()) ": " + e.a.note.trim() else ""),
+                            detail = roleLabel(e.a) + topicSuffix(notes, e.a) + (if (e.a.note.isNotBlank()) ": " + e.a.note.trim() else ""),
                             indent = 0,
                             onClick = { onJump(e.a) }, onEdit = { editing = e.a }, onDelete = { confirm = Confirm.One(e.a) },
                         )
@@ -145,7 +149,7 @@ fun ExtractionsSheet(
                             Row0(
                                 page = e.page,
                                 title = (e.list.title.ifBlank { groupLabel(e.list) }),
-                                detail = groupLabel(e.list) + " · " + e.items.size + (if (e.items.size == 1) " text" else " texts"),
+                                detail = groupLabel(e.list) + topicSuffix(notes, e.list) + " · " + e.items.size + (if (e.items.size == 1) " text" else " texts"),
                                 indent = 0, bold = true,
                                 onClick = { onJump(e.items.first()) }, onEdit = null,
                                 onDelete = { confirm = Confirm.Whole(e.list) },
