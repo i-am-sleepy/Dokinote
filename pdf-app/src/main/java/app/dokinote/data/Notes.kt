@@ -187,6 +187,20 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     /** Deletes one extract (a list takes its items along; an item leaves its list). The note block goes too (an edit of it is kept in the vault history). */
     suspend fun delete(id: String): Result<String> = change { all, by -> Edits.delete(all, id, by) }
 
+    /** Gives a list / line / flow a new title. */
+    suspend fun rename(listId: String, title: String): Result<String> = change { all, by -> Edits.rename(all, listId, title, by) }
+
+    /** Moves one text of a list / line / flow up (-1) or down (+1). */
+    suspend fun move(listId: String, ref: String, delta: Int): Result<String> = change { all, by -> Edits.move(all, listId, ref, delta, by) }
+
+    /** Path (relative to the vault) of this PDF's own note, or null until it is written. */
+    val notePath: String? get() = doc?.note?.takeIf { it.isNotEmpty() }
+
+    /** Path (relative to the vault) of the note an extract goes to, or null while that note has not been written. */
+    fun notePathOf(a: Annotation): String? =
+        if (a.topic.isEmpty()) notePath
+        else topics.firstOrNull { it.id == a.topic }?.file?.takeIf { it.isNotEmpty() }
+
     /** Deletes every extract and list of this PDF. */
     suspend fun clear(): Result<String> = change { all, by -> Edits.deleteAll(all, by) }
 

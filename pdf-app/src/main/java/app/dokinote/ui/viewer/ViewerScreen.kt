@@ -400,6 +400,17 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             onDelete = { a -> scope.launch { report(notes.delete(a.id)) } },
             onClear = { scope.launch { report(notes.clear()) } },
             onEdit = { id, role, note, level -> scope.launch { report(notes.edit(id, role, note, level)) } },
+            onRename = { id, title -> scope.launch { report(notes.rename(id, title)) } },
+            onMove = { id, ref, delta -> scope.launch { report(notes.move(id, ref, delta)) } },
+            onOpenNote = { rel ->
+                val vault = File(prefs.vaultPath).name
+                val uri = Uri.parse("obsidian://open?vault=" + Uri.encode(vault) + "&file=" + Uri.encode(rel.removeSuffix(".md")))
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                } catch (_: Exception) {
+                    Toast.makeText(context, "Obsidian did not open (is it installed?)", Toast.LENGTH_LONG).show()
+                }
+            },
             onEnabled = { on ->
                 scope.launch {
                     notes.setEnabled(on).onFailure {
