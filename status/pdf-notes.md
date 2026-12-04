@@ -31,7 +31,7 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone te
 - Design change (B3): topic notes fed by several books (note record + assignment). User chose: topic-note order = order extracted (single-book notes stay in PDF order). Build order chosen by user: B2 (delete/hide) first, then topic notes (B3).
 - Later: brushes with a floating options ribbon (phase 6 style tools), live manual ordering from Obsidian (plugin phase).
 
-## Phase 1 stage B2 (built 2026-12-03 evening, UNTESTED on the phone; CI result below once known)
+## Phase 1 stage B2 (built 2026-12-03 evening; CI green at 4137774: Android build, emulator smoke, 57 JVM tests; UNTESTED on the phone; APK on the nightly pre-release)
 - Top-bar menu "Extracts": list of this PDF's extracts and lists in note order; tap jumps and flashes; per-row menu edits (comment, role, nesting) or deletes; "Clear all"; "Notes for this PDF" switch (Extract button disappears); "Dotted marks" switch (also in Options / Settings). Deleting removes the note block unless the user edited it (then it stays, a toast says so; sidecar keeps the old revision in history).
 - Marks are now a grey dotted underline, not a tint (real highlights come with annotations).
 - New list styles via the Extract sheet kinds **Line** (texts side by side with a gap), **Flow** (side by side with arrows, optional "Top to bottom" = vertical flow), only the first text carries the p.N link. Same list records (`Annotation.style` = "" | line | flow | vflow), so delete/edit/jump work the same.
