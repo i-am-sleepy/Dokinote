@@ -181,6 +181,22 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         }
     }
 
+    /** Creates a topic note record right away (its file appears with the first extract). Returns the topic id. */
+    suspend fun newTopic(title: String): Result<String> = lock.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val s = store() ?: return@withContext Result.failure(IllegalStateException("No vault folder is set"))
+                val t = s.newTopic(title)
+                topics = s.listTopics()
+                Result.success(t.id)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
     /** Title of a topic note, for lists of extracts. */
     fun topicTitle(id: String): String? = topics.firstOrNull { it.id == id }?.title
 

@@ -212,6 +212,8 @@ class DocumentView(context: Context) : View(context) {
         highlights = emptyMap()
         activeHit = null
         resetSelection()
+        pending.clear()
+        warming.clear()
         marks = emptyMap()
         flashing = null
         next.renderer.aaLevel = if (sharp) 8 else 4
@@ -397,6 +399,7 @@ class DocumentView(context: Context) : View(context) {
         }
         onPositionChanged(anchor)
         showThumb()
+        if (brushing) warmVisible()
         invalidate()
     }
 
@@ -529,6 +532,11 @@ class DocumentView(context: Context) : View(context) {
 
         marks[f.page]?.forEach { q ->
             underlinePath(q, f)
+            canvas.drawPath(path, markPaint)
+        }
+        for (p in pending) {
+            if (p.page != f.page) continue
+            underlinePath(p.quads, f)
             canvas.drawPath(path, markPaint)
         }
         val fl = flashing
@@ -817,6 +825,7 @@ class DocumentView(context: Context) : View(context) {
         if (!laidOut) return false
         if (handleThumb(event)) return true
         if (handleSelection(event)) return true
+        if (handleBrush(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 multiTouch = false
@@ -1099,6 +1108,155 @@ class DocumentView(context: Context) : View(context) {
         invalidate()
     }
 
+    // ---------------------------------------------------------------- brush mode
+
+    /**
+     * Brush mode: a finger dragged over text paints a selection (word by word, like the long-press drag), and lifting it
+     * hands the selection to [onBrush]. A touch on blank space scrolls as usual, a tap on text is a plain tap, and a
+     * second finger turns the gesture into pinch / two-finger scroll.
+     */
+    var brushing = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) {
+                clearSelection()
+                warmVisible()
+            } else {
+                abortBrush()
+            }
+        }
+
+    /** Gets each painted selection. Call [brushDone] when it has been saved (or has failed) to drop its provisional mark. */
+    var onBrush: (SelectionData) -> Unit = {}
+
+    /** Height in px of the bars at the bottom, so the page scrolls before the finger reaches them. */
+    var brushInset = 0f
+
+    private var brushStroke = false
+    private var brushPass = false
+    private var brushReplay = false
+    private var brushPage = -1
+    private var brushText: PageText? = null
+    private var brushWord: TextSpan? = null
+    private var brushX = 0f
+    private var brushY = 0f
+    private val pending = ArrayList<SelectionData>()
+    private val warming = HashSet<Int>()
+
+    /** Loads the text of the pages on screen, so a stroke can begin on the very first touch. */
+    private fun warmVisible() {
+        for (f in frames()) {
+            if (texts.containsKey(f.page) || !warming.add(f.page)) continue
+            withText(f.page) { warming.remove(f.page) }
+        }
+    }
+
+    /** Drops the provisional mark of a painted selection once its extract is saved. */
+    fun brushDone(data: SelectionData) {
+        if (pending.remove(data)) invalidate()
+    }
+
+    private fun handleBrush(e: MotionEvent): Boolean {
+        if (!brushing || brushReplay) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                brushPass = true
+                brushText = null
+                val f = frameAt(e.x, e.y) ?: return false
+                val t = texts[f.page]
+                if (t == null) {
+                    warmVisible()
+                    return false
+                }
+                val slack = 10f * density
+                val i = t.charNear((e.x - f.left) / f.width, (e.y - f.top) / f.height, slack / f.width, slack / f.height)
+                val w = (if (i >= 0) t.wordAt(i) else null) ?: return false
+                // Text under the finger: wait for it to move (a stroke) or lift (a tap).
+                brushPass = false
+                brushPage = f.page
+                brushText = t
+                brushWord = w
+                brushX = e.x
+                brushY = e.y
+                multiTouch = false
+                stoppedFling = !scroller.isFinished
+                stopMotion()
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val t = brushText
+                if (brushPass || t == null) return false
+                // Two fingers: it was a pinch or a two-finger scroll after all. Replay the first touch for the normal gesture code.
+                brushText = null
+                brushPass = true
+                val fake = MotionEvent.obtain(e.downTime, e.eventTime, MotionEvent.ACTION_DOWN, brushX, brushY, 0)
+                brushReplay = true
+                try {
+                    onTouchEvent(fake)
+                } finally {
+                    brushReplay = false
+                    fake.recycle()
+                }
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val t = brushText ?: return false
+                if (hypot(e.x - brushX, e.y - brushY) < slop * 1.5f) return true
+                val w = brushWord ?: return true
+                brushText = null
+                sel = Sel(brushPage, t, w.start, w.end)
+                anchorWord = w
+                press = Press.WORDS
+                brushStroke = true
+                lastX = e.x
+                lastY = e.y
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                dragSelection()
+                removeCallbacks(autoScroll)
+                postOnAnimation(autoScroll)
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (brushText == null) return false
+                brushText = null
+                tap(e.x, e.y)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (brushText == null) return false
+                brushText = null
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun commitBrush() {
+        val data = currentSelection()
+        sel = null
+        invalidate()
+        if (data == null) return
+        pending.add(data)
+        performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        onBrush(data)
+    }
+
+    private fun abortBrush() {
+        brushStroke = false
+        brushText = null
+        if (press != Press.NONE) {
+            press = Press.NONE
+            removeCallbacks(autoScroll)
+        }
+        if (sel != null) {
+            sel = null
+            invalidate()
+        }
+    }
+
     /** The selected text as running prose (line breaks joined, hyphenation repaired), or null. */
     fun selectedText(): String? {
         val s = sel ?: return null
@@ -1185,6 +1343,7 @@ class DocumentView(context: Context) : View(context) {
     }
 
     private fun drawHandles(canvas: Canvas, visible: List<Frame>) {
+        if (brushStroke) return
         val s = sel ?: return
         val f = visible.firstOrNull { it.page == s.page } ?: return
         val a = handleAnchors(f, s) ?: return
@@ -1253,9 +1412,14 @@ class DocumentView(context: Context) : View(context) {
                 touching = false
                 if (press == Press.NONE) return false
                 val viaLongPress = longPressed
+                val stroke = brushStroke
                 press = Press.NONE
                 longPressed = false
                 removeCallbacks(autoScroll)
+                if (stroke) {
+                    brushStroke = false
+                    if (e.actionMasked == MotionEvent.ACTION_UP) commitBrush() else abortBrush()
+                }
                 // After a long press the gesture detector is still waiting for the end of that touch.
                 if (viaLongPress) gestures.onTouchEvent(e)
                 invalidate()
@@ -1299,7 +1463,7 @@ class DocumentView(context: Context) : View(context) {
             if (press == Press.NONE) return
             val zone = 56f * density
             val up = topInset + 40f * density
-            val down = height - 56f * density
+            val down = height - 56f * density - (if (brushStroke) brushInset else 0f)
             val step = 8f * density
             var dx = 0f
             var dy = 0f

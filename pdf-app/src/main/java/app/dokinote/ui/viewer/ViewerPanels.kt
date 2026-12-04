@@ -38,6 +38,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -136,6 +137,7 @@ private fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
 fun ViewerBottomBar(
     prefs: Prefs, page: Int, pages: Int,
     onScrub: (Int) -> Unit, onContents: () -> Unit, onOptions: () -> Unit,
+    brushOn: Boolean = false, onBrush: (() -> Unit)? = null,
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -165,7 +167,7 @@ fun ViewerBottomBar(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                BarAction(Icons.Toc, "Contents", onContents)
+                BarAction(Icons.Toc, "Contents", onClick = onContents)
                 val paged = prefs.scrollMode == ScrollMode.PAGED
                 BarAction(if (paged) Icons.AutoStories else Icons.ViewDay, if (paged) "Paged" else "Scroll") {
                     prefs.scrollMode = if (paged) ScrollMode.CONTINUOUS else ScrollMode.PAGED
@@ -178,7 +180,8 @@ fun ViewerBottomBar(
                 BarAction(icon, label) {
                     prefs.pageTheme = PageTheme.entries[(prefs.pageTheme.ordinal + 1) % PageTheme.entries.size]
                 }
-                BarAction(Icons.Tune, "Options", onOptions)
+                if (onBrush != null) BarAction(Icons.Brush, "Brush", active = brushOn, onClick = onBrush)
+                BarAction(Icons.Tune, "Options", onClick = onOptions)
             }
         }
     }
@@ -193,14 +196,15 @@ private fun PageNumber(text: String) {
 }
 
 @Composable
-private fun BarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun BarAction(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
+    val tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current
     Column(
         Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
-            .widthIn(min = 68.dp).padding(vertical = 6.dp, horizontal = 8.dp),
+            .widthIn(min = 60.dp).padding(vertical = 6.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null)
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Icon(icon, null, tint = tint)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = tint)
     }
 }
 

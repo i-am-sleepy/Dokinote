@@ -1,5 +1,5 @@
 # Status: track/pdf-notes
-Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone test done; user's gripe list pending).
+Updated: 2026-12-04 (phase 1: B1-B3 built, brush mode on the side branch; waiting for the user's phone tests).
 
 ## Done and verified on the phone
 - MuPDF spike app: benchmark, Office open/convert, redaction. Results in docs/tracks/PDF_NOTES.md.
@@ -17,6 +17,7 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone te
 
 ## Side branch `track/pdf-notes-next` (work after 44c5d10; NOT in the APK the user is testing; builds `nightly-track-pdf-notes-next`)
 - Extracts panel: "Open the note in Obsidian" (header and row menus; `obsidian://open?vault=<folder name>&file=<path>`; whether Obsidian Android resolves the vault by folder name is UNTESTED), list/line/flow **Rename**, per-text **Move up / Move down** (`Edits.rename`, `Edits.move`). 62 JVM tests pass locally.
+- **Brush mode** (user asked 2026-12-04; UNTESTED on the phone, not yet compiled until CI says so): bottom-bar "Brush" button opens a floating ribbon above the bar. Brush chips: Scroll (hand: normal reading), Paragraph, Heading (H1-H3), Quote, List (outdent / indent, numbered), Line, Flow (top to bottom). Drag a finger over text: it paints a selection word by word (same as the long-press drag, one page at a time, edge drag auto-scrolls), lifting the finger saves it as an extract with the brush's role, no sheet. A tap on text is still a plain tap (links, bars), a touch on blank space scrolls, two fingers pinch / scroll. List / Line / Flow strokes join the last group in the chosen note; chip "New list/line/flow" starts a new one. Note chip: This PDF / a topic / "New topic..." (created at once). "Undo (n)" deletes the last brush extracts. Strokes are saved one after another in the order painted (`Channel` in `Reader`); a provisional dotted mark shows until saved. Code: `DocumentView` section "brush mode", `ui/viewer/BrushRibbon.kt`, wiring in `ViewerScreen`, `DocNotes.newTopic`. To test: tap Brush, pick Paragraph, drag over a few lines; try Line brush on three short phrases, then "New line"; Undo; Scroll chip to move around.
 - Merge into `track/pdf-notes` (fast-forward) after the user has tested 44c5d10 and this build.
 
 ## Phase 1 stage B3: topic notes (built 2026-12-04; CI green at 44c5d10: build, emulator smoke, 61 JVM tests; UNTESTED on the phone)
@@ -38,7 +39,7 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone te
 ## User requests after the first phone test (2026-12-03; details in design doc section 15)
 - Quick (B2): delete one extract / clear a PDF's extracts / hide marks; marker = grey dotted underline instead of green tint (real highlights come with annotations); per-PDF "no notes" switch.
 - Design change (B3): topic notes fed by several books (note record + assignment). User chose: topic-note order = order extracted (single-book notes stay in PDF order). Build order chosen by user: B2 (delete/hide) first, then topic notes (B3).
-- Later: brushes with a floating options ribbon (phase 6 style tools), live manual ordering from Obsidian (plugin phase).
+- Brushes: first version built on the side branch (see above); a highlight brush and user-defined brush presets come with annotations (phase 2 / 6). Later: live manual ordering from Obsidian (plugin phase).
 
 ## Phase 1 stage B2 (built 2026-12-03 evening; CI green at 4137774: Android build, emulator smoke, 57 JVM tests; UNTESTED on the phone; APK on the nightly pre-release)
 - Top-bar menu "Extracts": list of this PDF's extracts and lists in note order; tap jumps and flashes; per-row menu edits (comment, role, nesting) or deletes; "Clear all"; "Notes for this PDF" switch (Extract button disappears); "Dotted marks" switch (also in Options / Settings). Deleting removes the note block even if the user edited it (user asked for this after the phone test, 2026-12-04); the edited text is saved to `.dokinote/history/<id>/removed-<hash>.md`. Editing from the app still leaves a user-edited block alone.
@@ -74,5 +75,5 @@ Updated: 2026-12-03 (phase 1 stage B1: extract to Obsidian notes, first phone te
 ## Next
 1. User checks on the phone that block ids are hidden (nightly build after the push).
 2. User tests B2 on the phone (delete/clear, hide marks, notes switch, Line / Flow output in Obsidian, ids hidden).
-3. User tests B3; then list rename/reorder, tap a dotted passage, existing-note topics (ask the user), printed page labels if wanted.
+3. User tests B3 and `nightly-track-pdf-notes-next` (rename, move, open in Obsidian, brush mode); then tap a dotted passage, existing-note topics (ask the user), printed page labels if wanted, brush refinements (unit line / paragraph per stroke, highlight brush).
 4. Phase 2+ per design (visual annotations to the PDF, sync engine, Obsidian plugin).
