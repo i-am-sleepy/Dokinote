@@ -56,4 +56,23 @@ object Edits {
         if (newRole == a.role && newNote == a.note) return emptyList()
         return listOf(a.copy(role = newRole, note = newNote, rev = a.next(by, at)))
     }
+
+    /** Gives a list, line or flow a new title. Returns nothing when it is unchanged or [id] is not a live list. */
+    fun rename(all: List<Annotation>, id: String, title: String, by: String, at: String = Ids.now()): List<Annotation> {
+        val l = all.firstOrNull { it.id == id && it.kind == "list" && !it.deleted } ?: return emptyList()
+        val t = title.trim()
+        if (t == l.title) return emptyList()
+        return listOf(l.copy(title = t, rev = l.next(by, at)))
+    }
+
+    /** Moves the text [ref] of list [listId] by [delta] places (-1 = up). Nothing happens at either end. */
+    fun move(all: List<Annotation>, listId: String, ref: String, delta: Int, by: String, at: String = Ids.now()): List<Annotation> {
+        val l = all.firstOrNull { it.id == listId && it.kind == "list" && !it.deleted } ?: return emptyList()
+        val from = l.items.indexOfFirst { it.ref == ref }
+        val to = from + delta
+        if (from < 0 || to < 0 || to >= l.items.size || delta == 0) return emptyList()
+        val items = l.items.toMutableList()
+        items.add(to, items.removeAt(from))
+        return listOf(l.copy(items = items, rev = l.next(by, at)))
+    }
 }

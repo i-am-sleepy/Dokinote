@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -36,12 +37,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import app.dokinote.data.SelectionData
 import app.dokinote.data.DocNotes
+import app.dokinote.data.NoteTarget
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -157,6 +160,35 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) pickingVault = true
     }
 
+    // Brush mode: strokes over text become extracts at once. They are saved one after another, in the order painted.
+    val brush = remember { BrushState() }
+    val splashes = remember { Channel<Splash>(Channel.UNLIMITED) }
+    var stackHeight by remember { mutableIntStateOf(0) }
+    fun toggleBrush() {
+        if (brush.on) {
+            brush.on = false
+        } else if (!notes.enabled) {
+            Toast.makeText(context, "Notes are switched off for this PDF", Toast.LENGTH_LONG).show()
+        } else if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
+            pickingVault = true
+        } else {
+            brush.target = prefs.lastTopic.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
+            brush.on = true
+        }
+    }
+    LaunchedEffect(notes) {
+        for (s in splashes) {
+            val target = s.target.takeIf { id -> id.isEmpty() || notes.topics.any { it.id == id } } ?: ""
+            val (role, list) = s.plan(notes.lists, target)
+            val before = notes.extracts.mapTo(HashSet()) { it.id }
+            val result = notes.add(s.sel, role, "", list, NoteTarget(topicId = target))
+            view?.brushDone(s.sel)
+            result
+                .onSuccess { notes.extracts.firstOrNull { it.id !in before }?.let { made -> brush.done.add(made.id) } }
+                .onFailure { e -> Toast.makeText(context, "Could not save: ${e.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+
     // Immersive reading: the system bars follow the app bars.
     val root = LocalView.current
     val window = context.activity()?.window
@@ -185,6 +217,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     }
     BackHandler(enabled = search.open) { closeSearch() }
     BackHandler(enabled = selecting && !search.open) { view?.clearSelection() }
+    BackHandler(enabled = brush.on && !selecting && !search.open) { brush.on = false }
 
     fun copySelection() {
         val text = view?.selectedText() ?: return
@@ -276,6 +309,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                     }
                     v.onTap = { point, x -> tapped(v, point, x) }
                     v.onSelectionChanged = { selecting = it }
+                    v.onBrush = { data -> splashes.trySend(brush.splash(data)) }
                     v.scrollMode = prefs.scrollMode
                     v.setDocument(session, DocPosition(model.page, model.offset))
                     view = v
@@ -292,6 +326,8 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 v.scrollMode = prefs.scrollMode
                 v.setHighlights(grouped, search.active)
                 v.setExtractions(marks)
+                v.brushing = brush.painting && !search.open && !selecting
+                v.brushInset = stackHeight.toFloat()
             },
         )
 
@@ -321,21 +357,49 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             }
         }
 
-        AnimatedVisibility(
-            visible = chrome && !search.open && !selecting,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
-            Box(Modifier.onSizeChanged { if (it.height > bottomHeight) bottomHeight = it.height }) {
-                ViewerBottomBar(
-                    prefs = prefs,
-                    page = page,
-                    pages = pages,
-                    onScrub = { view?.goToPage(it) },
-                    onContents = { panel = Panel.CONTENTS },
-                    onOptions = { panel = Panel.OPTIONS },
+        Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { stackHeight = it.height }) {
+            AnimatedVisibility(
+                visible = brush.on && !search.open && !selecting,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                BrushRibbon(
+                    state = brush,
+                    topics = notes.topics,
+                    padBottom = !chrome,
+                    onNewTopic = { title ->
+                        scope.launch {
+                            notes.newTopic(title)
+                                .onSuccess { id -> brush.target = id }
+                                .onFailure { e -> Toast.makeText(context, "Could not create the topic: ${e.message}", Toast.LENGTH_LONG).show() }
+                        }
+                    },
+                    onUndo = {
+                        if (brush.done.isNotEmpty()) {
+                            val id = brush.done.removeAt(brush.done.lastIndex)
+                            scope.launch { report(notes.delete(id)) }
+                        }
+                    },
+                    onClose = { brush.on = false },
                 )
+            }
+            AnimatedVisibility(
+                visible = chrome && !search.open && !selecting,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                Box(Modifier.onSizeChanged { if (it.height > bottomHeight) bottomHeight = it.height }) {
+                    ViewerBottomBar(
+                        prefs = prefs,
+                        page = page,
+                        pages = pages,
+                        onScrub = { view?.goToPage(it) },
+                        onContents = { panel = Panel.CONTENTS },
+                        onOptions = { panel = Panel.OPTIONS },
+                        brushOn = brush.on,
+                        onBrush = { toggleBrush() },
+                    )
+                }
             }
         }
 
@@ -363,7 +427,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             pill = false
         }
         AnimatedVisibility(
-            visible = pill && !showBars,
+            visible = pill && !showBars && !brush.on,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
             enter = fadeIn(),
             exit = fadeOut(),
@@ -400,6 +464,17 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             onDelete = { a -> scope.launch { report(notes.delete(a.id)) } },
             onClear = { scope.launch { report(notes.clear()) } },
             onEdit = { id, role, note, level -> scope.launch { report(notes.edit(id, role, note, level)) } },
+            onRename = { id, title -> scope.launch { report(notes.rename(id, title)) } },
+            onMove = { id, ref, delta -> scope.launch { report(notes.move(id, ref, delta)) } },
+            onOpenNote = { rel ->
+                val vault = File(prefs.vaultPath).name
+                val uri = Uri.parse("obsidian://open?vault=" + Uri.encode(vault) + "&file=" + Uri.encode(rel.removeSuffix(".md")))
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                } catch (_: Exception) {
+                    Toast.makeText(context, "Obsidian did not open (is it installed?)", Toast.LENGTH_LONG).show()
+                }
+            },
             onEnabled = { on ->
                 scope.launch {
                     notes.setEnabled(on).onFailure {

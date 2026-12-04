@@ -95,4 +95,19 @@ class EditsTest {
         // without append, a block goes before the first block that is later in the PDF
         assertEquals(listOf("mid", "late", "early"), NoteMarkdown.parseBlocks(reading).map { it.id })
     }
+
+    @Test
+    fun renameAndMoveChangeAListsTitleAndOrder() {
+        val all = listOf(list("L", "a", "b", "c").copy(title = "Old"), ex("a", "item"), ex("b", "item"), ex("c", "item"))
+        val r = Edits.rename(all, "L", "  New  ", "me").single()
+        assertEquals("New", r.title)
+        assertEquals(2, r.rev.n)
+        assertEquals(emptyList(), Edits.rename(all, "L", "Old", "me"))
+        assertEquals(emptyList(), Edits.rename(all, "a", "x", "me")) // not a list
+        assertEquals(listOf("b", "a", "c"), Edits.move(all, "L", "a", 1, "me").single().items.map { it.ref })
+        assertEquals(listOf("a", "c", "b"), Edits.move(all, "L", "c", -1, "me").single().items.map { it.ref })
+        assertEquals(emptyList(), Edits.move(all, "L", "a", -1, "me")) // already first
+        assertEquals(emptyList(), Edits.move(all, "L", "c", 1, "me")) // already last
+        assertEquals(emptyList(), Edits.move(all, "L", "zzz", 1, "me"))
+    }
 }

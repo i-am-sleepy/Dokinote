@@ -29,7 +29,7 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 | `data/Thumbnails` | Cover loader: memory + disk cache, 2 threads, crash guard. |
 | `data/DocActions` | Resolve incoming Uris, share (FileProvider), print. |
 | `ui/viewer/DocumentView.kt` | The document surface (custom View): continuous + paged layout, tiles, pinch/double-tap/fling, scroll handle, search highlights, text selection (section "text selection": long-press, handles, auto-scroll; API `selectedText`, `selectParagraph`, `selectWholePage`, `clearSelection`, `onSelectionChanged`). Frames (page rectangles on screen) are the one abstraction draw and taps use. |
-| `ui/viewer/ViewerScreen.kt` | Compose chrome around it: bars, immersive mode, search, links, sheets. |
+| `ui/viewer/ViewerScreen.kt` | Compose chrome around it: bars, immersive mode, search, links, sheets, brush mode wiring (`BrushState`, `splashes` channel saved in order). |
 | `ui/viewer/ViewerPanels.kt` | Bars, selection bar, contents sheet, options sheet, dialogs, password/failed panes. |
 | `ui/home/*` | Home (search, continue reading, folders, all PDFs), folder browser, file rows/cards/actions. |
 | `ui/theme/Theme.kt` | Material 3: wallpaper or custom accent hue, light/dark/true black. |
@@ -53,8 +53,10 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 | `data/Notes.kt` | `DocNotes` (per open document: finds the vault record, keeps extracts for the overlay, `add` saves an extract/list item), `SelectionData`, `ListChoice`, `ExtractDefaults`. Prefs: `vaultPath`, `deviceId`. |
 | `ui/viewer/ExtractSheet.kt` | Bottom sheet: kind (paragraph / heading / quote / list / line / flow), heading level, group (the last one used is preselected, so the next text joins it), numbered / top-to-bottom, nesting level, comment. |
 | `DocNotes.topics` / `NoteTarget` | Topic notes: `add(..., target)` creates a topic (`VaultStore.newTopic`) or reuses one; `Annotation.topic` routes the block to the topic note. |
-| `ui/viewer/ExtractionsSheet.kt` | Top-bar menu "Extracts": entries in note order, tap = jump + flash, menu = edit / delete, clear all, notes on/off for this PDF, dotted-marks switch. |
+| `ui/viewer/ExtractionsSheet.kt` | Top-bar menu "Extracts": entries in note order, tap = jump + flash, menu = edit / rename / move up-down / open note in Obsidian / delete, clear all, notes on/off for this PDF, dotted-marks switch. |
 | `DocNotes.delete/clear/edit/setEnabled` | Go through `annot-model` `Edits` and `VaultStore.save` (note block removed, a user-edited block is backed up to the vault history first; `DocRecord.noNotes`). |
+| `ui/viewer/BrushRibbon.kt` | Brush mode UI + logic: `BrushKind`, `BrushState` (settings, Undo stack), `Splash` (a stroke with its settings), `Splash.plan` (role + group choice; list-like strokes join the last group of that note), `BrushRibbon` composable. |
+| `DocumentView` "brush mode" | `brushing`, `onBrush(SelectionData)`, `brushDone`, `brushInset`; touch: `handleBrush` waits for movement (stroke) or lift (tap), a second finger replays the touch to the normal gesture code; a stroke reuses the long-press word drag (`Press.WORDS`, `dragSelection`, `autoScroll`) and `commitBrush` on lift; `pending` = provisional dotted marks. |
 | `DocumentView.setExtractions` | Grey dotted underline per passage (`underlinePath`), hidden by `Prefs.showMarks`. |
 | `ui/viewer/VaultPicker.kt` | Vault folder dialog (`VaultScan` finds `.obsidian` folders; browse otherwise). Also used in Settings. |
 | `AppViewModel.openNoteLink` | Handles `dokinote://open?doc&page&ann`; `ViewerModel.reveal` is picked up by `Reader`, which scrolls and calls `DocumentView.flash`. |

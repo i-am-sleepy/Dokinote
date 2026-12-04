@@ -97,12 +97,16 @@ fun ExtractionsSheet(
     onDelete: (Annotation) -> Unit,
     onClear: () -> Unit,
     onEdit: (id: String, role: String?, note: String?, level: Int?) -> Unit,
+    onRename: (listId: String, title: String) -> Unit,
+    onMove: (listId: String, ref: String, delta: Int) -> Unit,
+    onOpenNote: (relativePath: String) -> Unit,
     onEnabled: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val all = entries(notes)
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     var editing by remember { mutableStateOf<Annotation?>(null) }
+    var renaming by remember { mutableStateOf<Annotation?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding()) {
@@ -110,9 +114,12 @@ fun ExtractionsSheet(
                 Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
                     Text("Extracts", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        notes.noteTitle?.let { "Note: $it" } ?: "No note yet",
+                        notes.noteTitle?.let { "Note: $it" } ?: "No note of its own yet",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    notes.notePath?.let { path ->
+                        TextButton(onClick = { onOpenNote(path) }) { Text("Open the note in Obsidian") }
+                    }
                 }
             }
             item {
@@ -141,7 +148,11 @@ fun ExtractionsSheet(
                             page = e.a.anchor!!.page, title = e.a.anchor!!.quote.exact,
                             detail = roleLabel(e.a) + topicSuffix(notes, e.a) + (if (e.a.note.isNotBlank()) ": " + e.a.note.trim() else ""),
                             indent = 0,
-                            onClick = { onJump(e.a) }, onEdit = { editing = e.a }, onDelete = { confirm = Confirm.One(e.a) },
+                            onClick = { onJump(e.a) }, onDelete = { confirm = Confirm.One(e.a) },
+                            actions = listOfNotNull(
+                                "Edit" to { editing = e.a },
+                                notes.notePathOf(e.a)?.let { p -> "Open note in Obsidian" to { onOpenNote(p) } },
+                            ),
                         )
                     }
                     is Entry.Group -> {
@@ -151,17 +162,27 @@ fun ExtractionsSheet(
                                 title = (e.list.title.ifBlank { groupLabel(e.list) }),
                                 detail = groupLabel(e.list) + topicSuffix(notes, e.list) + " · " + e.items.size + (if (e.items.size == 1) " text" else " texts"),
                                 indent = 0, bold = true,
-                                onClick = { onJump(e.items.first()) }, onEdit = null,
+                                onClick = { onJump(e.items.first()) },
                                 onDelete = { confirm = Confirm.Whole(e.list) },
+                                actions = listOfNotNull(
+                                    "Rename" to { renaming = e.list },
+                                    notes.notePathOf(e.list)?.let { p -> "Open note in Obsidian" to { onOpenNote(p) } },
+                                ),
                             )
                         }
                         items(e.items, key = { it.id }) { a ->
                             val it0 = e.list.items.firstOrNull { it.ref == a.id }
+                            val at = e.list.items.indexOfFirst { it.ref == a.id }
                             Row0(
                                 page = a.anchor!!.page, title = a.anchor!!.quote.exact,
                                 detail = if (it0 != null && it0.note.isNotBlank()) it0.note.trim() else "",
                                 indent = 20,
-                                onClick = { onJump(a) }, onEdit = { editing = a }, onDelete = { confirm = Confirm.One(a) },
+                                onClick = { onJump(a) }, onDelete = { confirm = Confirm.One(a) },
+                                actions = listOfNotNull(
+                                    "Edit" to { editing = a },
+                                    if (at > 0) "Move up" to { onMove(e.list.id, a.id, -1) } else null,
+                                    if (at >= 0 && at < e.list.items.size - 1) "Move down" to { onMove(e.list.id, a.id, 1) } else null,
+                                ),
                             )
                         }
                     }
@@ -193,6 +214,9 @@ fun ExtractionsSheet(
             onDismiss = { confirm = null }, onYes = { confirm = null; onClear() },
         )
     }
+    renaming?.let { l ->
+        RenameDialog(l.title, onDismiss = { renaming = null }, onSave = { t -> renaming = null; onRename(l.id, t) })
+    }
     editing?.let { a ->
         EditDialog(
             a, notes.lists.firstOrNull { l -> l.items.any { it.ref == a.id } },
@@ -205,7 +229,7 @@ fun ExtractionsSheet(
 @Composable
 private fun Row0(
     page: Int, title: String, detail: String, indent: Int, bold: Boolean = false,
-    onClick: () -> Unit, onEdit: (() -> Unit)?, onDelete: () -> Unit,
+    onClick: () -> Unit, onDelete: () -> Unit, actions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -232,8 +256,8 @@ private fun Row0(
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.MoreVert, "More") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (onEdit != null) {
-                    DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; onEdit() })
+                for ((label, run) in actions) {
+                    DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; run() })
                 }
                 DropdownMenuItem(
                     text = { Text("Delete") }, leadingIcon = { Icon(Icons.Delete, null) },
@@ -307,6 +331,18 @@ private fun EditDialog(
         confirmButton = {
             TextButton(onClick = { onSave(if (item == null) role else null, note, if (item != null) level else null) }) { Text("Save") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun RenameDialog(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(title) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename") },
+        text = { OutlinedTextField(text, { text = it }, label = { Text("Title (may be empty)") }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
