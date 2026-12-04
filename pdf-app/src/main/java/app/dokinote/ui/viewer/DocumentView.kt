@@ -627,6 +627,7 @@ class DocumentView(context: Context) : View(context) {
             s.renderer.submit(ArrayList(jobs.values))
         }
         drawHandles(canvas, visible)
+        drawTrail(canvas)
         drawThumb(canvas)
     }
 
@@ -1124,6 +1125,7 @@ class DocumentView(context: Context) : View(context) {
                 warmVisible()
             } else {
                 abortBrush()
+                trailCount = 0
             }
         }
 
@@ -1213,6 +1215,9 @@ class DocumentView(context: Context) : View(context) {
                 lastX = e.x
                 lastY = e.y
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                trailCount = 0
+                trailAdd(brushX, brushY, e.downTime)
+                trailFeed(e)
                 dragSelection()
                 removeCallbacks(autoScroll)
                 postOnAnimation(autoScroll)
@@ -1255,6 +1260,98 @@ class DocumentView(context: Context) : View(context) {
             sel = null
             invalidate()
         }
+    }
+
+    // The brush trail: a blue comet that follows the finger and thins out within [TRAIL_MS].
+    private val trailX = FloatArray(TRAIL_MAX)
+    private val trailY = FloatArray(TRAIL_MAX)
+    private val trailT = LongArray(TRAIL_MAX)
+    private var trailStart = 0
+    private var trailCount = 0
+    private val trailPath = Path()
+    private val ribbonL = FloatArray(TRAIL_MAX)
+    private val ribbonLY = FloatArray(TRAIL_MAX)
+    private val ribbonR = FloatArray(TRAIL_MAX)
+    private val ribbonRY = FloatArray(TRAIL_MAX)
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    private fun trailAdd(x: Float, y: Float, t: Long) {
+        if (trailCount == TRAIL_MAX) {
+            trailStart = (trailStart + 1) % TRAIL_MAX
+            trailCount--
+        }
+        val i = (trailStart + trailCount) % TRAIL_MAX
+        trailX[i] = x
+        trailY[i] = y
+        trailT[i] = t
+        trailCount++
+    }
+
+    private fun trailFeed(e: MotionEvent) {
+        for (h in 0 until e.historySize) trailAdd(e.getHistoricalX(h), e.getHistoricalY(h), e.getHistoricalEventTime(h))
+        trailAdd(e.x, e.y, e.eventTime)
+    }
+
+    /** One tapered ribbon along the trail points, [grow] times as wide as the core. */
+    private fun trailRibbon(now: Long, grow: Float): Path {
+        val n = trailCount
+        val p = trailPath
+        p.rewind()
+        val lx = ribbonL
+        val ly = ribbonLY
+        val rx = ribbonR
+        val ry = ribbonRY
+        var nx = 0f
+        var ny = -1f
+        for (k in 0 until n) {
+            val i = (trailStart + k) % TRAIL_MAX
+            val a = (trailStart + maxOf(k - 1, 0)) % TRAIL_MAX
+            val b = (trailStart + minOf(k + 1, n - 1)) % TRAIL_MAX
+            val dx = trailX[b] - trailX[a]
+            val dy = trailY[b] - trailY[a]
+            val len = hypot(dx, dy)
+            if (len > 0.01f) {
+                nx = -dy / len
+                ny = dx / len
+            }
+            val life = (1f - (now - trailT[i]).coerceAtLeast(0L).toFloat() / TRAIL_MS).coerceIn(0f, 1f)
+            val hw = (0.3f + 3.7f * life) * density * grow
+            lx[k] = trailX[i] + nx * hw
+            ly[k] = trailY[i] + ny * hw
+            rx[k] = trailX[i] - nx * hw
+            ry[k] = trailY[i] - ny * hw
+        }
+        p.moveTo(lx[0], ly[0])
+        for (k in 1 until n) p.lineTo(lx[k], ly[k])
+        for (k in n - 1 downTo 0) p.lineTo(rx[k], ry[k])
+        p.close()
+        return p
+    }
+
+    private fun drawTrail(canvas: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        while (trailCount > 0 && now - trailT[trailStart] > TRAIL_MS) {
+            trailStart = (trailStart + 1) % TRAIL_MAX
+            trailCount--
+        }
+        if (trailCount == 0 && !brushStroke) return
+        if (trailCount >= 2) {
+            trailPaint.color = 0x502F80FF
+            canvas.drawPath(trailRibbon(now, 2.8f), trailPaint)
+            trailPaint.color = 0xE63D8BFF.toInt()
+            canvas.drawPath(trailRibbon(now, 1f), trailPaint)
+            trailPaint.color = 0xDDFFFFFF.toInt()
+            canvas.drawPath(trailRibbon(now, 0.3f), trailPaint)
+        }
+        if (brushStroke) {
+            trailPaint.color = 0x552F80FF
+            canvas.drawCircle(lastX, lastY, 10f * density, trailPaint)
+            trailPaint.color = 0xF03D8BFF.toInt()
+            canvas.drawCircle(lastX, lastY, 4.5f * density, trailPaint)
+            trailPaint.color = 0xFFFFFFFF.toInt()
+            canvas.drawCircle(lastX, lastY, 2f * density, trailPaint)
+        }
+        postInvalidateOnAnimation()
     }
 
     /** The selected text as running prose (line breaks joined, hyphenation repaired), or null. */
@@ -1402,6 +1499,7 @@ class DocumentView(context: Context) : View(context) {
                 if (press == Press.NONE) return false
                 lastX = e.x
                 lastY = e.y
+                if (brushStroke) trailFeed(e)
                 dragSelection()
                 removeCallbacks(autoScroll)
                 postOnAnimation(autoScroll)
@@ -1542,3 +1640,7 @@ class DocumentView(context: Context) : View(context) {
         val LEVELS = floatArrayOf(1f, 1.5f, 2f, 3f, 4f, 6f, 8f, 12f)
     }
 }
+
+/** Brush trail: how long a point of the comet lives (ms) and how many points are kept. */
+private const val TRAIL_MS = 380L
+private const val TRAIL_MAX = 96
