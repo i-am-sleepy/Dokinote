@@ -18,6 +18,7 @@
   "include": [
     "src/**/*.ts",
     "test/blocks.test.ts",
-    "test/plugin.test.ts"
+    "test/plugin.test.ts",
+    "test/drag.test.ts"
   ]
 }

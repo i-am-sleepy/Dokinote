@@ -44,12 +44,32 @@ async function loaded() {
   return p;
 }
 
-test("onload registers the view, ribbon icon, five commands and the editor menu", async () => {
+test("onload registers both views, two ribbon icons, the commands and the editor menu", async () => {
   const p = await loaded();
-  assert.ok(p.views.has("dokinote-live"));
-  assert.equal(p.ribbon.length, 1);
-  assert.deepEqual([...p.commands.keys()].sort(), ["move-extract-down", "move-extract-up", "open-in-dokinote", "open-live", "open-live-tab"]);
+  assert.deepEqual([...p.views.keys()].sort(), ["dokinote-blocks", "dokinote-live"]);
+  assert.equal(p.ribbon.length, 2);
+  assert.deepEqual(
+    [...p.commands.keys()].sort(),
+    ["move-extract-bottom", "move-extract-down", "move-extract-top", "move-extract-up", "open-blocks", "open-blocks-tab", "open-in-dokinote", "open-live", "open-live-tab"],
+  );
   assert.equal(p.events[0].name, "editor-menu");
+});
+
+test("move to top and to bottom, and the notices at the ends", async () => {
+  const p = await loaded();
+  const ids = parseBlocks(note).map((b) => b.id);
+  const e = fakeEditor(note, parseBlocks(note)[1].start + 3);
+  p.commands.get("move-extract-top").editorCheckCallback(false, e);
+  assert.deepEqual(parseBlocks(e.text).map((b) => b.id), [ids[1], ids[0], ids[2]]);
+  p.commands.get("move-extract-bottom").editorCheckCallback(false, e);
+  assert.deepEqual(parseBlocks(e.text).map((b) => b.id), [ids[0], ids[2], ids[1]]);
+  notices.length = 0;
+  p.commands.get("move-extract-bottom").editorCheckCallback(false, e);
+  assert.deepEqual(notices, ["Already at the bottom."]);
+  notices.length = 0;
+  const top = fakeEditor(note, parseBlocks(note)[0].start);
+  p.commands.get("move-extract-top").editorCheckCallback(false, top);
+  assert.deepEqual(notices, ["Already at the top."]);
 });
 
 test("move up from the free text under the second extract moves that extract and keeps the cursor on it", async () => {

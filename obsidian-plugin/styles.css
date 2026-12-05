@@ -11,3 +11,18 @@
 .dokinote-live-dots { stroke: #6b7280; stroke-width: 1.6; stroke-dasharray: 1.5 3; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
 .dokinote-live-sel { fill: rgba(47, 128, 255, 0.32); stroke: none; pointer-events: none; }
 .dokinote-live-seltext { font-size: var(--font-ui-small); color: var(--text-normal); padding: 6px 8px; border-left: 3px solid #2f80ff; background: var(--background-secondary); border-radius: 4px; max-height: 8em; overflow: auto; white-space: pre-wrap; }
+
+/* Dokinote blocks panel */
+.dokinote-blocks { display: flex; flex-direction: column; height: 100%; padding: 0; }
+.dokinote-blocks-head { padding: 10px 14px 6px; border-bottom: 1px solid var(--background-modifier-border); }
+.dokinote-blocks-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dokinote-blocks-sub { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.dokinote-blocks-scroll { flex: 1; overflow-y: auto; padding: 8px 10px 40vh; }
+.dokinote-blocks-list { position: relative; }
+.dokinote-blocks-row { display: flex; align-items: stretch; gap: 4px; margin-bottom: 6px; background: var(--background-secondary); border-radius: 10px; transition: transform 140ms ease; touch-action: pan-y; }
+.dokinote-blocks-row.is-dragging { transition: none; z-index: 3; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); background: var(--background-modifier-hover); }
+.dokinote-blocks-handle { flex: 0 0 44px; display: flex; align-items: center; justify-content: center; font-size: 22px; color: var(--text-muted); touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.dokinote-blocks-main { flex: 1; min-width: 0; padding: 8px 0; }
+.dokinote-blocks-meta { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.dokinote-blocks-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; font-size: var(--font-ui-small); }
+.dokinote-blocks-more { flex: 0 0 40px; display: flex; align-items: center; justify-content: center; font-size: 22px; color: var(--text-muted); user-select: none; -webkit-user-select: none; }

@@ -1,6 +1,6 @@
-import { ItemView, Notice, TFile, WorkspaceLeaf } from "obsidian";
-import { blockStart } from "./blocks";
+import { ItemView, WorkspaceLeaf } from "obsidian";
 import { LIVE_DIR, LiveState, STATE_PATH, openLink, parseState, quadPoints } from "./live";
+import { openNoteAt } from "./nav";
 
 export const VIEW_TYPE = "dokinote-live";
 const SVG = "http://www.w3.org/2000/svg";
@@ -136,7 +136,7 @@ export class LiveView extends ItemView {
         const hit = document.createElementNS(SVG, "polygon");
         hit.setAttribute("points", quadPoints(q));
         hit.addClass("dokinote-live-mark");
-        hit.addEventListener("click", () => void this.openBlock(m.note || st.note, m.block));
+        hit.addEventListener("click", () => void openNoteAt(this.app, m.note || st.note, m.block));
         this.svgEl.appendChild(hit);
         // The dotted underline along the lower edge of the quad.
         const line = document.createElementNS(SVG, "line");
@@ -156,29 +156,5 @@ export class LiveView extends ItemView {
         this.svgEl.appendChild(p);
       }
     }
-  }
-
-  /** Opens the note and scrolls to the block of the tapped passage. */
-  private async openBlock(path: string | null, blockId: string): Promise<void> {
-    if (!path) {
-      new Notice("This passage has no note yet.");
-      return;
-    }
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof TFile)) {
-      new Notice(`Note not found: ${path}`);
-      return;
-    }
-    const text = await this.app.vault.cachedRead(file);
-    const at = blockStart(text, blockId);
-    const line = at < 0 ? 0 : text.substring(0, at).split("\n").length - 1;
-    // Reuse a tab that already shows the note; never replace this view.
-    let leaf: WorkspaceLeaf | null = null;
-    for (const l of this.app.workspace.getLeavesOfType("markdown")) {
-      if ((l.view as { file?: TFile }).file?.path === file.path) leaf = l;
-    }
-    if (!leaf) leaf = this.app.workspace.getLeaf("tab");
-    await leaf.openFile(file, { eState: { line } });
-    await this.app.workspace.revealLeaf(leaf);
   }
 }

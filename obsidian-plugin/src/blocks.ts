@@ -7,8 +7,13 @@ export interface Block {
   start: number;
   /** Offset just after the `%% dk:end %%` text (the line break is not included). */
   end: number;
+  /** Text between the begin and end lines, line breaks as \n, without trailing blank lines. */
+  body: string;
+  /** PDF page the block came from (header `p=`), 0 when unknown. */
+  page: number;
 }
 
+const LINK = /dokinote:\/\/open\?[^\s)\]>"']+/g;
 const BEGIN = /^%% dk:begin (.*) %%\s*$/;
 const END = "%% dk:end %%";
 
@@ -18,6 +23,7 @@ export function parseBlocks(note: string): Block[] {
   let pos = 0;
   let open: Record<string, string> | null = null;
   let openStart = 0;
+  let bodyStart = 0;
   while (pos <= note.length) {
     let eol = note.indexOf("\n", pos);
     if (eol < 0) eol = note.length;
@@ -31,10 +37,14 @@ export function parseBlocks(note: string): Block[] {
           if (i >= 0) open[part.substring(0, i)] = part.substring(i + 1);
         }
         openStart = pos;
+        bodyStart = Math.min(eol + 1, note.length);
       }
     } else if (line.trimEnd() === END) {
       const id = open["id"];
-      if (id !== undefined) out.push({ id, start: openStart, end: pos + line.length });
+      if (id !== undefined) {
+        const body = note.substring(Math.min(bodyStart, pos), pos).replace(/\r\n/g, "\n").replace(/\n+$/, "");
+        out.push({ id, start: openStart, end: pos + line.length, body, page: parseInt(open["p"] ?? "", 10) || 0 });
+      }
       open = null;
     }
     pos = eol + 1;
@@ -75,6 +85,49 @@ export function reorder(note: string, ids: string[]): string {
   return out;
 }
 
+/** The note after moving the block of `id` to index `to` (0-based, in the order of the blocks); null when nothing changes. */
+export function moveBlockTo(note: string, id: string, to: number): string | null {
+  const ids = parseBlocks(note).map((b) => b.id);
+  const i = ids.indexOf(id);
+  if (i < 0) return null;
+  const j = Math.max(0, Math.min(ids.length - 1, to));
+  if (i === j) return null;
+  ids.splice(i, 1);
+  ids.splice(j, 0, id);
+  const next = reorder(note, ids);
+  return next === note ? null : next;
+}
+
+/** A short plain-text look at a block for lists: no block id, no callout marker, links reduced to their label. */
+export function preview(body: string): string {
+  return body
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => {
+      if (l.startsWith("> ")) l = l.substring(2);
+      else if (l.startsWith(">")) l = l.substring(1);
+      if (l.startsWith("[!quote] ")) l = l.substring(9);
+      return l;
+    })
+    .join("\n")
+    .replace(/\[([^\]]*)\]\(dokinote:\/\/[^)]*\)/g, "[$1]")
+    .replace(/\s*\^dk-[A-Za-z0-9]+\s*$/, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** The document id in a block's page links, or null. */
+export function docOf(body: string): string | null {
+  const m = /dokinote:\/\/open\?doc=([^&)\s]+)/.exec(body);
+  return m ? m[1] : null;
+}
+
+/** The first dokinote:// link of a block (the one that opens the PDF at it), or null. */
+export function firstLink(body: string): string | null {
+  const m = body.match(LINK);
+  return m ? m[0] : null;
+}
+
 /** The block the offset belongs to: the last block that starts at or before it (a block owns the text below it). */
 export function blockAt(note: string, offset: number): Block | null {
   let found: Block | null = null;
@@ -105,8 +158,6 @@ export function diffRange(a: string, b: string): { from: number; to: number; tex
   while (s < max - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
   return { from: p, to: a.length - s, text: b.substring(p, b.length - s) };
 }
-
-const LINK = /dokinote:\/\/open\?[^\s)\]>"']+/g;
 
 /**
  * The dokinote:// link to open for the cursor at `offset`: one on the cursor's own line, else the first one of the
