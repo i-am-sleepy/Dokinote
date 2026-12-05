@@ -272,4 +272,69 @@ class VaultStoreTest {
         assertEquals("my own note\n", File(root, "PDF Notes/Edema.md").readText())
         assertEquals(t, v.ensureTopicNote(t)) // chosen once
     }
+
+    @Test
+    fun reorderingATopicNoteAcrossTwoPdfsIsWrittenAndRecorded() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val a = v.newDoc("Book A", fp("alpha page text for book a that is long enough to count as a fingerprint"), 10, null)
+        val b = v.newDoc("Book B", fp("beta page text for book b that is long enough to count as a fingerprint too"), 10, null)
+        v.writeDoc(a)
+        v.writeDoc(b)
+        val topic = v.newTopic("Physiology")
+        val a1 = extract(a.id, 1, 0, "from A one").copy(topic = topic.id)
+        val b1 = extract(b.id, 1, 0, "from B one").copy(topic = topic.id)
+        val a2 = extract(a.id, 2, 0, "from A two").copy(topic = topic.id)
+        v.save(a, "a.pdf", listOf(a1))
+        v.save(b, "b.pdf", listOf(b1))
+        v.save(a, "a.pdf", listOf(a2))
+        assertEquals(listOf(a1.id, b1.id, a2.id), v.readNoteBlocks(a, topic.id).map { it.id })
+        val blocks = v.readNoteBlocks(a, topic.id)
+        assertEquals(listOf(a.id, b.id, a.id), blocks.map { it.docId })
+        assertEquals("Book B", v.docTitle(b.id))
+        assertTrue(blocks[1].text.startsWith("from B one"))
+        val stamp = v.noteStamp(a, topic.id)
+        assertTrue(stamp != 0L)
+
+        v.reorder(a, topic.id, listOf(b1.id, a2.id, a1.id))
+        assertEquals(listOf(b1.id, a2.id, a1.id), v.readNoteBlocks(a, topic.id).map { it.id })
+        assertEquals(listOf(b1.id, a2.id, a1.id), v.readTopic(topic.id)?.order)
+        // A later extract still goes to the end, and a block can be updated in place without losing its new position.
+        val b2 = extract(b.id, 5, 0, "from B two").copy(topic = topic.id)
+        v.save(b, "b.pdf", listOf(b2))
+        assertEquals(listOf(b1.id, a2.id, a1.id, b2.id), v.readNoteBlocks(a, topic.id).map { it.id })
+        v.save(a, "a.pdf", listOf(a2.copy(note = "comment", rev = a2.next("dev", "t2"))))
+        assertEquals(listOf(b1.id, a2.id, a1.id, b2.id), v.readNoteBlocks(a, topic.id).map { it.id })
+        assertTrue(v.noteStamp(a, topic.id) != stamp)
+    }
+
+    @Test
+    fun reorderingAnOwnNoteIsRecordedInTheDocument() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("Solo", fp(), 10, null)
+        val e1 = extract(doc.id, 1, 0, "one")
+        val e2 = extract(doc.id, 2, 0, "two")
+        val saved = v.save(doc, "s.pdf", listOf(e1, e2))
+        val after = v.reorder(saved.doc, "", listOf(e2.id, e1.id))
+        assertEquals(listOf(e2.id, e1.id), after.order)
+        assertEquals(listOf(e2.id, e1.id), v.readDoc(doc.id)?.order)
+        assertEquals(listOf(e2.id, e1.id), v.readNoteBlocks(after, "").map { it.id })
+        // The record keeps unknown fields and the order survives a round trip.
+        assertEquals(after.order, DocRecord.fromJsonText(after.toJsonText()).order)
+        assertEquals(after, v.reorder(after, "", listOf(e2.id, e1.id))) // nothing to do the second time
+    }
+
+    @Test
+    fun aPdfWithOnlyTopicExtractsIsStillRecordedAndFoundAgain() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val f = fp()
+        val doc = v.newDoc("Topic only", f, 10, "/sdcard/t.pdf")
+        val topic = v.newTopic("Shared")
+        v.save(doc, "t.pdf", listOf(extract(doc.id, 1, 0, "text").copy(topic = topic.id)))
+        assertNotNull(v.readDoc(doc.id))
+        assertEquals(doc.id, VaultStore(root).findDoc(f, "t.pdf")?.id)
+        assertEquals(1, v.readAnnotations(doc.id).size)
+    }
 }

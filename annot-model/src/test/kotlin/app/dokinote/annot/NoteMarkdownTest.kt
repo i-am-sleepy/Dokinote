@@ -353,4 +353,55 @@ class NoteMarkdownTest {
         assertTrue(u.text.contains("text c ^dk-dddddddd"))
         assertEquals(1, NoteMarkdown.parseBlocks(u.text).size)
     }
+
+    private fun three(): String {
+        var note = NoteMarkdown.newNote("T", DOC, "x.pdf")
+        for ((i, pair) in listOf("aaaaaaaa" to "first", "bbbbbbbb" to "second", "cccccccc" to "third").withIndex()) {
+            note = NoteMarkdown.upsert(note, NoteMarkdown.renderExtract(extract(pair.first, i + 1, 0, pair.second))).text
+        }
+        return note
+    }
+
+    @Test
+    fun reorderMovesBlocksWithTheTextWrittenBelowThem() {
+        var note = three()
+        // The user wrote a comment under the first block and an intro under the title.
+        val first = NoteMarkdown.parseBlocks(note).first()
+        note = note.substring(0, first.start) + "My intro.\n\n" + note.substring(first.start, first.end) + "\n\nMy comment on first.\n\n" +
+            note.substring(first.end).trimStart('\n')
+        val moved = NoteMarkdown.reorder(note, listOf("cccccccc", "aaaaaaaa", "bbbbbbbb"))
+        assertEquals(listOf("cccccccc", "aaaaaaaa", "bbbbbbbb"), NoteMarkdown.parseBlocks(moved).map { it.id })
+        assertTrue(moved.startsWith("---\ndk-doc:"))
+        assertTrue(moved.indexOf("My intro.") < moved.indexOf("dk:begin id=cccccccc")) // text above the first block stays on top
+        assertTrue(moved.indexOf("dk:begin id=aaaaaaaa") < moved.indexOf("My comment on first."))
+        assertTrue(moved.indexOf("My comment on first.") < moved.indexOf("dk:begin id=bbbbbbbb")) // the comment travelled with its block
+        assertEquals(3, Regex("dk:end").findAll(moved).count())
+        // Every block still reads back unedited and nothing was lost.
+        assertTrue(NoteMarkdown.parseBlocks(moved).all { NoteMarkdown.bodyHash(it.body) == it.hash })
+        assertEquals(note.replace("\n", "").length, moved.replace("\n", "").length)
+        // Moving back gives a note with the same blocks in the first order.
+        assertEquals(listOf("aaaaaaaa", "bbbbbbbb", "cccccccc"), NoteMarkdown.parseBlocks(NoteMarkdown.reorder(moved, listOf("aaaaaaaa", "bbbbbbbb", "cccccccc"))).map { it.id })
+    }
+
+    @Test
+    fun reorderIgnoresUnknownIdsKeepsUnlistedAndLeavesNoOpsAlone() {
+        val note = three()
+        assertEquals(note, NoteMarkdown.reorder(note, listOf("aaaaaaaa", "bbbbbbbb", "cccccccc")))
+        assertEquals(note, NoteMarkdown.reorder(note, emptyList()))
+        val m = NoteMarkdown.reorder(note, listOf("zzzzzzzz", "bbbbbbbb"))
+        assertEquals(listOf("bbbbbbbb", "aaaaaaaa", "cccccccc"), NoteMarkdown.parseBlocks(m).map { it.id })
+        val dup = note + "\n" + NoteMarkdown.renderExtract(extract("aaaaaaaa", 1, 0, "first")).full + "\n"
+        assertEquals(dup, NoteMarkdown.reorder(dup, listOf("cccccccc"))) // repeated block ids: not safe, left alone
+    }
+
+    @Test
+    fun previewShowsPlainTextWithoutIdsAndLinks() {
+        val q = NoteMarkdown.renderExtract(extract("qqqqqqqq", 12, 0, "Heart failure", role = "quote", note = "mine"))
+        val p = NoteMarkdown.preview(q.body)
+        assertEquals("[p.12]\nHeart failure\n\nmine", p)
+        assertEquals(DOC, NoteMarkdown.docOf(q.body))
+        val e = NoteMarkdown.preview(NoteMarkdown.renderExtract(extract("eeeeeeee", 3, 0, "Plain")).body)
+        assertEquals("Plain [p.3]", e)
+        assertNull(NoteMarkdown.docOf("no link here"))
+    }
 }

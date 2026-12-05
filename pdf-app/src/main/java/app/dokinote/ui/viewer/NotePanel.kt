@@ -1,0 +1,343 @@
+package app.dokinote.ui.viewer
+
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.dokinote.annot.TopicRecord
+import app.dokinote.data.DocNotes
+import app.dokinote.data.NoteBlock
+import app.dokinote.data.NoteView
+import app.dokinote.ui.Icons
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * The note under the PDF, live: every block of this PDF's own note or of a topic note (also the blocks of other PDFs),
+ * in the order of the Markdown file. Drag a block by its handle, or use its menu, to move it; each move is written to the
+ * note file at once and recorded in the vault. The list refreshes when the app saves an extract and when the file changes
+ * (an edit made in Obsidian shows up within a second).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun NotePanel(
+    notes: DocNotes,
+    topics: List<TopicRecord>,
+    target: String,
+    onTarget: (String) -> Unit,
+    tall: Boolean,
+    onTall: () -> Unit,
+    onShow: (String) -> Unit,
+    onOpenNote: (String) -> Unit,
+    onMessage: (String) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val items = remember { mutableStateListOf<NoteBlock>() }
+    var view by remember { mutableStateOf<NoteView?>(null) }
+    var dragId by remember { mutableStateOf<String?>(null) }
+    var dragStart by remember { mutableFloatStateOf(0f) } // layout offset of the dragged row when the drag began
+    var dragTotal by remember { mutableFloatStateOf(0f) } // finger movement since then
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val gap = 6.dp
+    val edge = with(density) { 48.dp.toPx() }
+
+    suspend fun reload() {
+        val v = notes.readNoteView(target)
+        view = v
+        if (dragId == null) {
+            items.clear()
+            items.addAll(v.blocks)
+        }
+    }
+
+    LaunchedEffect(target) {
+        items.clear()
+        view = null
+    }
+    // Refresh at once when the app saved something, and whenever the file changes (Obsidian too).
+    LaunchedEffect(target, notes.extracts, notes.lists) { reload() }
+    LaunchedEffect(target) {
+        var last = notes.noteStamp(target)
+        while (true) {
+            delay(800)
+            val now = notes.noteStamp(target)
+            if (now != last) {
+                last = now
+                reload()
+            }
+        }
+    }
+
+    /** The layout reflects the current order of [items] (after a swap it takes a frame to catch up). */
+    fun layoutInSync(): Boolean {
+        val info = listState.layoutInfo.visibleItemsInfo
+        if (info.isEmpty()) return false
+        val first = info.first().index
+        return info.withIndex().all { (k, row) -> items.getOrNull(first + k)?.id == row.key }
+    }
+
+    fun swapIfNeeded() {
+        val id = dragId ?: return
+        if (!layoutInSync()) return
+        val info = listState.layoutInfo.visibleItemsInfo
+        val me = info.firstOrNull { it.key == id } ?: return
+        val centre = dragStart + dragTotal + me.size / 2f
+        val other = info.firstOrNull { it.key != id && centre >= it.offset && centre <= it.offset + it.size } ?: return
+        val from = items.indexOfFirst { it.id == id }
+        val to = items.indexOfFirst { it.id == other.key }
+        if (from < 0 || to < 0 || from == to) return
+        items.add(to, items.removeAt(from))
+    }
+
+    fun commit(ids: List<String>) {
+        scope.launch {
+            notes.arrange(target, ids).onFailure { e -> onMessage("Could not move: ${e.message}") }
+            reload()
+        }
+    }
+
+    fun finishDrag() {
+        val before = view?.blocks?.map { it.id }
+        val ids = items.map { it.id }
+        dragId = null
+        dragTotal = 0f
+        if (before != null && before != ids) commit(ids) else scope.launch { reload() }
+    }
+
+    fun moveTo(id: String, to: Int) {
+        val from = items.indexOfFirst { it.id == id }
+        if (from < 0) return
+        val target0 = to.coerceIn(0, items.size - 1)
+        if (target0 == from) return
+        items.add(target0, items.removeAt(from))
+        commit(items.map { it.id })
+    }
+
+    // While a row is held near the top or bottom edge, the list scrolls.
+    LaunchedEffect(dragId) {
+        val id = dragId ?: return@LaunchedEffect
+        while (true) {
+            val me = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }
+            if (me != null) {
+                val c = dragStart + dragTotal + me.size / 2f
+                if (c < listState.layoutInfo.viewportStartOffset + edge) listState.scrollBy(-14f)
+                else if (c > listState.layoutInfo.viewportEndOffset - edge) listState.scrollBy(14f)
+            }
+            swapIfNeeded()
+            delay(16)
+        }
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 3.dp,
+        shadowElevation = 8.dp,
+    ) {
+        Column(Modifier.navigationBarsPadding()) {
+            Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TargetChip(view?.title ?: "Note", topics, target, onTarget)
+                Text(
+                    if (items.size == 1) "1 block" else "${items.size} blocks",
+                    modifier = Modifier.padding(start = 10.dp).weight(1f),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val path = view?.path
+                IconButton(onClick = { path?.let(onOpenNote) }, enabled = path != null) { Icon(Icons.OpenInNew, "Open in Obsidian") }
+                IconButton(onClick = onTall) { Icon(if (tall) Icons.KeyboardArrowDown else Icons.KeyboardArrowUp, if (tall) "Smaller" else "Taller") }
+                IconButton(onClick = onClose) { Icon(Icons.Close, "Close the note view") }
+            }
+            if (items.isEmpty()) {
+                Text(
+                    if (view == null) "Loading…" else "Nothing in this note yet. Extract some text and it appears here.",
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f, fill = true),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                itemsIndexed(items, key = { _, b -> b.id }) { index, block ->
+                    val dragging = dragId == block.id
+                    val rowModifier = if (dragging) {
+                        Modifier.zIndex(1f).graphicsLayer {
+                            val now = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == block.id }?.offset?.toFloat() ?: dragStart
+                            translationY = dragStart + dragTotal - now
+                        }
+                    } else {
+                        Modifier.animateItem(fadeInSpec = null, placementSpec = tween(160), fadeOutSpec = null)
+                    }
+                    BlockRow(
+                        block = block,
+                        index = index,
+                        count = items.size,
+                        dragging = dragging,
+                        modifier = rowModifier,
+                        handle = Modifier.pointerInput(block.id) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    dragStart = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == block.id }?.offset?.toFloat() ?: 0f
+                                    dragTotal = 0f
+                                    dragId = block.id
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragTotal += amount.y
+                                    swapIfNeeded()
+                                },
+                                onDragEnd = { finishDrag() },
+                                onDragCancel = { finishDrag() },
+                            )
+                        },
+                        onMoveTo = { to -> moveTo(block.id, to) },
+                        onShow = { onShow(block.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TargetChip(title: String, topics: List<TopicRecord>, target: String, onTarget: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(
+            onClick = { menu = true },
+            label = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 190.dp)) },
+            trailingIcon = { Icon(Icons.KeyboardArrowDown, null, Modifier.size(18.dp)) },
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("This PDF's note") }, onClick = {
+                menu = false
+                onTarget("")
+            })
+            topics.forEach { t ->
+                DropdownMenuItem(text = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = {
+                    menu = false
+                    onTarget(t.id)
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockRow(
+    block: NoteBlock,
+    index: Int,
+    count: Int,
+    dragging: Boolean,
+    modifier: Modifier,
+    handle: Modifier,
+    onMoveTo: (Int) -> Unit,
+    onShow: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = if (dragging) colors.surfaceContainerHighest else colors.surfaceContainer,
+        tonalElevation = if (dragging) 6.dp else 0.dp,
+        shadowElevation = if (dragging) 8.dp else 0.dp,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = block.mine && !dragging, onClick = onShow).padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(handle.size(44.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.DragHandle, "Hold and drag to move", tint = colors.onSurfaceVariant)
+            }
+            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                if (!block.mine) {
+                    Text(
+                        "From ${block.source}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall, color = colors.tertiary,
+                    )
+                }
+                Text(
+                    block.text.ifBlank { "(empty)" }, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (block.mine) colors.onSurface else colors.onSurfaceVariant,
+                )
+                if (block.edited) {
+                    Text("edited in Obsidian", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.MoreVert, "More") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Move to top") }, enabled = index > 0, onClick = {
+                        menu = false
+                        onMoveTo(0)
+                    })
+                    DropdownMenuItem(text = { Text("Move up") }, enabled = index > 0, onClick = {
+                        menu = false
+                        onMoveTo(index - 1)
+                    })
+                    DropdownMenuItem(text = { Text("Move down") }, enabled = index < count - 1, onClick = {
+                        menu = false
+                        onMoveTo(index + 1)
+                    })
+                    DropdownMenuItem(text = { Text("Move to bottom") }, enabled = index < count - 1, onClick = {
+                        menu = false
+                        onMoveTo(count - 1)
+                    })
+                    if (block.mine) {
+                        DropdownMenuItem(text = { Text("Show in the PDF") }, onClick = {
+                            menu = false
+                            onShow()
+                        })
+                    }
+                }
+            }
+        }
+    }
+}

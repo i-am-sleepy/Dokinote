@@ -269,6 +269,51 @@ object NoteMarkdown {
         return Upsert(head + "\n\n" + r.full + "\n", Outcome.INSERTED)
     }
 
+    // ------------------------------------------------------------------ arranging
+
+    /**
+     * Rearranges the managed blocks to follow [ids] (ids not in the note are ignored, blocks not listed keep their relative
+     * order after the listed ones). A block travels with the free text written below it, up to the next block, so a comment
+     * typed under an extract stays with it; the text above the first block (frontmatter, title, intro) stays on top.
+     * The note is returned unchanged when the order already matches or when block ids repeat (not safe to rearrange).
+     */
+    fun reorder(note: String, ids: List<String>): String {
+        val blocks = parseBlocks(note)
+        if (blocks.size < 2) return note
+        val present = blocks.map { it.id }
+        if (present.toSet().size != present.size) return note
+        val listed = ids.filter { it in present }.distinct()
+        val rest = present.filter { it !in listed }
+        val full = listed + rest
+        if (full == present) return note
+        val chunk = HashMap<String, String>()
+        for ((k, b) in blocks.withIndex()) {
+            val end = if (k + 1 < blocks.size) blocks[k + 1].start else note.length
+            chunk[b.id] = note.substring(b.start, end).trimEnd('\n', '\r')
+        }
+        val sb = StringBuilder()
+        val head = note.substring(0, blocks[0].start).trimEnd('\n', '\r')
+        if (head.isNotEmpty()) sb.append(head).append("\n\n")
+        for ((k, id) in full.withIndex()) {
+            sb.append(chunk.getValue(id))
+            sb.append(if (k == full.size - 1) "\n" else "\n\n")
+        }
+        return sb.toString()
+    }
+
+    private val docLink = Regex("dokinote://open\\?doc=([^&)\\s]+)")
+
+    /** The document a block's page link points to, or null (a block without a link). */
+    fun docOf(body: String): String? = docLink.find(body)?.groupValues?.get(1)
+
+    /** A short plain-text look at a block for lists: no block id, no callout marker, links reduced to their label. */
+    fun preview(body: String): String = body.replace("\r\n", "\n").lines()
+        .joinToString("\n") { it.removePrefix("> ").removePrefix(">").removePrefix("[!quote] ") }
+        .replace(Regex("\\[([^\\]]*)]\\(dokinote://[^)]*\\)"), "[$1]")
+        .replace(Regex("\\s*\\^dk-[A-Za-z0-9]+\\s*$"), "")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+
     /**
      * Removes the block of [id] (and one blank line after it). Null when it is missing, or when the user edited it and
      * [force] is false (a deletion the user asked for in the app passes force = true and keeps a copy of the edit).

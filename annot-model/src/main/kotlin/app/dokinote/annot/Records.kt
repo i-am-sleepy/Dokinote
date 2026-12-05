@@ -192,6 +192,8 @@ data class DocRecord(
     val extra: Map<String, Any?> = emptyMap(),
     /** The user switched notes off for this PDF: no Extract button, nothing is written to the vault. */
     val noNotes: Boolean = false,
+    /** Block order of this PDF's own note as the user last arranged it in the app (annotation ids); empty = never arranged. */
+    val order: List<String> = emptyList(),
 ) {
     fun toJson(): Map<String, Any?> {
         val m = LinkedHashMap<String, Any?>()
@@ -204,6 +206,7 @@ data class DocRecord(
         m["note"] = note
         m["createdAt"] = createdAt
         if (noNotes) m["noNotes"] = true
+        if (order.isNotEmpty()) m["order"] = order
         for ((k, v) in extra) m[k] = v
         return m
     }
@@ -211,7 +214,7 @@ data class DocRecord(
     fun toJsonText(): String = Json.write(toJson())
 
     companion object {
-        private val known = setOf("schema", "id", "title", "fingerprint", "pages", "paths", "note", "createdAt", "noNotes")
+        private val known = setOf("schema", "id", "title", "fingerprint", "pages", "paths", "note", "createdAt", "noNotes", "order")
 
         @Suppress("UNCHECKED_CAST")
         fun fromJson(m: Map<String, Any?>): DocRecord = DocRecord(
@@ -223,6 +226,7 @@ data class DocRecord(
             note = m["note"] as? String ?: "",
             createdAt = m["createdAt"] as? String ?: "",
             noNotes = m["noNotes"] as? Boolean ?: false,
+            order = (m["order"] as? List<Any?>).orEmpty().mapNotNull { it as? String },
             extra = m.filterKeys { it !in known },
         )
 
@@ -240,6 +244,8 @@ data class TopicRecord(
     val file: String = "",
     val createdAt: String = Ids.now(),
     val extra: Map<String, Any?> = emptyMap(),
+    /** Block order of the note as the user last arranged it in the app (annotation ids of every PDF); empty = never arranged. */
+    val order: List<String> = emptyList(),
 ) {
     fun toJson(): Map<String, Any?> {
         val m = LinkedHashMap<String, Any?>()
@@ -248,6 +254,7 @@ data class TopicRecord(
         m["title"] = title
         m["file"] = file
         m["createdAt"] = createdAt
+        if (order.isNotEmpty()) m["order"] = order
         for ((k, v) in extra) m[k] = v
         return m
     }
@@ -255,7 +262,7 @@ data class TopicRecord(
     fun toJsonText(): String = Json.write(toJson())
 
     companion object {
-        private val known = setOf("schema", "id", "title", "file", "createdAt")
+        private val known = setOf("schema", "id", "title", "file", "createdAt", "order")
 
         fun fromJson(m: Map<String, Any?>) = TopicRecord(
             id = (m["id"] as? String)?.takeIf { it.isNotEmpty() } ?: throw Json.JsonException("Topic without id"),
@@ -263,6 +270,7 @@ data class TopicRecord(
             file = m["file"] as? String ?: "",
             createdAt = m["createdAt"] as? String ?: "",
             extra = m.filterKeys { it !in known },
+            order = (m["order"] as? List<*>).orEmpty().mapNotNull { it as? String },
         )
     }
 }

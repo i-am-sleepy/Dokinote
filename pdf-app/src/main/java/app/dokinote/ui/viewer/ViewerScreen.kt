@@ -18,6 +18,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -189,6 +192,33 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         }
     }
 
+    // Note view: the note under the PDF, live, with drag reordering.
+    var noteOpen by rememberSaveable { mutableStateOf(false) }
+    var noteTall by rememberSaveable { mutableStateOf(false) }
+    var noteTarget by rememberSaveable { mutableStateOf("") }
+    fun toggleNote() {
+        if (noteOpen) {
+            noteOpen = false
+        } else if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
+            pickingVault = true
+        } else {
+            val wanted = if (brush.on) brush.target else prefs.lastTopic
+            noteTarget = wanted.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
+            noteOpen = true
+        }
+    }
+    // While brushing, the note view follows the note the brush paints into.
+    LaunchedEffect(brush.target, brush.on) { if (noteOpen && brush.on) noteTarget = brush.target }
+    fun openNote(rel: String) {
+        val vault = File(prefs.vaultPath).name
+        val uri = Uri.parse("obsidian://open?vault=" + Uri.encode(vault) + "&file=" + Uri.encode(rel.removeSuffix(".md")))
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Obsidian did not open (is it installed?)", Toast.LENGTH_LONG).show()
+        }
+    }
+
     // Immersive reading: the system bars follow the app bars.
     val root = LocalView.current
     val window = context.activity()?.window
@@ -218,6 +248,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     BackHandler(enabled = search.open) { closeSearch() }
     BackHandler(enabled = selecting && !search.open) { view?.clearSelection() }
     BackHandler(enabled = brush.on && !selecting && !search.open) { brush.on = false }
+    BackHandler(enabled = noteOpen && !brush.on && !selecting && !search.open) { noteOpen = false }
 
     fun copySelection() {
         val text = view?.selectedText() ?: return
@@ -298,147 +329,174 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     val backdrop = if (prefs.pageTheme == PageTheme.NIGHT) Color(0xFF181818) else colors.surfaceContainerHighest
     val grouped = remember(search.hits) { search.hits.groupBy { it.page } }
 
-    Box(Modifier.fillMaxSize()) {
-        AndroidView(
-            factory = { ctx ->
-                DocumentView(ctx).also { v ->
-                    v.onPageChanged = { page = it }
-                    v.onPositionChanged = {
-                        model.page = it.page
-                        model.offset = it.offset
+    Column(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .then(if (noteOpen) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    DocumentView(ctx).also { v ->
+                        v.onPageChanged = { page = it }
+                        v.onPositionChanged = {
+                            model.page = it.page
+                            model.offset = it.offset
+                        }
+                        v.onTap = { point, x -> tapped(v, point, x) }
+                        v.onSelectionChanged = { selecting = it }
+                        v.onBrush = { data -> splashes.trySend(brush.splash(data)) }
+                        v.scrollMode = prefs.scrollMode
+                        v.setDocument(session, DocPosition(model.page, model.offset))
+                        view = v
                     }
-                    v.onTap = { point, x -> tapped(v, point, x) }
-                    v.onSelectionChanged = { selecting = it }
-                    v.onBrush = { data -> splashes.trySend(brush.splash(data)) }
+                },
+                modifier = Modifier.fillMaxSize(),
+                update = { v ->
+                    v.backdrop = backdrop.toArgb()
+                    v.setAccent(colors.primary.toArgb(), colors.onPrimary.toArgb())
+                    v.pageTheme = prefs.pageTheme
+                    v.sharp = prefs.sharpRendering
+                    v.keepScreenOn = prefs.keepScreenOn
+                    v.setReadingInsets(topHeight, bottomHeight)
                     v.scrollMode = prefs.scrollMode
-                    v.setDocument(session, DocPosition(model.page, model.offset))
-                    view = v
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-            update = { v ->
-                v.backdrop = backdrop.toArgb()
-                v.setAccent(colors.primary.toArgb(), colors.onPrimary.toArgb())
-                v.pageTheme = prefs.pageTheme
-                v.sharp = prefs.sharpRendering
-                v.keepScreenOn = prefs.keepScreenOn
-                v.setReadingInsets(topHeight, bottomHeight)
-                v.scrollMode = prefs.scrollMode
-                v.setHighlights(grouped, search.active)
-                v.setExtractions(marks)
-                v.brushing = brush.painting && !search.open && !selecting
-                v.brushInset = stackHeight.toFloat()
-            },
-        )
-
-        AnimatedVisibility(
-            visible = showBars,
-            modifier = Modifier.align(Alignment.TopCenter),
-            enter = slideInVertically { -it } + fadeIn(),
-            exit = slideOutVertically { -it } + fadeOut(),
-        ) {
-            Box(Modifier.onSizeChanged { if (it.height > topHeight) topHeight = it.height }) {
-                if (search.open) {
-                    SearchBar(search, onClose = { closeSearch() }, onStep = { stepMatch(it) })
-                } else {
-                    ViewerTopBar(
-                        title = model.ref.name,
-                        subtitle = "Page ${page + 1} of $pages",
-                        onBack = onBack,
-                        onSearch = { search.open = true },
-                        onJump = { panel = Panel.JUMP },
-                        onShare = { DocActions.share(context, session.file, model.ref.name) },
-                        onPrint = { context.activity()?.let { DocActions.print(it, session.file, model.ref.name) } },
-                        onDetails = { panel = Panel.DETAILS },
-                        extractCount = notes.extracts.size,
-                        onExtracts = { panel = Panel.EXTRACTS },
-                    )
-                }
-            }
-        }
-
-        Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { stackHeight = it.height }) {
-            AnimatedVisibility(
-                visible = brush.on && !search.open && !selecting,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-            ) {
-                BrushRibbon(
-                    state = brush,
-                    topics = notes.topics,
-                    padBottom = !chrome,
-                    onNewTopic = { title ->
-                        scope.launch {
-                            notes.newTopic(title)
-                                .onSuccess { id -> brush.target = id }
-                                .onFailure { e -> Toast.makeText(context, "Could not create the topic: ${e.message}", Toast.LENGTH_LONG).show() }
-                        }
-                    },
-                    onUndo = {
-                        if (brush.done.isNotEmpty()) {
-                            val id = brush.done.removeAt(brush.done.lastIndex)
-                            scope.launch { report(notes.delete(id)) }
-                        }
-                    },
-                    onClose = { brush.on = false },
-                )
-            }
-            AnimatedVisibility(
-                visible = chrome && !search.open && !selecting,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-            ) {
-                Box(Modifier.onSizeChanged { if (it.height > bottomHeight) bottomHeight = it.height }) {
-                    ViewerBottomBar(
-                        prefs = prefs,
-                        page = page,
-                        pages = pages,
-                        onScrub = { view?.goToPage(it) },
-                        onContents = { panel = Panel.CONTENTS },
-                        onOptions = { panel = Panel.OPTIONS },
-                        brushOn = brush.on,
-                        onBrush = { toggleBrush() },
-                    )
-                }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = selecting,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
-            SelectionBar(
-                canExtract = notes.enabled,
-                onCopy = { copySelection() },
-                onExtract = { startExtract() },
-                onParagraph = { view?.selectParagraph() },
-                onPage = { view?.selectWholePage() },
-                onClose = { view?.clearSelection() },
+                    v.setHighlights(grouped, search.active)
+                    v.setExtractions(marks)
+                    v.brushing = brush.painting && !search.open && !selecting
+                    v.brushInset = stackHeight.toFloat()
+                },
             )
-        }
 
-        // Page number while reading with the bars hidden.
-        var pill by remember { mutableStateOf(false) }
-        LaunchedEffect(page) {
-            pill = true
-            delay(1200)
-            pill = false
-        }
-        AnimatedVisibility(
-            visible = pill && !showBars && !brush.on,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            Surface(shape = CircleShape, color = colors.inverseSurface.copy(alpha = 0.88f)) {
-                Text(
-                    "${page + 1} / $pages", color = colors.inverseOnSurface,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            AnimatedVisibility(
+                visible = showBars,
+                modifier = Modifier.align(Alignment.TopCenter),
+                enter = slideInVertically { -it } + fadeIn(),
+                exit = slideOutVertically { -it } + fadeOut(),
+            ) {
+                Box(Modifier.onSizeChanged { if (it.height > topHeight) topHeight = it.height }) {
+                    if (search.open) {
+                        SearchBar(search, onClose = { closeSearch() }, onStep = { stepMatch(it) })
+                    } else {
+                        ViewerTopBar(
+                            title = model.ref.name,
+                            subtitle = "Page ${page + 1} of $pages",
+                            onBack = onBack,
+                            onSearch = { search.open = true },
+                            onJump = { panel = Panel.JUMP },
+                            onShare = { DocActions.share(context, session.file, model.ref.name) },
+                            onPrint = { context.activity()?.let { DocActions.print(it, session.file, model.ref.name) } },
+                            onDetails = { panel = Panel.DETAILS },
+                            extractCount = notes.extracts.size,
+                            onExtracts = { panel = Panel.EXTRACTS },
+                            onNoteView = { toggleNote() },
+                        )
+                    }
+                }
+            }
+
+            Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { stackHeight = it.height }) {
+                AnimatedVisibility(
+                    visible = brush.on && !search.open && !selecting,
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                ) {
+                    BrushRibbon(
+                        state = brush,
+                        topics = notes.topics,
+                        padBottom = !chrome,
+                        noteOpen = noteOpen,
+                        onNoteView = { toggleNote() },
+                        onNewTopic = { title ->
+                            scope.launch {
+                                notes.newTopic(title)
+                                    .onSuccess { id -> brush.target = id }
+                                    .onFailure { e -> Toast.makeText(context, "Could not create the topic: ${e.message}", Toast.LENGTH_LONG).show() }
+                            }
+                        },
+                        onUndo = {
+                            if (brush.done.isNotEmpty()) {
+                                val id = brush.done.removeAt(brush.done.lastIndex)
+                                scope.launch { report(notes.delete(id)) }
+                            }
+                        },
+                        onClose = { brush.on = false },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = chrome && !search.open && !selecting,
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                ) {
+                    Box(Modifier.onSizeChanged { if (it.height > bottomHeight) bottomHeight = it.height }) {
+                        ViewerBottomBar(
+                            prefs = prefs,
+                            page = page,
+                            pages = pages,
+                            onScrub = { view?.goToPage(it) },
+                            onContents = { panel = Panel.CONTENTS },
+                            onOptions = { panel = Panel.OPTIONS },
+                            brushOn = brush.on,
+                            onBrush = { toggleBrush() },
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = selecting,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                SelectionBar(
+                    canExtract = notes.enabled,
+                    onCopy = { copySelection() },
+                    onExtract = { startExtract() },
+                    onParagraph = { view?.selectParagraph() },
+                    onPage = { view?.selectWholePage() },
+                    onClose = { view?.clearSelection() },
                 )
             }
+
+            // Page number while reading with the bars hidden.
+            var pill by remember { mutableStateOf(false) }
+            LaunchedEffect(page) {
+                pill = true
+                delay(1200)
+                pill = false
+            }
+            AnimatedVisibility(
+                visible = pill && !showBars && !brush.on,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Surface(shape = CircleShape, color = colors.inverseSurface.copy(alpha = 0.88f)) {
+                    Text(
+                        "${page + 1} / $pages", color = colors.inverseOnSurface,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        if (noteOpen) {
+            NotePanel(
+                notes = notes,
+                topics = notes.topics,
+                target = noteTarget,
+                onTarget = { noteTarget = it },
+                tall = noteTall,
+                onTall = { noteTall = !noteTall },
+                onShow = { id ->
+                    val a = notes.extracts.firstOrNull { it.id == id }
+                        ?: notes.lists.firstOrNull { it.id == id }?.items?.firstOrNull()?.let { first -> notes.extracts.firstOrNull { it.id == first.ref } }
+                    a?.anchor?.let { view?.flash(it.page - 1, it.quads) }
+                },
+                onOpenNote = { rel -> openNote(rel) },
+                onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
+                onClose = { noteOpen = false },
+                modifier = Modifier.weight(if (noteTall) 1.5f else 0.75f),
+            )
         }
     }
 
@@ -466,15 +524,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             onEdit = { id, role, note, level -> scope.launch { report(notes.edit(id, role, note, level)) } },
             onRename = { id, title -> scope.launch { report(notes.rename(id, title)) } },
             onMove = { id, ref, delta -> scope.launch { report(notes.move(id, ref, delta)) } },
-            onOpenNote = { rel ->
-                val vault = File(prefs.vaultPath).name
-                val uri = Uri.parse("obsidian://open?vault=" + Uri.encode(vault) + "&file=" + Uri.encode(rel.removeSuffix(".md")))
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                } catch (_: Exception) {
-                    Toast.makeText(context, "Obsidian did not open (is it installed?)", Toast.LENGTH_LONG).show()
-                }
-            },
+            onOpenNote = { rel -> openNote(rel) },
             onEnabled = { on ->
                 scope.launch {
                     notes.setEnabled(on).onFailure {

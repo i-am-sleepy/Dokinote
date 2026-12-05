@@ -150,6 +150,9 @@ class VaultStore(val root: File) {
      */
     fun save(doc: DocRecord, pdfName: String, changed: List<Annotation>): Saved {
         val withNote = if (changed.any { it.topic.isEmpty() && !it.deleted }) ensureNote(doc, pdfName) else doc
+        // A PDF whose first extracts all go to topic notes has no own note, so its record must be written here: without it
+        // the PDF is not found again (fingerprint) and links from the notes cannot open it.
+        if (!docFile(withNote.id).isFile) writeDoc(withNote)
         for (a in changed) writeAnnotation(a)
         val all = readAnnotations(withNote.id).associateBy { it.id }
         val outcomes = LinkedHashMap<String, Outcome>()
@@ -255,6 +258,80 @@ class VaultStore(val root: File) {
         if (tidy == text) return false
         writeAtomic(note, tidy)
         return true
+    }
+
+    // ------------------------------------------------------------------ arranging a note
+
+    /** The note a view shows: the document's own note ([topicId] empty) or a topic note. Null when it has no file yet. */
+    fun noteFileOf(doc: DocRecord?, topicId: String): File? =
+        if (topicId.isEmpty()) doc?.let { noteFile(it) }
+        else readTopic(topicId)?.file?.takeIf { it.isNotEmpty() }?.let { File(root, it) }
+
+    /** Changes whenever the note file does (touch or size), for cheap polling. 0 while there is no file. */
+    fun noteStamp(doc: DocRecord?, topicId: String): Long {
+        val f = noteFileOf(doc, topicId)?.takeIf { it.isFile } ?: return 0L
+        return f.lastModified() * 31 + f.length()
+    }
+
+    /** One managed block as the Note view lists it. [docId] is the PDF its page link points to ("" when none). */
+    class NoteBlockInfo(val id: String, val text: String, val docId: String, val page: Int, val edited: Boolean)
+
+    /** The blocks of a note in file order. */
+    fun readNoteBlocks(doc: DocRecord?, topicId: String): List<NoteBlockInfo> {
+        val f = noteFileOf(doc, topicId)?.takeIf { it.isFile } ?: return emptyList()
+        return NoteMarkdown.parseBlocks(f.readText(Charsets.UTF_8)).map { b ->
+            NoteBlockInfo(
+                b.id, NoteMarkdown.preview(b.body), NoteMarkdown.docOf(b.body).orEmpty(), b.page,
+                NoteMarkdown.bodyHash(b.body) != b.hash,
+            )
+        }
+    }
+
+    /** Title of a document in this vault, for labelling blocks from other PDFs. */
+    fun docTitle(id: String): String = readDoc(id)?.title.orEmpty()
+
+    /**
+     * Puts the blocks of a note file in the order of [ids] (see [NoteMarkdown.reorder]). Returns the full order now in the
+     * file. The file is read again just before writing; if it changed meanwhile the arrangement is redone once.
+     */
+    private fun arrangeFile(f: File, ids: List<String>): List<String> {
+        var attempt = 0
+        while (true) {
+            val before = f.lastModified() to f.length()
+            val text = f.readText(Charsets.UTF_8)
+            val moved = NoteMarkdown.reorder(text, ids)
+            if (moved == text) return NoteMarkdown.parseBlocks(text).map { it.id }
+            val now = f.lastModified() to f.length()
+            if (now != before && attempt == 0) {
+                attempt++
+                continue
+            }
+            writeAtomic(f, moved)
+            return NoteMarkdown.parseBlocks(moved).map { it.id }
+        }
+    }
+
+    /**
+     * Arranges a note: the blocks follow [ids], and the resulting full order is recorded in the note's record (the topic, or
+     * the document for its own note). Returns the document record, which changes only for an own note.
+     */
+    fun reorder(doc: DocRecord, topicId: String, ids: List<String>): DocRecord {
+        if (topicId.isNotEmpty()) {
+            reorderTopic(topicId, ids)
+            return doc
+        }
+        val f = noteFile(doc)?.takeIf { it.isFile } ?: return doc
+        val full = arrangeFile(f, ids)
+        if (doc.order == full) return doc
+        return doc.copy(order = full).also { writeDoc(it) }
+    }
+
+    /** Arranges a topic note (also usable by a PDF that has no record of its own yet). */
+    fun reorderTopic(topicId: String, ids: List<String>) {
+        val topic = readTopic(topicId) ?: return
+        val f = topic.file.takeIf { it.isNotEmpty() }?.let { File(root, it) }?.takeIf { it.isFile } ?: return
+        val full = arrangeFile(f, ids)
+        if (topic.order != full) writeTopic(topic.copy(order = full))
     }
 
     // ------------------------------------------------------------------ helpers

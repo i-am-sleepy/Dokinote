@@ -133,6 +133,8 @@ fun BrushRibbon(
     state: BrushState,
     topics: List<TopicRecord>,
     padBottom: Boolean,
+    noteOpen: Boolean,
+    onNoteView: () -> Unit,
     onNewTopic: (String) -> Unit,
     onUndo: () -> Unit,
     onClose: () -> Unit,
@@ -170,6 +172,7 @@ fun BrushRibbon(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 NoteChip(state, topics, onNewTopic)
+                FilterChip(selected = noteOpen, onClick = onNoteView, label = { Text("Live note") })
                 val k = state.kind
                 if (k == BrushKind.SCROLL) {
                     Text(

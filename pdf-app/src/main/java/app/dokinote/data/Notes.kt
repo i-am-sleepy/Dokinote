@@ -49,6 +49,12 @@ object ExtractDefaults {
  * Notes of one open document: finds its record in the vault, keeps its extracts (for the viewer overlay) and saves new
  * ones. All vault work runs on the IO dispatcher, one operation at a time.
  */
+/** One block of a note as the Note view lists it. [source] names the other PDF a block comes from ("" = this PDF). */
+class NoteBlock(val id: String, val text: String, val source: String, val mine: Boolean, val page: Int, val edited: Boolean)
+
+/** A note as the Note view shows it: title, file path (relative to the vault, null until written) and blocks in file order. */
+class NoteView(val title: String, val path: String?, val blocks: List<NoteBlock>)
+
 class DocNotes(private val session: DocSession, private val name: String, private val path: String?, private val prefs: Prefs) {
     /** Live extracts of this document, for the overlay and the list picker. */
     var extracts by mutableStateOf<List<Annotation>>(emptyList())
@@ -189,6 +195,59 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                 val t = s.newTopic(title)
                 topics = s.listTopics()
                 Result.success(t.id)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    /** The blocks of this PDF's own note ([topicId] empty) or of a topic note, in the order of the file. */
+    suspend fun readNoteView(topicId: String): NoteView = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val own = "This PDF's note"
+            try {
+                val s = store() ?: return@withContext NoteView(if (topicId.isEmpty()) own else topicTitle(topicId) ?: "Topic", null, emptyList())
+                val d = doc
+                val title = if (topicId.isEmpty()) noteTitle ?: own else topicTitle(topicId) ?: "Topic"
+                val path = if (topicId.isEmpty()) d?.note?.takeIf { it.isNotEmpty() } else s.readTopic(topicId)?.file?.takeIf { it.isNotEmpty() }
+                val titles = HashMap<String, String>()
+                val blocks = s.readNoteBlocks(d, topicId).map { b ->
+                    val mine = b.docId.isEmpty() || b.docId == d?.id
+                    val source = if (mine) "" else titles.getOrPut(b.docId) { s.docTitle(b.docId).ifBlank { "Another PDF" } }
+                    NoteBlock(b.id, b.text, source, mine, b.page, b.edited)
+                }
+                NoteView(title, path, blocks)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NoteView(if (topicId.isEmpty()) own else topicTitle(topicId) ?: "Topic", null, emptyList())
+            }
+        }
+    }
+
+    /** Changes when the note file changes (also when Obsidian edits it); 0 while there is no file. Cheap enough to poll. */
+    suspend fun noteStamp(topicId: String): Long = withContext(Dispatchers.IO) {
+        try {
+            store()?.noteStamp(doc, topicId) ?: 0L
+        } catch (e: Exception) {
+            0L
+        }
+    }
+
+    /** Puts the blocks of a note in the order of [ids] (every block of the note, from every PDF) and records that order in the vault. */
+    suspend fun arrange(topicId: String, ids: List<String>): Result<String> = lock.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val s = store() ?: return@withContext Result.failure(IllegalStateException("No vault folder is set"))
+                if (topicId.isEmpty()) {
+                    val d = doc ?: return@withContext Result.failure(IllegalStateException("Nothing was extracted from this PDF yet"))
+                    doc = s.reorder(d, "", ids)
+                } else {
+                    s.reorderTopic(topicId, ids)
+                }
+                Result.success("Done")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
