@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -330,155 +331,159 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     val backdrop = if (prefs.pageTheme == PageTheme.NIGHT) Color(0xFF181818) else colors.surfaceContainerHighest
     val grouped = remember(search.hits) { search.hits.groupBy { it.page } }
 
+    // Declared outside the Column so that AnimatedVisibility inside is not resolved against ColumnScope.
+    val screen: @Composable BoxScope.() -> Unit = {
+        AndroidView(
+            factory = { ctx ->
+                DocumentView(ctx).also { v ->
+                    v.onPageChanged = { page = it }
+                    v.onPositionChanged = {
+                        model.page = it.page
+                        model.offset = it.offset
+                    }
+                    v.onTap = { point, x -> tapped(v, point, x) }
+                    v.onSelectionChanged = { selecting = it }
+                    v.onBrush = { data -> splashes.trySend(brush.splash(data)) }
+                    v.scrollMode = prefs.scrollMode
+                    v.setDocument(session, DocPosition(model.page, model.offset))
+                    view = v
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            update = { v ->
+                v.backdrop = backdrop.toArgb()
+                v.setAccent(colors.primary.toArgb(), colors.onPrimary.toArgb())
+                v.pageTheme = prefs.pageTheme
+                v.sharp = prefs.sharpRendering
+                v.keepScreenOn = prefs.keepScreenOn
+                v.setReadingInsets(topHeight, bottomHeight)
+                v.scrollMode = prefs.scrollMode
+                v.setHighlights(grouped, search.active)
+                v.setExtractions(marks)
+                v.brushing = brush.painting && !search.open && !selecting
+                v.brushInset = stackHeight.toFloat()
+            },
+        )
+
+        AnimatedVisibility(
+            visible = showBars,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = slideInVertically { -it } + fadeIn(),
+            exit = slideOutVertically { -it } + fadeOut(),
+        ) {
+            Box(Modifier.onSizeChanged { if (it.height > topHeight) topHeight = it.height }) {
+                if (search.open) {
+                    SearchBar(search, onClose = { closeSearch() }, onStep = { stepMatch(it) })
+                } else {
+                    ViewerTopBar(
+                        title = model.ref.name,
+                        subtitle = "Page ${page + 1} of $pages",
+                        onBack = onBack,
+                        onSearch = { search.open = true },
+                        onJump = { panel = Panel.JUMP },
+                        onShare = { DocActions.share(context, session.file, model.ref.name) },
+                        onPrint = { context.activity()?.let { DocActions.print(it, session.file, model.ref.name) } },
+                        onDetails = { panel = Panel.DETAILS },
+                        extractCount = notes.extracts.size,
+                        onExtracts = { panel = Panel.EXTRACTS },
+                        onNoteView = { toggleNote() },
+                    )
+                }
+            }
+        }
+
+        Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { stackHeight = it.height }) {
+            AnimatedVisibility(
+                visible = brush.on && !search.open && !selecting,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                BrushRibbon(
+                    state = brush,
+                    topics = notes.topics,
+                    padBottom = !chrome,
+                    noteOpen = noteOpen,
+                    onNoteView = { toggleNote() },
+                    onNewTopic = { title ->
+                        scope.launch {
+                            notes.newTopic(title)
+                                .onSuccess { id -> brush.target = id }
+                                .onFailure { e -> Toast.makeText(context, "Could not create the topic: ${e.message}", Toast.LENGTH_LONG).show() }
+                        }
+                    },
+                    onUndo = {
+                        if (brush.done.isNotEmpty()) {
+                            val id = brush.done.removeAt(brush.done.lastIndex)
+                            scope.launch { report(notes.delete(id)) }
+                        }
+                    },
+                    onClose = { brush.on = false },
+                )
+            }
+            AnimatedVisibility(
+                visible = chrome && !search.open && !selecting,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                Box(Modifier.onSizeChanged { if (it.height > bottomHeight) bottomHeight = it.height }) {
+                    ViewerBottomBar(
+                        prefs = prefs,
+                        page = page,
+                        pages = pages,
+                        onScrub = { view?.goToPage(it) },
+                        onContents = { panel = Panel.CONTENTS },
+                        onOptions = { panel = Panel.OPTIONS },
+                        brushOn = brush.on,
+                        onBrush = { toggleBrush() },
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = selecting,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            SelectionBar(
+                canExtract = notes.enabled,
+                onCopy = { copySelection() },
+                onExtract = { startExtract() },
+                onParagraph = { view?.selectParagraph() },
+                onPage = { view?.selectWholePage() },
+                onClose = { view?.clearSelection() },
+            )
+        }
+
+        // Page number while reading with the bars hidden.
+        var pill by remember { mutableStateOf(false) }
+        LaunchedEffect(page) {
+            pill = true
+            delay(1200)
+            pill = false
+        }
+        AnimatedVisibility(
+            visible = pill && !showBars && !brush.on,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Surface(shape = CircleShape, color = colors.inverseSurface.copy(alpha = 0.88f)) {
+                Text(
+                    "${page + 1} / $pages", color = colors.inverseOnSurface,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Box(
             Modifier.weight(1f).fillMaxWidth()
                 .then(if (noteOpen) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    DocumentView(ctx).also { v ->
-                        v.onPageChanged = { page = it }
-                        v.onPositionChanged = {
-                            model.page = it.page
-                            model.offset = it.offset
-                        }
-                        v.onTap = { point, x -> tapped(v, point, x) }
-                        v.onSelectionChanged = { selecting = it }
-                        v.onBrush = { data -> splashes.trySend(brush.splash(data)) }
-                        v.scrollMode = prefs.scrollMode
-                        v.setDocument(session, DocPosition(model.page, model.offset))
-                        view = v
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-                update = { v ->
-                    v.backdrop = backdrop.toArgb()
-                    v.setAccent(colors.primary.toArgb(), colors.onPrimary.toArgb())
-                    v.pageTheme = prefs.pageTheme
-                    v.sharp = prefs.sharpRendering
-                    v.keepScreenOn = prefs.keepScreenOn
-                    v.setReadingInsets(topHeight, bottomHeight)
-                    v.scrollMode = prefs.scrollMode
-                    v.setHighlights(grouped, search.active)
-                    v.setExtractions(marks)
-                    v.brushing = brush.painting && !search.open && !selecting
-                    v.brushInset = stackHeight.toFloat()
-                },
-            )
-
-            AnimatedVisibility(
-                visible = showBars,
-                modifier = Modifier.align(Alignment.TopCenter),
-                enter = slideInVertically { -it } + fadeIn(),
-                exit = slideOutVertically { -it } + fadeOut(),
-            ) {
-                Box(Modifier.onSizeChanged { if (it.height > topHeight) topHeight = it.height }) {
-                    if (search.open) {
-                        SearchBar(search, onClose = { closeSearch() }, onStep = { stepMatch(it) })
-                    } else {
-                        ViewerTopBar(
-                            title = model.ref.name,
-                            subtitle = "Page ${page + 1} of $pages",
-                            onBack = onBack,
-                            onSearch = { search.open = true },
-                            onJump = { panel = Panel.JUMP },
-                            onShare = { DocActions.share(context, session.file, model.ref.name) },
-                            onPrint = { context.activity()?.let { DocActions.print(it, session.file, model.ref.name) } },
-                            onDetails = { panel = Panel.DETAILS },
-                            extractCount = notes.extracts.size,
-                            onExtracts = { panel = Panel.EXTRACTS },
-                            onNoteView = { toggleNote() },
-                        )
-                    }
-                }
-            }
-
-            Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { stackHeight = it.height }) {
-                AnimatedVisibility(
-                    visible = brush.on && !search.open && !selecting,
-                    enter = slideInVertically { it } + fadeIn(),
-                    exit = slideOutVertically { it } + fadeOut(),
-                ) {
-                    BrushRibbon(
-                        state = brush,
-                        topics = notes.topics,
-                        padBottom = !chrome,
-                        noteOpen = noteOpen,
-                        onNoteView = { toggleNote() },
-                        onNewTopic = { title ->
-                            scope.launch {
-                                notes.newTopic(title)
-                                    .onSuccess { id -> brush.target = id }
-                                    .onFailure { e -> Toast.makeText(context, "Could not create the topic: ${e.message}", Toast.LENGTH_LONG).show() }
-                            }
-                        },
-                        onUndo = {
-                            if (brush.done.isNotEmpty()) {
-                                val id = brush.done.removeAt(brush.done.lastIndex)
-                                scope.launch { report(notes.delete(id)) }
-                            }
-                        },
-                        onClose = { brush.on = false },
-                    )
-                }
-                AnimatedVisibility(
-                    visible = chrome && !search.open && !selecting,
-                    enter = slideInVertically { it } + fadeIn(),
-                    exit = slideOutVertically { it } + fadeOut(),
-                ) {
-                    Box(Modifier.onSizeChanged { if (it.height > bottomHeight) bottomHeight = it.height }) {
-                        ViewerBottomBar(
-                            prefs = prefs,
-                            page = page,
-                            pages = pages,
-                            onScrub = { view?.goToPage(it) },
-                            onContents = { panel = Panel.CONTENTS },
-                            onOptions = { panel = Panel.OPTIONS },
-                            brushOn = brush.on,
-                            onBrush = { toggleBrush() },
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = selecting,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-            ) {
-                SelectionBar(
-                    canExtract = notes.enabled,
-                    onCopy = { copySelection() },
-                    onExtract = { startExtract() },
-                    onParagraph = { view?.selectParagraph() },
-                    onPage = { view?.selectWholePage() },
-                    onClose = { view?.clearSelection() },
-                )
-            }
-
-            // Page number while reading with the bars hidden.
-            var pill by remember { mutableStateOf(false) }
-            LaunchedEffect(page) {
-                pill = true
-                delay(1200)
-                pill = false
-            }
-            AnimatedVisibility(
-                visible = pill && !showBars && !brush.on,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
-                enter = fadeIn(),
-                exit = fadeOut(),
-            ) {
-                Surface(shape = CircleShape, color = colors.inverseSurface.copy(alpha = 0.88f)) {
-                    Text(
-                        "${page + 1} / $pages", color = colors.inverseOnSurface,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            screen()
         }
         if (noteOpen) {
             NotePanel(
