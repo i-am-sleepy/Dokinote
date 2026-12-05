@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,12 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,17 +34,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dokinote.annot.Annotation
 import app.dokinote.data.DocNotes
-import app.dokinote.data.Prefs
 import app.dokinote.ui.Icons
-import app.dokinote.ui.SwitchRow
 
 /** One row of the panel: a plain extract, or a list / line / flow with its items. */
-private sealed class Entry(val page: Int, val offset: Int) {
+internal sealed class Entry(val page: Int, val offset: Int) {
     class Single(val a: Annotation) : Entry(a.anchor!!.page, a.anchor!!.start)
     class Group(val list: Annotation, val items: List<Annotation>, page: Int, offset: Int) : Entry(page, offset)
 }
 
-private sealed class Confirm {
+internal sealed class Confirm {
     class One(val a: Annotation) : Confirm()
     class Whole(val list: Annotation) : Confirm()
     object All : Confirm()
@@ -70,7 +65,7 @@ internal fun groupLabel(l: Annotation) = when (l.style) {
     else -> if (l.ordered) "Numbered list" else "List"
 }
 
-private fun entries(notes: DocNotes): List<Entry> {
+internal fun entries(notes: DocNotes): List<Entry> {
     val byId = notes.extracts.associateBy { it.id }
     val out = ArrayList<Entry>()
     notes.extracts.filter { it.role != "item" }.forEach { out.add(Entry.Single(it)) }
@@ -83,145 +78,121 @@ private fun entries(notes: DocNotes): List<Entry> {
     return out.sortedWith(compareBy({ it.page }, { it.offset }))
 }
 
+/** What the extract dialogs are about right now (one at a time): a delete confirmation, the edit form or the rename form. */
+internal class ExtractDialogState {
+    var confirm by mutableStateOf<Confirm?>(null)
+    var editing by mutableStateOf<Annotation?>(null)
+    var renaming by mutableStateOf<Annotation?>(null)
+}
+
 /**
- * Everything extracted from this PDF, in note order: tap to jump to the passage, the menu edits or deletes one, and a
- * switch turns notes off for this PDF. Deleting also removes the block from the note (unless you edited it there).
+ * Everything extracted from this PDF, in page order, as the "Everything from this PDF" view of the Note view: tap to jump
+ * to the passage, the row menu edits, moves or deletes it. Lists show their items below them. Dialogs are in [ExtractDialogs].
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExtractionsSheet(
+internal fun ExtractsList(
     notes: DocNotes,
-    prefs: Prefs,
-    vaultReady: Boolean,
+    all: List<Entry>,
+    dialogs: ExtractDialogState,
     onJump: (Annotation) -> Unit,
-    onDelete: (Annotation) -> Unit,
-    onClear: () -> Unit,
-    onEdit: (id: String, role: String?, note: String?, level: Int?) -> Unit,
-    onRename: (listId: String, title: String) -> Unit,
     onMove: (listId: String, ref: String, delta: Int) -> Unit,
     onOpenNote: (relativePath: String) -> Unit,
-    onEnabled: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val all = entries(notes)
-    var confirm by remember { mutableStateOf<Confirm?>(null) }
-    var editing by remember { mutableStateOf<Annotation?>(null) }
-    var renaming by remember { mutableStateOf<Annotation?>(null) }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding()) {
+    LazyColumn(modifier.fillMaxWidth()) {
+        if (all.isEmpty()) {
             item {
-                Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
-                    Text("Extracts", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        notes.noteTitle?.let { "Note: $it" } ?: "No note of its own yet",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    notes.notePath?.let { path ->
-                        TextButton(onClick = { onOpenNote(path) }) { Text("Open the note in Obsidian") }
-                    }
-                }
+                Text(
+                    "Nothing extracted from this PDF yet. Select text, then tap Extract to notes.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            item {
-                SwitchRow(
-                    "Notes for this PDF",
-                    if (vaultReady) "Off hides Extract to notes for this PDF" else "Choose a vault folder first (Extract to notes)",
-                    notes.enabled, enabled = vaultReady,
-                ) { onEnabled(it) }
-            }
-            item {
-                SwitchRow("Dotted marks", "Underline extracted text on the page", prefs.showMarks) { prefs.showMarks = it }
-            }
-            if (all.isEmpty()) {
-                item {
-                    Text(
-                        "Nothing extracted from this PDF yet. Select text, then tap Extract to notes.",
-                        Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        }
+        for (e in all) {
+            when (e) {
+                is Entry.Single -> item(key = e.a.id) {
+                    Row0(
+                        page = e.a.anchor!!.page, title = e.a.anchor!!.quote.exact,
+                        detail = roleLabel(e.a) + topicSuffix(notes, e.a) + (if (e.a.note.isNotBlank()) ": " + e.a.note.trim() else ""),
+                        indent = 0,
+                        onClick = { onJump(e.a) }, onDelete = { dialogs.confirm = Confirm.One(e.a) },
+                        actions = listOfNotNull(
+                            "Edit" to { dialogs.editing = e.a },
+                            notes.notePathOf(e.a)?.let { p -> "Open note in Obsidian" to { onOpenNote(p) } },
+                        ),
                     )
                 }
-            }
-            for (e in all) {
-                when (e) {
-                    is Entry.Single -> item(key = e.a.id) {
+                is Entry.Group -> {
+                    item(key = e.list.id) {
                         Row0(
-                            page = e.a.anchor!!.page, title = e.a.anchor!!.quote.exact,
-                            detail = roleLabel(e.a) + topicSuffix(notes, e.a) + (if (e.a.note.isNotBlank()) ": " + e.a.note.trim() else ""),
-                            indent = 0,
-                            onClick = { onJump(e.a) }, onDelete = { confirm = Confirm.One(e.a) },
+                            page = e.page,
+                            title = (e.list.title.ifBlank { groupLabel(e.list) }),
+                            detail = groupLabel(e.list) + topicSuffix(notes, e.list) + " · " + e.items.size + (if (e.items.size == 1) " text" else " texts"),
+                            indent = 0, bold = true,
+                            onClick = { onJump(e.items.first()) },
+                            onDelete = { dialogs.confirm = Confirm.Whole(e.list) },
                             actions = listOfNotNull(
-                                "Edit" to { editing = e.a },
-                                notes.notePathOf(e.a)?.let { p -> "Open note in Obsidian" to { onOpenNote(p) } },
+                                "Rename" to { dialogs.renaming = e.list },
+                                notes.notePathOf(e.list)?.let { p -> "Open note in Obsidian" to { onOpenNote(p) } },
                             ),
                         )
                     }
-                    is Entry.Group -> {
-                        item(key = e.list.id) {
-                            Row0(
-                                page = e.page,
-                                title = (e.list.title.ifBlank { groupLabel(e.list) }),
-                                detail = groupLabel(e.list) + topicSuffix(notes, e.list) + " · " + e.items.size + (if (e.items.size == 1) " text" else " texts"),
-                                indent = 0, bold = true,
-                                onClick = { onJump(e.items.first()) },
-                                onDelete = { confirm = Confirm.Whole(e.list) },
-                                actions = listOfNotNull(
-                                    "Rename" to { renaming = e.list },
-                                    notes.notePathOf(e.list)?.let { p -> "Open note in Obsidian" to { onOpenNote(p) } },
-                                ),
-                            )
-                        }
-                        items(e.items, key = { it.id }) { a ->
-                            val it0 = e.list.items.firstOrNull { it.ref == a.id }
-                            val at = e.list.items.indexOfFirst { it.ref == a.id }
-                            Row0(
-                                page = a.anchor!!.page, title = a.anchor!!.quote.exact,
-                                detail = if (it0 != null && it0.note.isNotBlank()) it0.note.trim() else "",
-                                indent = 20,
-                                onClick = { onJump(a) }, onDelete = { confirm = Confirm.One(a) },
-                                actions = listOfNotNull(
-                                    "Edit" to { editing = a },
-                                    if (at > 0) "Move up" to { onMove(e.list.id, a.id, -1) } else null,
-                                    if (at >= 0 && at < e.list.items.size - 1) "Move down" to { onMove(e.list.id, a.id, 1) } else null,
-                                ),
-                            )
-                        }
+                    items(e.items, key = { it.id }) { a ->
+                        val it0 = e.list.items.firstOrNull { it.ref == a.id }
+                        val at = e.list.items.indexOfFirst { it.ref == a.id }
+                        Row0(
+                            page = a.anchor!!.page, title = a.anchor!!.quote.exact,
+                            detail = if (it0 != null && it0.note.isNotBlank()) it0.note.trim() else "",
+                            indent = 20,
+                            onClick = { onJump(a) }, onDelete = { dialogs.confirm = Confirm.One(a) },
+                            actions = listOfNotNull(
+                                "Edit" to { dialogs.editing = a },
+                                if (at > 0) "Move up" to { onMove(e.list.id, a.id, -1) } else null,
+                                if (at >= 0 && at < e.list.items.size - 1) "Move down" to { onMove(e.list.id, a.id, 1) } else null,
+                            ),
+                        )
                     }
-                }
-            }
-            if (all.isNotEmpty()) {
-                item {
-                    TextButton(
-                        onClick = { confirm = Confirm.All },
-                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    ) { Text("Clear all extracts of this PDF", color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
     }
+}
 
-    when (val c = confirm) {
+/** The dialogs of [dialogs]; [total] is the number of extracts shown in "Delete all". */
+@Composable
+internal fun ExtractDialogs(
+    notes: DocNotes,
+    dialogs: ExtractDialogState,
+    total: Int,
+    onDelete: (Annotation) -> Unit,
+    onClear: () -> Unit,
+    onEdit: (id: String, role: String?, note: String?, level: Int?) -> Unit,
+    onRename: (listId: String, title: String) -> Unit,
+) {
+    when (val c = dialogs.confirm) {
         null -> Unit
         is Confirm.One -> ConfirmDialog(
-            "Delete this extract?", c.a.anchor!!.quote.exact,
-            onDismiss = { confirm = null }, onYes = { confirm = null; onDelete(c.a) },
+            "Delete this extract?", c.a.anchor?.quote?.exact.orEmpty(),
+            onDismiss = { dialogs.confirm = null }, onYes = { dialogs.confirm = null; onDelete(c.a) },
         )
         is Confirm.Whole -> ConfirmDialog(
             "Delete this ${groupLabel(c.list).lowercase()} and its ${c.list.items.size} texts?", c.list.title,
-            onDismiss = { confirm = null }, onYes = { confirm = null; onDelete(c.list) },
+            onDismiss = { dialogs.confirm = null }, onYes = { dialogs.confirm = null; onDelete(c.list) },
         )
         Confirm.All -> ConfirmDialog(
-            "Delete all ${all.size} extracts of this PDF?", "",
-            onDismiss = { confirm = null }, onYes = { confirm = null; onClear() },
+            "Delete all $total extracts of this PDF?", "",
+            onDismiss = { dialogs.confirm = null }, onYes = { dialogs.confirm = null; onClear() },
         )
     }
-    renaming?.let { l ->
-        RenameDialog(l.title, onDismiss = { renaming = null }, onSave = { t -> renaming = null; onRename(l.id, t) })
+    dialogs.renaming?.let { l ->
+        RenameDialog(l.title, onDismiss = { dialogs.renaming = null }, onSave = { t -> dialogs.renaming = null; onRename(l.id, t) })
     }
-    editing?.let { a ->
+    dialogs.editing?.let { a ->
         EditDialog(
             a, notes.lists.firstOrNull { l -> l.items.any { it.ref == a.id } },
-            onDismiss = { editing = null },
-            onSave = { role, note, level -> editing = null; onEdit(a.id, role, note, level) },
+            onDismiss = { dialogs.editing = null },
+            onSave = { role, note, level -> dialogs.editing = null; onEdit(a.id, role, note, level) },
         )
     }
 }
@@ -234,11 +205,11 @@ private fun Row0(
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .padding(start = (24 + indent).dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = (12 + indent).dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "p.$page", Modifier.widthIn(min = 40.dp),
+            "p.$page", Modifier.widthIn(min = 36.dp),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
         )
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {

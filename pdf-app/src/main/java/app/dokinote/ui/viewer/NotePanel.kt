@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,30 +46,45 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.dokinote.annot.Annotation
 import app.dokinote.annot.TopicRecord
 import app.dokinote.data.DocNotes
 import app.dokinote.data.NoteBlock
 import app.dokinote.data.NoteView
+import app.dokinote.data.Prefs
 import app.dokinote.ui.Icons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** The [NotePanel] target that lists everything extracted from this PDF instead of one note. */
+const val ALL_EXTRACTS = "*"
 
 /**
  * The note under the PDF, live: every block of this PDF's own note or of a topic note (also the blocks of other PDFs),
  * in the order of the Markdown file. Drag a block by its handle, or use its menu, to move it; each move is written to the
  * note file at once and recorded in the vault. The list refreshes when the app saves an extract and when the file changes
- * (an edit made in Obsidian shows up within a second).
+ * (an edit made in Obsidian shows up within a second). The row menu edits or deletes an extract of this PDF; the target
+ * [ALL_EXTRACTS] lists everything extracted from this PDF (with its lists), the header menu holds the switches.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NotePanel(
     notes: DocNotes,
+    prefs: Prefs,
+    vaultReady: Boolean,
     topics: List<TopicRecord>,
     target: String,
     onTarget: (String) -> Unit,
     tall: Boolean,
     onTall: () -> Unit,
     onShow: (String) -> Unit,
+    onJump: (Annotation) -> Unit,
+    onDelete: (Annotation) -> Unit,
+    onClear: () -> Unit,
+    onEdit: (id: String, role: String?, note: String?, level: Int?) -> Unit,
+    onRename: (listId: String, title: String) -> Unit,
+    onMove: (listId: String, ref: String, delta: Int) -> Unit,
+    onEnabled: (Boolean) -> Unit,
     /** Id of a block to scroll to and light up for a moment (asked from the PDF); [onFocused] is called once done. */
     focusId: String,
     onFocused: () -> Unit,
@@ -77,6 +94,9 @@ fun NotePanel(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val every = target == ALL_EXTRACTS
+    val dialogs = remember { ExtractDialogState() }
+    val all = remember(notes.extracts, notes.lists) { entries(notes) }
     val items = remember { mutableStateListOf<NoteBlock>() }
     var view by remember { mutableStateOf<NoteView?>(null) }
     var dragId by remember { mutableStateOf<String?>(null) }
@@ -89,6 +109,7 @@ fun NotePanel(
     val edge = with(density) { 48.dp.toPx() }
 
     suspend fun reload() {
+        if (every) return
         val v = notes.readNoteView(target)
         view = v
         if (dragId == null) {
@@ -104,6 +125,7 @@ fun NotePanel(
     // Refresh at once when the app saved something, and whenever the file changes (Obsidian too).
     LaunchedEffect(target, notes.extracts, notes.lists) { reload() }
     LaunchedEffect(target) {
+        if (target == ALL_EXTRACTS) return@LaunchedEffect
         var last = notes.noteStamp(target)
         while (true) {
             delay(800)
@@ -118,6 +140,10 @@ fun NotePanel(
     // Asked from the PDF (tap on a dotted passage): scroll to the block, light it up for a moment.
     LaunchedEffect(focusId, items.size, target) {
         if (focusId.isEmpty()) return@LaunchedEffect
+        if (every) {
+            onFocused()
+            return@LaunchedEffect
+        }
         val at = items.indexOfFirst { it.id == focusId }
         if (at < 0) return@LaunchedEffect // not loaded yet; runs again when the blocks arrive
         listState.animateScrollToItem(at)
@@ -199,70 +225,128 @@ fun NotePanel(
     ) {
         Column(Modifier.navigationBarsPadding()) {
             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TargetChip(view?.title ?: "Note", topics, target, onTarget)
+                TargetChip(if (every) "Everything from this PDF" else view?.title ?: "Note", topics, target, onTarget)
+                val n = if (every) all.size else items.size
                 Text(
-                    if (items.size == 1) "1 block" else "${items.size} blocks",
+                    (if (n == 1) "1 " else "$n ") + (if (every) (if (n == 1) "extract" else "extracts") else (if (n == 1) "block" else "blocks")),
                     modifier = Modifier.padding(start = 10.dp).weight(1f),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val path = view?.path
-                IconButton(onClick = { path?.let(onOpenNote) }, enabled = path != null) { Icon(Icons.OpenInNew, "Open in Obsidian") }
                 IconButton(onClick = onTall) { Icon(if (tall) Icons.KeyboardArrowDown else Icons.KeyboardArrowUp, if (tall) "Smaller" else "Taller") }
+                var more by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { more = true }) { Icon(Icons.MoreVert, "More") }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        val path = if (every) notes.notePath else view?.path
+                        DropdownMenuItem(text = { Text("Open the note in Obsidian") }, enabled = path != null, onClick = {
+                            more = false
+                            path?.let(onOpenNote)
+                        })
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Notes for this PDF") }, enabled = vaultReady,
+                            trailingIcon = { Switch(checked = notes.enabled, onCheckedChange = null, enabled = vaultReady) },
+                            onClick = {
+                                more = false
+                                onEnabled(!notes.enabled)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Dotted marks") },
+                            trailingIcon = { Switch(checked = prefs.showMarks, onCheckedChange = null) },
+                            onClick = {
+                                more = false
+                                prefs.showMarks = !prefs.showMarks
+                            },
+                        )
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Clear all extracts of this PDF", color = MaterialTheme.colorScheme.error) },
+                            enabled = all.isNotEmpty(),
+                            onClick = {
+                                more = false
+                                dialogs.confirm = Confirm.All
+                            },
+                        )
+                    }
+                }
                 IconButton(onClick = onClose) { Icon(Icons.Close, "Close the note view") }
             }
-            if (items.isEmpty()) {
-                Text(
-                    if (view == null) "Loading…" else "Nothing in this note yet. Extract some text and it appears here.",
-                    modifier = Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (every) {
+                ExtractsList(
+                    notes = notes, all = all, dialogs = dialogs, onJump = onJump, onMove = onMove, onOpenNote = onOpenNote,
+                    modifier = Modifier.weight(1f, fill = true),
                 )
-            }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f, fill = true),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                itemsIndexed(items, key = { _, b -> b.id }) { index, block ->
-                    val dragging = dragId == block.id
-                    val rowModifier = if (dragging) {
-                        Modifier.zIndex(1f).graphicsLayer {
-                            val now = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == block.id }?.offset?.toFloat() ?: dragStart
-                            translationY = dragStart + dragTotal - now
-                        }
-                    } else {
-                        Modifier.animateItem(fadeInSpec = null, placementSpec = tween(160), fadeOutSpec = null)
-                    }
-                    BlockRow(
-                        block = block,
-                        index = index,
-                        count = items.size,
-                        dragging = dragging,
-                        lit = lit == block.id,
-                        modifier = rowModifier,
-                        handle = Modifier.pointerInput(block.id) {
-                            detectDragGestures(
-                                onDragStart = {
-                                    dragStart = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == block.id }?.offset?.toFloat() ?: 0f
-                                    dragTotal = 0f
-                                    dragId = block.id
-                                },
-                                onDrag = { change, amount ->
-                                    change.consume()
-                                    dragTotal += amount.y
-                                    swapIfNeeded()
-                                },
-                                onDragEnd = { finishDrag() },
-                                onDragCancel = { finishDrag() },
-                            )
-                        },
-                        onMoveTo = { to -> moveTo(block.id, to) },
-                        onShow = { onShow(block.id) },
+            } else {
+                if (items.isEmpty()) {
+                    Text(
+                        if (view == null) "Loading…" else "Nothing in this note yet. Extract some text and it appears here.",
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f, fill = true),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    itemsIndexed(items, key = { _, b -> b.id }) { index, block ->
+                        val dragging = dragId == block.id
+                        val rowModifier = if (dragging) {
+                            Modifier.zIndex(1f).graphicsLayer {
+                                val now = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == block.id }?.offset?.toFloat() ?: dragStart
+                                translationY = dragStart + dragTotal - now
+                            }
+                        } else {
+                            Modifier.animateItem(fadeInSpec = null, placementSpec = tween(160), fadeOutSpec = null)
+                        }
+                        val list = if (block.mine) notes.lists.firstOrNull { it.id == block.id } else null
+                        val one = if (block.mine && list == null) notes.extracts.firstOrNull { it.id == block.id } else null
+                        val extra: List<Pair<String, () -> Unit>> = when {
+                            list != null -> listOf("Rename" to { dialogs.renaming = list })
+                            one != null -> listOf("Edit" to { dialogs.editing = one })
+                            else -> emptyList()
+                        }
+                        val del: (() -> Unit)? = when {
+                            list != null -> ({ dialogs.confirm = Confirm.Whole(list) })
+                            one != null -> ({ dialogs.confirm = Confirm.One(one) })
+                            else -> null
+                        }
+                        BlockRow(
+                            block = block,
+                            index = index,
+                            count = items.size,
+                            dragging = dragging,
+                            lit = lit == block.id,
+                            modifier = rowModifier,
+                            handle = Modifier.pointerInput(block.id) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        dragStart = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == block.id }?.offset?.toFloat() ?: 0f
+                                        dragTotal = 0f
+                                        dragId = block.id
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragTotal += amount.y
+                                        swapIfNeeded()
+                                    },
+                                    onDragEnd = { finishDrag() },
+                                    onDragCancel = { finishDrag() },
+                                )
+                            },
+                            onMoveTo = { to -> moveTo(block.id, to) },
+                            onShow = { onShow(block.id) },
+                            extra = extra,
+                            onDelete = del,
+                        )
+                    }
                 }
             }
         }
     }
+    ExtractDialogs(notes, dialogs, all.size, onDelete, onClear, onEdit, onRename)
 }
 
 @Composable
@@ -278,6 +362,10 @@ private fun TargetChip(title: String, topics: List<TopicRecord>, target: String,
             DropdownMenuItem(text = { Text("This PDF's note") }, onClick = {
                 menu = false
                 onTarget("")
+            })
+            DropdownMenuItem(text = { Text("Everything from this PDF") }, onClick = {
+                menu = false
+                onTarget(ALL_EXTRACTS)
             })
             topics.forEach { t ->
                 DropdownMenuItem(text = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = {
@@ -300,6 +388,8 @@ private fun BlockRow(
     handle: Modifier,
     onMoveTo: (Int) -> Unit,
     onShow: () -> Unit,
+    extra: List<Pair<String, () -> Unit>>,
+    onDelete: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -356,6 +446,18 @@ private fun BlockRow(
                         DropdownMenuItem(text = { Text("Show in the PDF") }, onClick = {
                             menu = false
                             onShow()
+                        })
+                    }
+                    for ((label, run) in extra) {
+                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                            menu = false
+                            run()
+                        })
+                    }
+                    if (onDelete != null) {
+                        DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Delete, null) }, onClick = {
+                            menu = false
+                            onDelete()
                         })
                     }
                 }

@@ -83,7 +83,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Panel { NONE, CONTENTS, OPTIONS, JUMP, DETAILS, EXTRACTS }
+private enum class Panel { NONE, CONTENTS, OPTIONS, JUMP, DETAILS }
 
 /** In-document search state; the search itself runs in [Reader]. */
 class SearchState {
@@ -454,7 +454,11 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                         onPrint = { context.activity()?.let { DocActions.print(it, session.file, model.ref.name) } },
                         onDetails = { panel = Panel.DETAILS },
                         extractCount = notes.extracts.size,
-                        onExtracts = { panel = Panel.EXTRACTS },
+                        onExtracts = {
+                            noteTarget = ALL_EXTRACTS
+                            noteOpen = true
+                            passageIds = emptyList()
+                        },
                         onNoteView = { toggleNote() },
                         liveOn = prefs.liveObsidian,
                         onLive = { toggleLive() },
@@ -594,6 +598,8 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         if (noteOpen) {
             NotePanel(
                 notes = notes,
+                prefs = prefs,
+                vaultReady = prefs.vaultPath.isNotBlank() && File(prefs.vaultPath).isDirectory,
                 topics = notes.topics,
                 target = noteTarget,
                 onTarget = { noteTarget = it },
@@ -605,6 +611,19 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                     val a = notes.extracts.firstOrNull { it.id == id }
                         ?: notes.lists.firstOrNull { it.id == id }?.items?.firstOrNull()?.let { first -> notes.extracts.firstOrNull { it.id == first.ref } }
                     a?.anchor?.let { view?.flash(it.page - 1, it.quads) }
+                },
+                onJump = { a -> a.anchor?.let { view?.flash(it.page - 1, it.quads) } },
+                onDelete = { a -> scope.launch { report(notes.delete(a.id)) } },
+                onClear = { scope.launch { report(notes.clear()) } },
+                onEdit = { id, role, note, level -> scope.launch { report(notes.edit(id, role, note, level)) } },
+                onRename = { id, title -> scope.launch { report(notes.rename(id, title)) } },
+                onMove = { id, ref, delta -> scope.launch { report(notes.move(id, ref, delta)) } },
+                onEnabled = { on ->
+                    scope.launch {
+                        notes.setEnabled(on).onFailure {
+                            Toast.makeText(context, "Could not change this: ${it.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
                 },
                 onOpenNote = { rel -> openNote(rel) },
                 onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
@@ -626,28 +645,6 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             view?.goToPage(it)
         }
         Panel.DETAILS -> DetailsDialog(session, model.ref.name) { panel = Panel.NONE }
-        Panel.EXTRACTS -> ExtractionsSheet(
-            notes = notes, prefs = prefs,
-            vaultReady = prefs.vaultPath.isNotBlank() && File(prefs.vaultPath).isDirectory,
-            onJump = { a ->
-                panel = Panel.NONE
-                a.anchor?.let { view?.flash(it.page - 1, it.quads) }
-            },
-            onDelete = { a -> scope.launch { report(notes.delete(a.id)) } },
-            onClear = { scope.launch { report(notes.clear()) } },
-            onEdit = { id, role, note, level -> scope.launch { report(notes.edit(id, role, note, level)) } },
-            onRename = { id, title -> scope.launch { report(notes.rename(id, title)) } },
-            onMove = { id, ref, delta -> scope.launch { report(notes.move(id, ref, delta)) } },
-            onOpenNote = { rel -> openNote(rel) },
-            onEnabled = { on ->
-                scope.launch {
-                    notes.setEnabled(on).onFailure {
-                        Toast.makeText(context, "Could not change this: ${it.message}", Toast.LENGTH_LONG).show()
-                    }
-                }
-            },
-            onDismiss = { panel = Panel.NONE },
-        )
     }
 
     LaunchedEffect(passages.firstOrNull()?.id, passageAt, passages.size, view) {
