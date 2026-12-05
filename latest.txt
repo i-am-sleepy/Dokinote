@@ -1,0 +1,34 @@
+run: 47461042438  sha: 506bbf3ca004f2dc4dbeee237a2341e0bfdf296d  status: success
+tests 68 failures 0 errors 0
+-----
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.14.3/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :annot-vault:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :annot-model:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :annot-vault:processResources NO-SOURCE
+> Task :annot-vault:processTestResources NO-SOURCE
+> Task :annot-model:processResources NO-SOURCE
+> Task :annot-model:processTestResources NO-SOURCE
+> Task :annot-model:compileKotlin
+> Task :annot-model:compileJava NO-SOURCE
+> Task :annot-model:classes UP-TO-DATE
+> Task :annot-model:jar
+> Task :annot-vault:compileKotlin
+> Task :annot-vault:compileJava NO-SOURCE
+> Task :annot-vault:classes UP-TO-DATE
+> Task :annot-vault:jar
+
+> Task :annot-model:compileTestKotlin
+w: file:///home/runner/work/Dokinote/Dokinote/annot-model/src/test/kotlin/app/dokinote/annot/NoteMarkdownTest.kt:56:23 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+
+> Task :annot-model:compileTestJava NO-SOURCE
+> Task :annot-model:testClasses UP-TO-DATE
+> Task :annot-vault:compileTestKotlin
+> Task :annot-vault:compileTestJava NO-SOURCE
+> Task :annot-vault:testClasses UP-TO-DATE
+> Task :annot-vault:test
+> Task :annot-model:test
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1796433838757.json
+
+BUILD SUCCESSFUL in 36s
+8 actionable tasks: 8 executed
