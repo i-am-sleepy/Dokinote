@@ -75,7 +75,5 @@ Updated: 2026-12-05 (phase 1: B1-B3, open-in-Obsidian / rename / move and the fi
 - Tile and gesture tuning, memory use and smoothness on the vivo Y29 are unmeasured.
 
 ## Next
-1. User tests the brush trail on `nightly-track-pdf-notes`.
-2. User tests the Note view (drag, menu moves, topic note with two PDFs, edit in Obsidian while the panel is open). Needs the Obsidian plugin, so waits: mirroring the current page / selection / brush live inside Obsidian, drag ordering inside Obsidian that is recorded in the vault.
-3. Then tap a dotted passage, existing-note topics (ask the user), printed page labels if wanted, brush refinements (unit line / paragraph per stroke, highlight brush).
-4. Phase 2+ per design (visual annotations to the PDF, sync engine, Obsidian plugin).
+1. Waits for the Obsidian plugin: mirroring the current page / selection / brush live inside Obsidian, recording hand-made moves from Obsidian in the vault records, per-note indent overrides.
+2. Candidates, ask the user which first: tap a dotted passage, existing-note topics, printed page labels, brush refinements (unit line / paragraph per stroke, highlight brush, trail setting), cross-page strokes, Excalidraw bridge.
