@@ -63,8 +63,11 @@ class PagePoint(val page: Int, val u: Float, val v: Float)
 class DocumentView(context: Context) : View(context) {
     var onPageChanged: (Int) -> Unit = {}
     var onPositionChanged: (DocPosition) -> Unit = {}
-    /** Single tap: the page point under the finger (null outside pages) and x as a fraction of the width. */
-    var onTap: (PagePoint?, Float) -> Unit = { _, _ -> }
+    /**
+     * Single tap: the page point under the finger (null outside pages), x and y as fractions of the view, and the ids of
+     * the extracted (dotted) passages under or right next to the finger, nearest first.
+     */
+    var onTap: (PagePoint?, Float, Float, List<String>) -> Unit = { _, _, _, _ -> }
 
     private class Frame(
         val page: Int, val left: Float, val top: Float, val width: Float, val height: Float, val current: Boolean,
@@ -215,6 +218,8 @@ class DocumentView(context: Context) : View(context) {
         pending.clear()
         warming.clear()
         marks = emptyMap()
+        markIds = emptyMap()
+        picked = null
         flashing = null
         next.renderer.aaLevel = if (sharp) 8 else 4
         attachSession()
@@ -544,6 +549,11 @@ class DocumentView(context: Context) : View(context) {
             quadPath(fl.quads, f)
             canvas.drawPath(path, activeHitPaint)
         }
+        val pk = picked
+        if (pk != null && pk.page == f.page) {
+            quadPath(pk.quads, f)
+            canvas.drawPath(path, activeHitPaint)
+        }
         highlights[f.page]?.forEach { hit ->
             quadPath(hit.quads, f)
             canvas.drawPath(path, if (hit === activeHit) activeHitPaint else hitPaint)
@@ -859,7 +869,30 @@ class DocumentView(context: Context) : View(context) {
         }
         val f = frameAt(x, y)
         val point = f?.let { PagePoint(it.page, (x - it.left) / it.width, (y - it.top) / it.height) }
-        onTap(point, x / width)
+        onTap(point, x / width, y / height, if (f == null) emptyList() else marksAt(f, x, y))
+    }
+
+    /** Ids of the extracted passages within a fingertip of (x, y), nearest first (at most 3). */
+    private fun marksAt(f: Frame, x: Float, y: Float): List<String> {
+        val quads = marks[f.page] ?: return emptyList()
+        val ids = markIds[f.page] ?: return emptyList()
+        val reach = 12f * density
+        val found = ArrayList<Pair<Float, String>>()
+        for ((i, q) in quads.withIndex()) {
+            val id = ids.getOrNull(i) ?: continue
+            var nearest = Float.MAX_VALUE
+            var k = 0
+            while (k + 7 < q.size) {
+                val l = f.left + min(min(q[k], q[k + 2]), min(q[k + 4], q[k + 6])) * f.width
+                val r = f.left + max(max(q[k], q[k + 2]), max(q[k + 4], q[k + 6])) * f.width
+                val t = f.top + min(min(q[k + 1], q[k + 3]), min(q[k + 5], q[k + 7])) * f.height
+                val b = f.top + max(max(q[k + 1], q[k + 3]), max(q[k + 5], q[k + 7])) * f.height
+                nearest = min(nearest, hypot(max(max(l - x, x - r), 0f), max(max(t - y, y - b), 0f)))
+                k += 8
+            }
+            if (nearest <= reach) found.add(nearest to id)
+        }
+        return found.sortedBy { it.first }.map { it.second }.distinct().take(3)
     }
 
     private fun pan(dx: Float, dy: Float) {
@@ -1370,13 +1403,23 @@ class DocumentView(context: Context) : View(context) {
     }
 
     /** Extracted passages to underline, by 0-based page: quads of 8 page-normalised floats each. */
-    fun setExtractions(byPage: Map<Int, List<FloatArray>>) {
-        if (byPage === marks) return
+    fun setExtractions(byPage: Map<Int, List<FloatArray>>, ids: Map<Int, List<String>> = emptyMap()) {
+        if (byPage === marks && ids === markIds) return
         marks = byPage
+        markIds = ids
         invalidate()
     }
 
     private var marks: Map<Int, List<FloatArray>> = emptyMap()
+    /** Annotation id of each quad list in [marks], same order; used to find the passage that was tapped. */
+    private var markIds: Map<Int, List<String>> = emptyMap()
+    private var picked: SearchHit? = null
+
+    /** Keeps one passage lit (the one a card is showing) until [unpick]; null quads clear it. */
+    fun pick(page: Int, quads: FloatArray?) {
+        picked = quads?.let { SearchHit(page, it) }
+        invalidate()
+    }
     private var flashing: SearchHit? = null
     private val unflash = Runnable {
         flashing = null

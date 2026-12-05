@@ -68,6 +68,9 @@ fun NotePanel(
     tall: Boolean,
     onTall: () -> Unit,
     onShow: (String) -> Unit,
+    /** Id of a block to scroll to and light up for a moment (asked from the PDF); [onFocused] is called once done. */
+    focusId: String,
+    onFocused: () -> Unit,
     onOpenNote: (String) -> Unit,
     onMessage: (String) -> Unit,
     onClose: () -> Unit,
@@ -80,6 +83,7 @@ fun NotePanel(
     var dragStart by remember { mutableFloatStateOf(0f) } // layout offset of the dragged row when the drag began
     var dragTotal by remember { mutableFloatStateOf(0f) } // finger movement since then
     val listState = rememberLazyListState()
+    var lit by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val gap = 6.dp
     val edge = with(density) { 48.dp.toPx() }
@@ -109,6 +113,21 @@ fun NotePanel(
                 reload()
             }
         }
+    }
+
+    // Asked from the PDF (tap on a dotted passage): scroll to the block, light it up for a moment.
+    LaunchedEffect(focusId, items.size, target) {
+        if (focusId.isEmpty()) return@LaunchedEffect
+        val at = items.indexOfFirst { it.id == focusId }
+        if (at < 0) return@LaunchedEffect // not loaded yet; runs again when the blocks arrive
+        listState.animateScrollToItem(at)
+        lit = focusId
+        onFocused()
+    }
+    LaunchedEffect(lit) {
+        if (lit == null) return@LaunchedEffect
+        delay(1800)
+        lit = null
     }
 
     /** The layout reflects the current order of [items] (after a swap it takes a frame to catch up). */
@@ -219,6 +238,7 @@ fun NotePanel(
                         index = index,
                         count = items.size,
                         dragging = dragging,
+                        lit = lit == block.id,
                         modifier = rowModifier,
                         handle = Modifier.pointerInput(block.id) {
                             detectDragGestures(
@@ -275,6 +295,7 @@ private fun BlockRow(
     index: Int,
     count: Int,
     dragging: Boolean,
+    lit: Boolean,
     modifier: Modifier,
     handle: Modifier,
     onMoveTo: (Int) -> Unit,
@@ -285,7 +306,7 @@ private fun BlockRow(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = if (dragging) colors.surfaceContainerHighest else colors.surfaceContainer,
+        color = if (dragging) colors.surfaceContainerHighest else if (lit) colors.tertiaryContainer else colors.surfaceContainer,
         tonalElevation = if (dragging) 6.dp else 0.dp,
         shadowElevation = if (dragging) 8.dp else 0.dp,
     ) {

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import app.dokinote.annot.Annotation
 import app.dokinote.data.SelectionData
 import app.dokinote.data.DocNotes
 import app.dokinote.data.NoteTarget
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -136,6 +139,19 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         if (prefs.showMarks) notes.extracts.groupBy({ it.anchor!!.page - 1 }, { it.anchor!!.quads })
         else emptyMap<Int, List<FloatArray>>()
     }
+    val markIds = remember(notes.extracts, prefs.showMarks) {
+        if (prefs.showMarks) notes.extracts.groupBy({ it.anchor!!.page - 1 }, { it.id })
+        else emptyMap<Int, List<String>>()
+    }
+    // Tap on a dotted passage: a card over the page with its text and actions (the passage stays lit).
+    var passageIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var passageAt by remember { mutableIntStateOf(0) }
+    var passageTop by remember { mutableStateOf(false) }
+    var deletingPassage by remember { mutableStateOf<Annotation?>(null) }
+    var editingPassage by remember { mutableStateOf<Annotation?>(null) }
+    var noteFocus by remember { mutableStateOf("") }
+    val passages = passageIds.mapNotNull { id -> notes.extracts.firstOrNull { it.id == id } }
+    val density = LocalDensity.current
     fun report(r: Result<String>) {
         r.onSuccess { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
             .onFailure { Toast.makeText(context, "Could not change the notes: ${it.message}", Toast.LENGTH_LONG).show() }
@@ -248,6 +264,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         focus.clearFocus()
     }
     BackHandler(enabled = search.open) { closeSearch() }
+    BackHandler(enabled = passages.isNotEmpty() && !selecting && !search.open) { passageIds = emptyList() }
     BackHandler(enabled = selecting && !search.open) { view?.clearSelection() }
     BackHandler(enabled = brush.on && !selecting && !search.open) { brush.on = false }
     BackHandler(enabled = noteOpen && !brush.on && !selecting && !search.open) { noteOpen = false }
@@ -303,7 +320,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         view?.reveal(next)
     }
 
-    fun tapped(target: DocumentView, point: PagePoint?, x: Float) {
+    fun tapped(target: DocumentView, point: PagePoint?, x: Float, y: Float, hits: List<String>) {
         scope.launch {
             val link = if (point == null) null else try {
                 session.links(point.page).firstOrNull { it.contains(point.u, point.v) }
@@ -319,10 +336,21 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             } else if (link != null && link.page >= 0) {
                 target.goToPage(link.page, link.y)
             } else if (!search.open) {
-                // Page-by-page mode: the outer edges turn pages.
-                if (paged && x < 0.18f) target.turnPage(-1)
-                else if (paged && x > 0.82f) target.turnPage(1)
-                else { chrome = !chrome }
+                // A dotted passage opens its card (not at the page-turn edges); a tap elsewhere first closes the card.
+                val edge = paged && (x < 0.18f || x > 0.82f)
+                if (hits.isNotEmpty() && !edge) {
+                    passageIds = hits
+                    passageAt = 0
+                    passageTop = y > 0.5f
+                } else if (passageIds.isNotEmpty()) {
+                    passageIds = emptyList()
+                } else if (paged && x < 0.18f) {
+                    target.turnPage(-1) // page-by-page mode: the outer edges turn pages
+                } else if (paged && x > 0.82f) {
+                    target.turnPage(1)
+                } else {
+                    chrome = !chrome
+                }
             }
         }
     }
@@ -341,7 +369,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                         model.page = it.page
                         model.offset = it.offset
                     }
-                    v.onTap = { point, x -> tapped(v, point, x) }
+                    v.onTap = { point, x, y, hits -> tapped(v, point, x, y, hits) }
                     v.onSelectionChanged = { selecting = it }
                     v.onBrush = { data -> splashes.trySend(brush.splash(data)) }
                     v.scrollMode = prefs.scrollMode
@@ -359,7 +387,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 v.setReadingInsets(topHeight, bottomHeight)
                 v.scrollMode = prefs.scrollMode
                 v.setHighlights(grouped, search.active)
-                v.setExtractions(marks)
+                v.setExtractions(marks, markIds)
                 v.brushing = brush.painting && !search.open && !selecting
                 v.brushInset = stackHeight.toFloat()
             },
@@ -456,6 +484,41 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             )
         }
 
+        AnimatedVisibility(
+            visible = passages.isNotEmpty() && !selecting,
+            modifier = Modifier.align(if (passageTop) Alignment.TopCenter else Alignment.BottomCenter).then(
+                if (passageTop) {
+                    if (topHeight > 0) Modifier.padding(top = with(density) { topHeight.toDp() }) else Modifier.statusBarsPadding()
+                } else {
+                    if (stackHeight > 0) Modifier.padding(bottom = with(density) { stackHeight.toDp() }) else Modifier.navigationBarsPadding()
+                },
+            ),
+            enter = fadeIn() + slideInVertically { if (passageTop) -it / 3 else it / 3 },
+            exit = fadeOut(),
+        ) {
+            PassageCard(
+                passages = passages,
+                notes = notes,
+                index = passageAt.coerceIn(0, (passages.size - 1).coerceAtLeast(0)),
+                onIndex = { passageAt = it },
+                onEdit = { editingPassage = it },
+                onShowInNote = { a ->
+                    if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
+                        pickingVault = true
+                    } else {
+                        val list = notes.lists.firstOrNull { l -> l.items.any { it.ref == a.id } }
+                        val topic = list?.topic ?: a.topic
+                        noteTarget = topic.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
+                        noteFocus = list?.id ?: a.id
+                        noteOpen = true
+                        passageIds = emptyList()
+                    }
+                },
+                onDelete = { deletingPassage = it },
+                onClose = { passageIds = emptyList() },
+            )
+        }
+
         // Page number while reading with the bars hidden.
         var pill by remember { mutableStateOf(false) }
         LaunchedEffect(page) {
@@ -493,6 +556,8 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 onTarget = { noteTarget = it },
                 tall = noteTall,
                 onTall = { noteTall = !noteTall },
+                focusId = noteFocus,
+                onFocused = { noteFocus = "" },
                 onShow = { id ->
                     val a = notes.extracts.firstOrNull { it.id == id }
                         ?: notes.lists.firstOrNull { it.id == id }?.items?.firstOrNull()?.let { first -> notes.extracts.firstOrNull { it.id == first.ref } }
@@ -539,6 +604,32 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 }
             },
             onDismiss = { panel = Panel.NONE },
+        )
+    }
+
+    LaunchedEffect(passages.firstOrNull()?.id, passageAt, passages.size, view) {
+        val a = passages.getOrNull(passageAt.coerceIn(0, (passages.size - 1).coerceAtLeast(0)))?.anchor
+        view?.pick((a?.page ?: 1) - 1, a?.quads)
+    }
+    LaunchedEffect(selecting) { if (selecting) passageIds = emptyList() }
+    deletingPassage?.let { a ->
+        ConfirmDialog(
+            "Delete this extract?", a.anchor?.quote?.exact.orEmpty(),
+            onDismiss = { deletingPassage = null },
+            onYes = {
+                deletingPassage = null
+                scope.launch { report(notes.delete(a.id)) }
+            },
+        )
+    }
+    editingPassage?.let { a ->
+        EditDialog(
+            a, notes.lists.firstOrNull { l -> l.items.any { it.ref == a.id } },
+            onDismiss = { editingPassage = null },
+            onSave = { role, note, level ->
+                editingPassage = null
+                scope.launch { report(notes.edit(a.id, role, note, level)) }
+            },
         )
     }
 

@@ -53,17 +53,17 @@ private sealed class Confirm {
     object All : Confirm()
 }
 
-private fun roleLabel(a: Annotation) = when {
+internal fun roleLabel(a: Annotation) = when {
     a.role == "quote" -> "Quote"
     a.role.startsWith("heading:") -> "Heading " + a.role.substringAfter(':')
     else -> "Paragraph"
 }
 
 /** " → Topic title" for an extract that goes into a topic note. */
-private fun topicSuffix(notes: DocNotes, a: Annotation): String =
+internal fun topicSuffix(notes: DocNotes, a: Annotation): String =
     if (a.topic.isEmpty()) "" else " \u2192 " + (notes.topicTitle(a.topic) ?: "topic note")
 
-private fun groupLabel(l: Annotation) = when (l.style) {
+internal fun groupLabel(l: Annotation) = when (l.style) {
     "line" -> "Line"
     "flow" -> "Flow →"
     "vflow" -> "Flow ↓"
@@ -269,7 +269,7 @@ private fun Row0(
 }
 
 @Composable
-private fun ConfirmDialog(title: String, detail: String, onDismiss: () -> Unit, onYes: () -> Unit) {
+internal fun ConfirmDialog(title: String, detail: String, onDismiss: () -> Unit, onYes: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -288,7 +288,7 @@ private fun ConfirmDialog(title: String, detail: String, onDismiss: () -> Unit, 
 }
 
 @Composable
-private fun EditDialog(
+internal fun EditDialog(
     a: Annotation, list: Annotation?, onDismiss: () -> Unit,
     onSave: (role: String?, note: String?, level: Int?) -> Unit,
 ) {
