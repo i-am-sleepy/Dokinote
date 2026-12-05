@@ -15,7 +15,7 @@ Offline, open-source Office suite for Android better than the alternatives. Now:
 - Repo `github.com/i-am-sleepy/Dokinote` (public). Work branch `track/office`; scratch branch `track/office-wip` (does not trigger the long builds). Logs live on branches `ci-log-<branch>`, `ci-log-lo-build`, `ci-log-lo-repro` (job logs/artifacts are NOT readable from the sandbox, only these branches via the contents API).
 - `android.yml`: every push builds both apps and publishes the dev APK to pre-release `nightly-<branch>`; install link: https://github.com/i-am-sleepy/Dokinote/releases/download/nightly-track-office/Dokinote-office-dev.apk . `tools/ci_wait.sh` waits for it (needs `GH_TOKEN`).
 - Engine = the TDF Viewer 26.2.7.3 libs+assets pinned in `office-app/lok-apk.lock`, unpacked by `tools/fetch_lok_apk.sh` into git-ignored `office-app/src/main/{jniLibs,assets}` (196 MB .so; app re-unpacks data when `assets/engine-id.txt` changes).
-- `lo-build.yml` (stage in `office-lo/trigger.txt`): builds LibreOffice 26.2.7.3 from source for Android arm64 (+ patches in `office-lo/patches/`), publishes the engine to release `lo-engine` and an app using it to `nightly-office-own`; `tools/lo_build_wait.sh`. History: a clean run succeeded in 1 h 50 min (2026-11-30, all steps green); a second run failed in `make` after 2 h 09 min, cause unknown, so progress snapshots are now pushed to `ci-log-lo-build` every 10 min. Re-triggered 2026-12-04 - CHECK IT FIRST.
+- `lo-build.yml` (stage in `office-lo/trigger.txt`): builds LibreOffice 26.2.7.3 from source for Android arm64 (+ patches in `office-lo/patches/`), publishes the engine to release `lo-engine` and an app using it to `nightly-office-own`; `tools/lo_build_wait.sh`. History: a clean run succeeded in 1 h 50 min (2026-11-30, all steps green); a second run failed in `make` after 2 h 09 min, cause unknown, so progress snapshots are now pushed to `ci-log-lo-build` every 10 min. The retry (run 47460895819, 2026-12-05, 2 h) SUCCEEDED: engine published to release `lo-engine`, own-engine app (unmodified LibreOffice, same code as the normal build) published to `nightly-office-own` (https://github.com/i-am-sleepy/Dokinote/releases/download/nightly-office-own/Dokinote-office-own.apk). NOT yet tried on the phone.
 - `lo-repro.yml`: renders `office-lo/repro/box-over-shapes.docx` with desktop 24.2 and 26.2 (both correct) using `office-lo/repro/lokpaint.c`.
 - Push pattern: `git -c http.extraHeader="Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin track/office`.
 
@@ -35,7 +35,7 @@ Offline, open-source Office suite for Android better than the alternatives. Now:
 4. Table header cells/box structure not editable (no table UI), PDF export slowness, pptx open slowness, memory.
 
 ## Next steps (suggested order)
-1. Check `lo-build` (`tools/lo_build_wait.sh`, branch `ci-log-lo-build`). If green: install `nightly-office-own` on the phone, compare with the normal build.
+1. Ask the user to install `nightly-office-own` (built from source) and confirm it opens/edits like the normal build (same package, installs over it). Then first LibreOffice patch.
 2. Get the box-variants results, decide the first LibreOffice patch (`office-lo/patches/0001-*.patch`, log entry in `docs/LIBREOFFICE_CHANGES.md`); numbering across tables is the other candidate.
 3. Prototype L3 merge on the user's saved copies (B0/B1 alignment), measure what is lost.
 4. Viewer features: page jump, search, selection handles, slide strip, engine pre-warm at start, font manager screen.

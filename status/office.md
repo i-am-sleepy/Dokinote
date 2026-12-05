@@ -1,6 +1,6 @@
 # Status: track/office
 
-> **CHECKPOINT 2026-12-04:** start a new chat from `docs/tracks/OFFICE_HANDOFF.md` (read order, repo/CI map, open problems, next steps).
+> **CHECKPOINT 2026-12-05 (engine built from source and published; own-engine app untested on phone):** start a new chat from `docs/tracks/OFFICE_HANDOFF.md` (read order, repo/CI map, open problems, next steps).
 Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight repair, cold-start/watchdog fixes)
 
 ## Done (code written, NOT yet compiled by CI, NOT run on the phone)
