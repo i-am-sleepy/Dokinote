@@ -27,6 +27,26 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # pdf-notes track: the Obsidian plugin is tested, built and bundled into the PDF app's assets
+      # (Settings > Obsidian plugin copies it into the vault). Skipped on branches without obsidian-plugin/.
+      - uses: actions/setup-node@v4
+        if: hashFiles('obsidian-plugin/package-lock.json') != ''
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: obsidian-plugin/package-lock.json
+
+      - name: Build and test the Obsidian plugin, bundle it into the app
+        if: hashFiles('obsidian-plugin/package-lock.json') != ''
+        working-directory: obsidian-plugin
+        shell: bash
+        run: |
+          set -eo pipefail
+          npm ci --no-audit --no-fund
+          npm run dist 2>&1 | tee ../plugin-build.log
+          mkdir -p ../pdf-app/src/main/assets/obsidian-plugin
+          cp main.js manifest.json styles.css ../pdf-app/src/main/assets/obsidian-plugin/
+
       - name: Build debug APKs
         shell: bash
         run: |

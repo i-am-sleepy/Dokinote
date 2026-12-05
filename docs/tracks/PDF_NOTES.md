@@ -1,7 +1,7 @@
 # Track: PDF reader/editor + Obsidian-style notes
 
 Branch `track/pdf-notes` · app `pdf-app` (`app.dokinote.pdf`), engine module `pdf-engine` (WIP) · status `status/pdf-notes.md`.
-Own only: `pdf-app/`, `pdf-engine/`, `notes-*` modules, this file, `PDF_NOTES_FEATURES.md`, `status/pdf-notes.md`.
+Own only: `pdf-app/`, `pdf-engine/`, `notes-*` modules, `obsidian-plugin/` (design: `PDF_NOTES_PLUGIN.md`), this file, `PDF_NOTES_FEATURES.md`, `status/pdf-notes.md`.
 
 ## Goal
 An offline PDF reader/editor with Xodo-class features (minus ads, cloud, analytics) and an Obsidian-compatible notes system where PDF annotations become structured Markdown notes, without AI. Feature inventory: `docs/tracks/PDF_NOTES_FEATURES.md`. Priority note: the user shifted the main effort to the Office track; this track continues in parallel.

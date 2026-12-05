@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.dokinote.data.ObsidianPlugin
 import app.dokinote.data.Prefs
 import app.dokinote.data.ThemeMode
 import app.dokinote.ui.theme.toneColor
@@ -130,6 +131,7 @@ fun SettingsScreen(prefs: Prefs, onBack: () -> Unit) {
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
             SectionTitle("Notes", Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             VaultRow(prefs)
+            PluginRow(prefs)
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
             val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
             Text(
@@ -139,6 +141,43 @@ fun SettingsScreen(prefs: Prefs, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(20.dp),
             )
+        }
+    }
+}
+
+/** Installs or updates the Obsidian plugin in the chosen vault (it is switched on in Obsidian itself). */
+@Composable
+private fun PluginRow(prefs: Prefs) {
+    val context = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    val vault = prefs.vaultPath
+    val state = remember(vault, tick) {
+        if (vault.isBlank()) null else ObsidianPlugin.state(context, java.io.File(vault))
+    }
+    val (detail, action) = when (state) {
+        null -> "Choose the vault folder first." to null
+        ObsidianPlugin.State.NOT_BUNDLED -> "This build does not contain the plugin." to null
+        ObsidianPlugin.State.NOT_A_VAULT -> "That folder has no .obsidian folder. Open it once in Obsidian." to null
+        ObsidianPlugin.State.NOT_INSTALLED ->
+            "Live page view and extract tools inside Obsidian. After installing, switch it on in Obsidian: Settings > Community plugins." to "Install"
+        ObsidianPlugin.State.OUTDATED -> "A newer version is ready. Restart Obsidian after updating." to "Update"
+        ObsidianPlugin.State.UP_TO_DATE -> "Installed and up to date. Switch it on in Obsidian: Settings > Community plugins." to null
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Obsidian plugin", style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (action != null) {
+            TextButton(onClick = {
+                val err = ObsidianPlugin.install(context, java.io.File(vault))
+                Toast.makeText(context, err ?: "Plugin copied into the vault", Toast.LENGTH_LONG).show()
+                tick++
+            }) { Text(action) }
         }
     }
 }

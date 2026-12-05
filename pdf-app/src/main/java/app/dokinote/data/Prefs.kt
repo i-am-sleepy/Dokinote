@@ -60,6 +60,8 @@ class Prefs(context: Context) {
     var showMarks: Boolean by bool("showMarks", true)
     /** The note the last extract went into: a topic note id, or empty for the PDF's own note. */
     var lastTopic: String by Pref(sp.getString("lastTopic", "") ?: "", sp) { putString("lastTopic", it) }
+    /** Mirrors the page, selection and extracted passages into the vault for the Obsidian plugin (see LiveMirror). */
+    var liveObsidian: Boolean by bool("liveObsidian", false)
     var vaultPath: String by Pref(sp.getString("vaultPath", "") ?: "", sp) { putString("vaultPath", it) }
 
     /** Names this phone in revision records; created once. */

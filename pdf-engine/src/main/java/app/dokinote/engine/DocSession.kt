@@ -1,5 +1,7 @@
 package app.dokinote.engine
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -7,12 +9,15 @@ import app.dokinote.annot.PageText
 import com.artifex.mupdf.fitz.Document
 import com.artifex.mupdf.fitz.Link
 import com.artifex.mupdf.fitz.LinkDestination
+import com.artifex.mupdf.fitz.Matrix
 import com.artifex.mupdf.fitz.Outline
+import com.artifex.mupdf.fitz.android.AndroidDrawDevice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 import com.artifex.mupdf.fitz.Context as MuContext
 
 class PasswordRequired : Exception("Password required")
@@ -216,6 +221,32 @@ class DocSession private constructor(
         val first = pageText(0).text
         val last = if (pageCount > 1) pageText(pageCount - 1).text else first
         return first to last
+    }
+
+    /**
+     * One whole page as a white-backed bitmap [width] px wide (0-based [page]); null when out of range. Runs on the query
+     * thread, so it never competes with the tile workers. Used by the live mirror for Obsidian.
+     */
+    suspend fun renderPage(page: Int, width: Int): Bitmap? = query { d ->
+        if (page !in 0 until pageCount) return@query null
+        val p = d.loadPage(page)
+        try {
+            val b = p.getBounds()
+            val s = width / (b.x1 - b.x0)
+            val h = ((b.y1 - b.y0) * s).roundToInt().coerceIn(1, 4 * width)
+            val bmp = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(Color.WHITE)
+            val dev = AndroidDrawDevice(bmp, 0, 0)
+            try {
+                p.run(dev, Matrix(s, 0f, 0f, s, -b.x0 * s, -b.y0 * s), null)
+                dev.close()
+            } finally {
+                dev.destroy()
+            }
+            bmp
+        } finally {
+            p.destroy()
+        }
     }
 
     suspend fun info(): DocInfo = query { d ->

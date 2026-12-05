@@ -9,3 +9,7 @@ local.properties
 .cxx/
 *.apk
 !dev.keystore
+
+# pdf-notes: generated from obsidian-plugin/ by CI
+pdf-app/src/main/assets/obsidian-plugin/
+plugin-build.log

@@ -1,0 +1,13 @@
+.dokinote-live { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.dokinote-live .is-hidden { display: none; }
+.dokinote-live-head { display: flex; align-items: center; gap: 8px; }
+.dokinote-live-headtext { flex: 1; min-width: 0; }
+.dokinote-live-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dokinote-live-status { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.dokinote-live-stage { position: relative; width: 100%; aspect-ratio: var(--dk-aspect, 3 / 4); background: #fff; border-radius: 6px; overflow: hidden; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25); }
+.dokinote-live-page { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; user-select: none; -webkit-user-drag: none; }
+.dokinote-live-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dokinote-live-mark { fill: rgba(47, 128, 255, 0.0); stroke: none; cursor: pointer; pointer-events: all; }
+.dokinote-live-dots { stroke: #6b7280; stroke-width: 1.6; stroke-dasharray: 1.5 3; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+.dokinote-live-sel { fill: rgba(47, 128, 255, 0.32); stroke: none; pointer-events: none; }
+.dokinote-live-seltext { font-size: var(--font-ui-small); color: var(--text-normal); padding: 6px 8px; border-left: 3px solid #2f80ff; background: var(--background-secondary); border-radius: 4px; max-height: 8em; overflow: auto; white-space: pre-wrap; }

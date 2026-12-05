@@ -75,7 +75,10 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         private set
 
     private val lock = Mutex()
-    private var doc: DocRecord? = null
+    @Volatile private var doc: DocRecord? = null
+
+    /** Id of this PDF's record in the vault, null until it has one. */
+    val docId: String? get() = doc?.id
 
     private fun store(): VaultStore? {
         val p = prefs.vaultPath

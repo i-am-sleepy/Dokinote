@@ -91,6 +91,7 @@ fun ViewerTopBar(
     onBack: () -> Unit, onSearch: () -> Unit, onJump: () -> Unit,
     onShare: () -> Unit, onPrint: () -> Unit, onDetails: () -> Unit,
     extractCount: Int = 0, onExtracts: () -> Unit = {}, onNoteView: () -> Unit = {},
+    liveOn: Boolean = false, onLive: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     TopAppBar(
@@ -116,6 +117,7 @@ fun ViewerTopBar(
                     MenuItem(Icons.Pin, "Go to page") { pick(onJump) }
                     MenuItem(Icons.ViewList, if (extractCount > 0) "Extracts ($extractCount)" else "Extracts") { pick(onExtracts) }
                     MenuItem(Icons.Notes, "Note view") { pick(onNoteView) }
+                    MenuItem(Icons.OpenInNew, if (liveOn) "Live to Obsidian: on" else "Live to Obsidian") { pick(onLive) }
                     MenuItem(Icons.Share, "Share") { pick(onShare) }
                     MenuItem(Icons.Print, "Print") { pick(onPrint) }
                     MenuItem(Icons.Info, "Details") { pick(onDetails) }

@@ -49,6 +49,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import app.dokinote.annot.Annotation
+import app.dokinote.data.LiveMark
+import app.dokinote.data.LiveMirror
+import app.dokinote.data.LiveSnap
 import app.dokinote.data.SelectionData
 import app.dokinote.data.DocNotes
 import app.dokinote.data.NoteTarget
@@ -263,6 +266,44 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         search.query = ""
         focus.clearFocus()
     }
+    // Live to Obsidian: the page, selection and dotted marks go into the vault for the Obsidian plugin (see LiveMirror).
+    fun toggleLive() {
+        if (!prefs.liveObsidian && (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory)) {
+            pickingVault = true
+        } else {
+            prefs.liveObsidian = !prefs.liveObsidian
+            Toast.makeText(context, if (prefs.liveObsidian) "Live to Obsidian is on" else "Live to Obsidian is off", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val liveOn = prefs.liveObsidian && prefs.vaultPath.isNotBlank()
+    val mirror = remember(session, liveOn) { LiveMirror(session) }
+    LaunchedEffect(mirror) {
+        if (!liveOn) return@LaunchedEffect
+        var last = ""
+        while (true) {
+            val sel = view?.currentSelection()
+            val pg = (sel?.page ?: page).coerceIn(0, pages - 1)
+            val key = "$pg|${sel?.start}:${sel?.end}|${System.identityHashCode(notes.extracts)}|${System.identityHashCode(notes.lists)}|${notes.docId}"
+            if (key != last) {
+                val marks = notes.extracts.filter { it.anchor!!.page - 1 == pg }.map { a ->
+                    val list = notes.lists.firstOrNull { l -> l.items.any { it.ref == a.id } }
+                    LiveMark(a.id, list?.id ?: a.id, notes.notePathOf(list ?: a).orEmpty(), a.role, a.anchor!!.quads)
+                }
+                val snap = LiveSnap(
+                    notes.docId, model.ref.name.substringBeforeLast('.'), pages, pg,
+                    sel?.text, sel?.quads, marks, notes.notePath,
+                )
+                runCatching { mirror.write(File(prefs.vaultPath), snap) }
+                    .onSuccess { last = key }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            }
+            delay(250)
+        }
+    }
+    DisposableEffect(mirror) {
+        onDispose { if (liveOn) mirror.stop(File(prefs.vaultPath)) }
+    }
+
     BackHandler(enabled = search.open) { closeSearch() }
     BackHandler(enabled = passages.isNotEmpty() && !selecting && !search.open) { passageIds = emptyList() }
     BackHandler(enabled = selecting && !search.open) { view?.clearSelection() }
@@ -415,6 +456,8 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                         extractCount = notes.extracts.size,
                         onExtracts = { panel = Panel.EXTRACTS },
                         onNoteView = { toggleNote() },
+                        liveOn = prefs.liveObsidian,
+                        onLive = { toggleLive() },
                     )
                 }
             }
