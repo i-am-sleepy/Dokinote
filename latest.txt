@@ -1,0 +1,402 @@
+run: 47460895819  sha: 93f70764c9c8ef22cf7ed1b503a6d9c9dd02968d  stage: build  status: success
+-----
+checking which Abseil library to use... internal
+checking which AFDKO to use... internal
+checking whether to build Poppler... no
+checking whether to build Skia... no
+checking whether to enable gpgmepp... no (MPL only)
+checking whether to build Java Websocket for the UNO remote websocket client... yes
+checking which Java-WebSocket to use... internal
+checking whether to build the Wiki Publisher extension... no
+checking whether to build the Report Builder... no
+checking whether to build support for scripts in BeanShell... yes
+checking which beanshell to use... internal
+checking whether to build support for scripts in JavaScript... yes
+checking which rhino to use... internal
+checking whether to enable evolution 2 support... no
+checking which themes to include... colibre
+checking for extensions integration... no, do not integrate
+checking for building the NLPSolver extension... no
+checking whether to build opens___.ttf... no
+checking whether to include third-party fonts... yes
+checking whether to include 'docrepair' fonts... checking whether to enable online update... no
+checking whether to enable mar online update... no
+checking for mar online update baseurl... no
+checking for mar online update certificateder... no
+checking for mar online update certificatename... no
+checking for mar online update certificatepath... no
+checking whether to enable extension update... no
+checking whether to create MSI with LIMITUI=1 (silent install)... no
+no
+checking whether and how to use Xinerama... no
+checking whether to use non-standard RGBA32 cairo pixel order... yes
+checking whether to use the system cairo... no
+checking for meson.py... no
+checking for meson... no
+configure: WARNING: meson not found, using internal copy
+checking for ninja... ninja
+checking whether to use MSVC /analyze... no
+checking whether to use system liblangtag... no
+checking which libpng to use... internal
+checking which libtiff to use... internal
+checking which libwebp to use... internal
+checking whether to use specific JVM search path at runtime... no
+checking which languages to be built... en-US
+checking for alternative branding images directory... none
+checking for 'intro' progress settings... none
+checking for extra build ID... not set
+checking for vendor... not set, using runner
+checking for Android package name... not set, using org.example.libreoffice
+checking whether to install the compat oo* wrappers... no
+checking for install dirname... libreoffice
+checking for prefix... /usr/local
+checking for Google Drive client id and secret... not set
+checking for Alfresco Cloud client id and secret... not set
+checking for OneDrive client id and secret... not set
+checking whether to enable dependency tracking... yes
+checking for number of processors to use... 4
+checking whether ccache clang++ supports a working C++20 consteval... assumed no (cross compiling)
+checking whether ccache clang++ supports a working C++20 std::strong_order... yes
+checking whether to create huge library... no
+checking whether to use icerun wrapper... no
+checking MPL subset... only
+checking formula logger... no
+checking for coredumpctl support... no
+checking whether to keep the system awake/prevent it from going into sleep/standby... no
+configure: setting up the build environment variables...
+configure: creating ./config.status
+config.status: creating config_host_lang.mk
+config.status: creating Makefile
+config.status: creating bin/bffvalidator.sh
+config.status: creating bin/odfvalidator.sh
+config.status: creating bin/officeotron.sh
+config.status: creating instsetoo_native/util/openoffice.lst
+config.status: creating sysui/desktop/macosx/Info.plist
+config.status: creating sysui/desktop/macosx/LaunchConstraint.plist
+config.status: creating hardened_runtime.xcent
+config.status: creating lo.xcent
+config.status: creating extensions/source/macosx/quicklookpreview/appex/Info.plist
+config.status: creating extensions/source/macosx/quicklookthumbnail/appex/Info.plist
+config.status: creating config_host.mk
+config.status: creating vs-code.code-workspace.template
+config.status: creating config_host/config_probes.h
+config.status: creating config_host/config_afdko.h
+config.status: creating config_host/config_atspi.h
+config.status: creating config_host/config_buildconfig.h
+config.status: creating config_host/config_buildid.h
+config.status: creating config_host/config_box2d.h
+config.status: creating config_host/config_clang.h
+config.status: creating config_host/config_cpdb.h
+config.status: creating config_host/config_crypto.h
+config.status: creating config_host/config_cups.h
+config.status: creating config_host/config_dconf.h
+config.status: creating config_host/config_eot.h
+config.status: creating config_host/config_extensions.h
+config.status: creating config_host/config_cairo_canvas.h
+config.status: creating config_host/config_cairo_rgba.h
+config.status: creating config_host/config_collab.h
+config.status: creating config_host/config_cxxabi.h
+config.status: creating config_host/config_dbus.h
+config.status: creating config_host/config_emscripten.h
+config.status: creating config_host/config_features.h
+config.status: creating config_host/config_feature_desktop.h
+config.status: creating config_host/config_feature_opencl.h
+config.status: creating config_host/config_firebird.h
+config.status: creating config_host/config_folders.h
+config.status: creating config_host/config_fonts.h
+config.status: creating config_host/config_fuzzers.h
+config.status: creating config_host/config_gio.h
+config.status: creating config_host/config_global.h
+config.status: creating config_host/config_gpgme.h
+config.status: creating config_host/config_java.h
+config.status: creating config_host/config_langs.h
+config.status: creating config_host/config_lgpl.h
+config.status: creating config_host/config_libcxx.h
+config.status: creating config_host/config_liblangtag.h
+config.status: creating config_host/config_locales.h
+config.status: creating config_host/config_mpl.h
+config.status: creating config_host/config_oox.h
+config.status: creating config_host/config_options.h
+config.status: creating config_host/config_options_calc.h
+config.status: creating config_host/config_zxing.h
+config.status: creating config_host/config_skia.h
+config.status: creating config_host/config_typesizes.h
+config.status: creating config_host/config_validation.h
+config.status: creating config_host/config_vendor.h
+config.status: creating config_host/config_vclplug.h
+config.status: creating config_host/config_version.h
+config.status: creating config_host/config_oauth2.h
+config.status: creating config_host/config_poppler.h
+config.status: creating config_host/config_python.h
+config.status: creating config_host/config_writerperfect.h
+config.status: creating config_host/config_wasm_strip.h
+config.status: creating solenv/lockfile/autoconf.h
+****************************************************************************
+
+To show information on various make targets and make flags, run:
+/usr/bin/make help
+
+To just build, run:
+/usr/bin/make
+
+BUILD / cross-toolset config, repeated (config.Build.warn)
+*************************************
+* WARNING : OpenSSL has been disabled. No code compiled here will make use of it but system libraries may create indirect dependencies
+
+Sat Dec  5 01:26:44 UTC 2026
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G   49G   96G  34% /
+Sat Dec  5 01:26:44 UTC 2026
+> Task :source:generateStrippedUIDebugAssets UP-TO-DATE
+> Task :source:mergeStrippedUIDebugAssets
+> Task :source:processStrippedUIDebugManifestForPackage
+> Task :source:compressStrippedUIDebugAssets
+> Task :source:checkStrippedUIDebugDuplicateClasses
+> Task :source:processStrippedUIDebugResources
+
+> Task :source:compileStrippedUIDebugJavaWithJavac
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:226: warning: [deprecation] TabHost in android.widget has been deprecated
+        TabHost host = findViewById(R.id.toolbarTabHost);
+        ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:227: warning: [deprecation] setup() in TabHost has been deprecated
+        host.setup();
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:229: warning: [deprecation] TabHost in android.widget has been deprecated
+        TabHost.TabSpec spec = host.newTabSpec(getString(R.string.tabhost_character));
+        ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:229: warning: [deprecation] TabHost.TabSpec in TabHost has been deprecated
+        TabHost.TabSpec spec = host.newTabSpec(getString(R.string.tabhost_character));
+               ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:229: warning: [deprecation] newTabSpec(String) in TabHost has been deprecated
+        TabHost.TabSpec spec = host.newTabSpec(getString(R.string.tabhost_character));
+                                   ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:230: warning: [deprecation] setContent(int) in TabHost.TabSpec has been deprecated
+        spec.setContent(R.id.tab_character);
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:231: warning: [deprecation] setIndicator(CharSequence) in TabHost.TabSpec has been deprecated
+        spec.setIndicator(getString(R.string.tabhost_character));
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:232: warning: [deprecation] addTab(TabHost.TabSpec) in TabHost has been deprecated
+        host.addTab(spec);
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:234: warning: [deprecation] newTabSpec(String) in TabHost has been deprecated
+        spec = host.newTabSpec(getString(R.string.tabhost_paragraph));
+                   ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:235: warning: [deprecation] setContent(int) in TabHost.TabSpec has been deprecated
+        spec.setContent(R.id.tab_paragraph);
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:236: warning: [deprecation] setIndicator(CharSequence) in TabHost.TabSpec has been deprecated
+        spec.setIndicator(getString(R.string.tabhost_paragraph));
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:237: warning: [deprecation] addTab(TabHost.TabSpec) in TabHost has been deprecated
+        host.addTab(spec);
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:239: warning: [deprecation] newTabSpec(String) in TabHost has been deprecated
+        spec = host.newTabSpec(getString(R.string.tabhost_insert));
+                   ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:240: warning: [deprecation] setContent(int) in TabHost.TabSpec has been deprecated
+        spec.setContent(R.id.tab_insert);
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:241: warning: [deprecation] setIndicator(CharSequence) in TabHost.TabSpec has been deprecated
+        spec.setIndicator(getString(R.string.tabhost_insert));
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:242: warning: [deprecation] addTab(TabHost.TabSpec) in TabHost has been deprecated
+        host.addTab(spec);
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:244: warning: [deprecation] newTabSpec(String) in TabHost has been deprecated
+        spec = host.newTabSpec(getString(R.string.tabhost_style));
+                   ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:245: warning: [deprecation] setContent(int) in TabHost.TabSpec has been deprecated
+        spec.setContent(R.id.tab_style);
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:246: warning: [deprecation] setIndicator(CharSequence) in TabHost.TabSpec has been deprecated
+        spec.setIndicator(getString(R.string.tabhost_style));
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:247: warning: [deprecation] addTab(TabHost.TabSpec) in TabHost has been deprecated
+        host.addTab(spec);
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:372: warning: [deprecation] startActivityForResult(Intent,int) in ComponentActivity has been deprecated
+        startActivityForResult(intent, REQUEST_CODE_SAVEAS);
+        ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:404: warning: [deprecation] startActivityForResult(Intent,int) in ComponentActivity has been deprecated
+        startActivityForResult(intent, REQUEST_CODE_EXPORT_TO_PDF);
+        ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeMainActivity.java:592: warning: [deprecation] SHOW_FORCED in InputMethodManager has been deprecated
+            inputMethodManager.showSoftInput(layerView, InputMethodManager.SHOW_FORCED);
+                                                                          ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/ColorPickerAdapter.java:54: warning: [deprecation] getAdapterPosition() in ViewHolder has been deprecated
+                setPosition(holder.getAdapterPosition());
+                                  ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/ColorPickerAdapter.java:55: warning: [deprecation] getAdapterPosition() in ViewHolder has been deprecated
+                colorPaletteListener.applyColor(colorList[holder.getAdapterPosition()]);
+                                                                ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/ColorPaletteAdapter.java:57: warning: [deprecation] getAdapterPosition() in ViewHolder has been deprecated
+                setPosition(holder.getAdapterPosition());
+                                  ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/FormattingController.java:356: warning: [deprecation] startActivityForResult(Intent,int) in ComponentActivity has been deprecated
+        mContext.startActivityForResult(Intent.createChooser(intent,
+                ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/FormattingController.java:379: warning: [deprecation] startActivityForResult(Intent,int) in ComponentActivity has been deprecated
+            mContext.startActivityForResult(takePictureIntent, TAKE_PHOTO);
+                    ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LOKitTileProvider.java:652: warning: [deprecation] ACTION_MULTIPLE in KeyEvent has been deprecated
+            case KeyEvent.ACTION_MULTIPLE:
+                         ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LOKitTileProvider.java:653: warning: [deprecation] getCharacters() in KeyEvent has been deprecated
+                String keyString = keyEvent.getCharacters();
+                                           ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/overlay/CalcHeadersView.java:39: warning: [deprecation] GestureDetectorCompat in androidx.core.view has been deprecated
+    private GestureDetectorCompat mDetector;
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/overlay/CalcHeadersView.java:63: warning: [deprecation] GestureDetectorCompat in androidx.core.view has been deprecated
+                    mDetector = new GestureDetectorCompat(getContext(), new HeaderGestureListener());
+                                    ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/mozilla/gecko/gfx/ComposedTileLayer.java:268: warning: [deprecation] onLowMemory() in ComponentCallbacks has been deprecated
+    public void onLowMemory() {
+                ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/ui/LibreOfficeUIActivity.java:150: warning: [deprecation] getSystemUiVisibility() in View has been deprecated
+            int systemUiVisibility = decorView.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                                              ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/ui/LibreOfficeUIActivity.java:150: warning: [deprecation] SYSTEM_UI_FLAG_LIGHT_STATUS_BAR in View has been deprecated
+            int systemUiVisibility = decorView.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                                                                             ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/ui/LibreOfficeUIActivity.java:151: warning: [deprecation] setSystemUiVisibility(int) in View has been deprecated
+            decorView.setSystemUiVisibility(systemUiVisibility);
+                     ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/ui/LibreOfficeUIActivity.java:233: warning: [deprecation] animate(View) in ViewCompat has been deprecated
+        ViewCompat.animate(editFAB).rotation(45.0F).withLayer().setDuration(300).setInterpolator(new OvershootInterpolator(10.0F)).start();
+                  ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/ui/LibreOfficeUIActivity.java:269: warning: [deprecation] animate(View) in ViewCompat has been deprecated
+        ViewCompat.animate(editFAB).rotation(0.0F).withLayer().setDuration(300).setInterpolator(new OvershootInterpolator(10.0F)).start();
+                  ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/ui/LibreOfficeUIActivity.java:296: warning: [deprecation] startActivityForResult(Intent,int) in ComponentActivity has been deprecated
+            startActivityForResult(intent, REQUEST_CODE_OPEN_FILECHOOSER);
+            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/PresentationActivity.java:32: warning: [deprecation] SYSTEM_UI_FLAG_FULLSCREEN in View has been deprecated
+        int uiOptions = View.SYSTEM_UI_FLAG_FULLSCREEN;
+                            ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/PresentationActivity.java:33: warning: [deprecation] setSystemUiVisibility(int) in View has been deprecated
+        decorView.setSystemUiVisibility(uiOptions);
+                 ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/PresentationActivity.java:82: warning: [deprecation] onBackPressed() in ComponentActivity has been deprecated
+                onBackPressed();
+                ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/PresentationActivity.java:88: warning: [deprecation] GestureDetectorCompat in androidx.core.view has been deprecated
+        final GestureDetectorCompat gestureDetector =
+              ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/PresentationActivity.java:89: warning: [deprecation] GestureDetectorCompat in androidx.core.view has been deprecated
+                new GestureDetectorCompat(this, new PresentationGestureViewListener());
+                    ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/LibreOfficeApplication.java:21: warning: [deprecation] Handler() in Handler has been deprecated
+        mainHandler = new Handler();
+                      ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/SettingsActivity.java:31: warning: [deprecation] getSystemUiVisibility() in View has been deprecated
+            int systemUiVisibility = decorView.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                                              ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/SettingsActivity.java:31: warning: [deprecation] SYSTEM_UI_FLAG_LIGHT_STATUS_BAR in View has been deprecated
+            int systemUiVisibility = decorView.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                                                                             ^
+/home/runner/work/Dokinote/Dokinote/lo/android/source/src/java/org/libreoffice/SettingsActivity.java:32: warning: [deprecation] setSystemUiVisibility(int) in View has been deprecated
+            decorView.setSystemUiVisibility(systemUiVisibility);
+                     ^
+48 warnings
+
+> Task :source:desugarStrippedUIDebugFileDependencies
+> Task :source:mergeLibDexStrippedUIDebug
+> Task :source:dexBuilderStrippedUIDebug
+> Task :source:processStrippedUIDebugJavaRes NO-SOURCE
+> Task :source:mergeProjectDexStrippedUIDebug
+> Task :source:mergeStrippedUIDebugJavaResource
+> Task :source:mergeStrippedUIDebugJniLibFolders
+> Task :source:mergeStrippedUIDebugNativeLibs
+> Task :source:mergeExtDexStrippedUIDebug
+> Task :source:validateSigningStrippedUIDebug
+> Task :source:writeStrippedUIDebugAppMetadata
+> Task :source:writeStrippedUIDebugSigningConfigVersions
+> Task :source:preStrippedUIDebugAndroidTestBuild SKIPPED
+> Task :source:generateStrippedUIDebugAndroidTestResValues
+> Task :source:extractProguardFiles
+> Task :source:bundleStrippedUIDebugClassesToCompileJar
+> Task :source:stripStrippedUIDebugDebugSymbols
+> Task :source:generateStrippedUIDebugLintReportModel
+> Task :source:generateStrippedUIDebugAndroidTestLintModel
+> Task :source:preStrippedUIDebugUnitTestBuild
+> Task :source:generateStrippedUIDebugUnitTestLintModel
+> Task :source:packageStrippedUIDebug
+> Task :source:createStrippedUIDebugApkListingFileRedirect
+> Task :source:assembleStrippedUIDebug
+> Task :source:lintAnalyzeStrippedUIDebugAndroidTest
+> Task :source:lintAnalyzeStrippedUIDebugUnitTest
+> Task :source:lintAnalyzeStrippedUIDebug
+
+> Task :source:lintReportStrippedUIDebug
+Lint found 6 hints (and 198 errors and 1 hint filtered by baseline lint-baseline.xml)
+
+2 errors/warnings were listed in the baseline file (/home/runner/work/Dokinote/Dokinote/lo/android/source/lint-baseline.xml) but not found in the project; perhaps they have been fixed?
+
+> Task :source:lintStrippedUIDebug
+
+[Incubating] Problems report is available at: file:///home/runner/work/Dokinote/Dokinote/lo/android/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 1m 54s
+51 actionable tasks: 51 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.3.1/userguide/configuration_cache_enabling.html
+[build CUS] android/loandroid3
+[build BIN] android
+[build MOD] android
+[build MOD] libreoffice
+[build BIN] top level modules: libreoffice
+[build ALL] top level modules: build-non-l10n-only build-l10n-only
+Sat Dec  5 03:19:44 UTC 2026
+total 2536
+drwxr-xr-x   7 runner runner    4096 Dec  5 01:52 .
+drwxr-xr-x 163 runner runner   12288 Dec  5 01:28 ..
+-rw-r--r--   1 runner runner 2047898 Dec  5 01:25 CREDITS.fodt
+-rw-r--r--   1 runner runner  233988 Dec  5 01:52 LICENSE
+./android/jniLibs/arm64-v8a/liblo-native-code.so
+./android/obj/local/arm64-v8a/liblo-native-code.so
+./android/source/build/intermediates/merged_jni_libs/strippedUIDebug/mergeStrippedUIDebugJniLibFolders/out/arm64-v8a/liblo-native-code.so
+engine apk: lo/android/source/build/outputs/apk/strippedUI/debug/LibreOfficeViewer-strippedUI-debug.apk
+-rw-r--r-- 1 runner runner 95992530 Dec  5 03:19 lo/android/source/build/outputs/apk/strippedUI/debug/LibreOfficeViewer-strippedUI-debug.apk
+ok: org.documentfoundation.libreoffice_135.apk verified
+unpacked: 14 libs, 87 asset files
+The AGP Upgrade Assistant can remove the attribute from the AndroidManifest.xml file and update the build file accordingly. See https://d.android.com/studio/build/agp-upgrade-assistant for more information.
+
+> Task :office-app:processDebugManifest
+> Task :office-app:javaPreCompileDebug
+> Task :office-app:mergeDebugStartupProfile
+> Task :office-app:mergeDebugShaders
+> Task :office-app:compileDebugShaders NO-SOURCE
+> Task :office-app:generateDebugAssets UP-TO-DATE
+> Task :office-app:checkDebugDuplicateClasses
+> Task :office-app:mergeDebugAssets
+> Task :office-app:processDebugManifestForPackage
+> Task :office-app:mergeExtDexDebug
+> Task :office-app:extractDebugVersionControlInfo
+> Task :office-app:extractProguardFiles
+> Task :office-app:collectDebugDependencies
+> Task :office-app:sdkDebugDependencyData
+> Task :office-app:validateSigningDebug
+> Task :office-app:writeDebugAppMetadata
+> Task :office-app:writeDebugSigningConfigVersions
+> Task :office-app:processDebugResources
+> Task :office-app:compressDebugAssets
+> Task :office-app:optimizeDebugResources
+> Task :office-app:compileDebugKotlin
+> Task :office-app:compileDebugJavaWithJavac
+> Task :office-app:dexBuilderDebug
+> Task :office-app:mergeDebugGlobalSynthetics
+> Task :office-app:generateDebugLintVitalReportModel
+> Task :office-app:mergeDexDebug
+> Task :office-app:processDebugJavaRes
+> Task :office-app:mergeDebugJavaResource
+> Task :office-app:compileDebugArtProfile
+> Task :office-app:lintVitalAnalyzeDebug
+> Task :office-app:lintVitalReportDebug
+> Task :office-app:lintVitalDebug
+> Task :office-app:packageDebug
+> Task :office-app:createDebugApkListingFileRedirect
+> Task :office-app:assembleDebug
+
+BUILD SUCCESSFUL in 2m 24s
+51 actionable tasks: 51 executed
