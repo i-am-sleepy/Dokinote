@@ -67,6 +67,8 @@ Measured (V) with the TDF Viewer 26.2.7.3 native libs inside our app, LOK in `:l
 3. Build LibreOffice from source in CI (public repo, Actions minutes are free): enables stripping unused modules (size, memory, startup), LTO/PGO, 16 KB page alignment, and small native hooks (for example an early first-page API). Cost: a cold build is hours per run (ccache chaining needed), the first configure runs will fail a few times, and the gain is UNMEASURED until tried. Start only when profiling on the phone shows what to attack. Feasibility probe = a separate workflow on its own branch.
 4. Cheap experiments without a rebuild: registry/configuration tuning (spell check, caches) measured in the spike; expected gain small.
 
+> Handoff/checkpoint for a new chat: `docs/tracks/OFFICE_HANDOFF.md`.
+
 ### Product goal (user, 2026-11-29) - see docs/OFFICE_COMPAT_LAYER.md and docs/LIBREOFFICE_CHANGES.md
 A compatibility layer around (and, where needed, inside) LibreOffice: detect what a document needs and ask the user for exactly that (fonts first), keep the original formatting while editing, preserve what we cannot process yet so it survives the round trip, and keep adding the Office features most users use. Changing LibreOffice itself is allowed and each change is logged in `docs/LIBREOFFICE_CHANGES.md`. Consequence: the LibreOffice source build is now on the critical path (probe workflow `.github/workflows/lo-build.yml`).
 

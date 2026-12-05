@@ -1,1 +1,2 @@
 stage=build
+# retry 2: first full run failed in make after about 2h09m, cause unknown (job logs are not readable from the sandbox); progress snapshots are now pushed to ci-log-lo-build

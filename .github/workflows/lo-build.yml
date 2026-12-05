@@ -78,16 +78,36 @@ jobs:
 
       - name: Build (stage=build only)
         if: steps.cfg.outputs.stage == 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          set -o pipefail
           cd lo
           export CCACHE_DIR="$HOME/.ccache" CCACHE_MAXSIZE=8G
           date | tee -a ../build.log
-          timeout 280m make -j"$(nproc)" 2>&1 | tail -n 200 | tee -a ../build.log
+          snap() {  # push a progress snapshot to branch ci-log-lo-build (job logs cannot be read from outside)
+            rm -rf /tmp/snaprepo && mkdir -p /tmp/snaprepo && cd /tmp/snaprepo
+            git init -q -b ci-log-lo-build
+            { echo "run ${GITHUB_RUN_ID} $(date -u) - $1"; df -h / | tail -1; echo '--- tail of make.log'; tail -n 80 "${GITHUB_WORKSPACE}/make.log" 2>/dev/null; } > latest.txt
+            git add -A
+            git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "snapshot"
+            git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-log-lo-build || true
+            cd "${GITHUB_WORKSPACE}/lo"
+          }
+          ( timeout 280m make -j"$(nproc)" > ../make.log 2>&1; echo $? > ../make.rc ) &
+          MP=$!
+          snap started
+          while kill -0 "$MP" 2>/dev/null; do
+            for i in $(seq 1 30); do kill -0 "$MP" 2>/dev/null || break; sleep 20; done
+            snap running
+          done
+          rc=$(cat ../make.rc 2>/dev/null || echo 99)
+          tail -n 200 ../make.log | tee -a ../build.log
           date | tee -a ../build.log
           ls -la instdir 2>/dev/null | head -5 | tee -a ../build.log
           find . -name 'liblo-native-code.so' -size +1M | head -3 | tee -a ../build.log
+          snap "finished rc=$rc"
+          exit "$rc"
 
       - name: Locate the built engine APK
         if: steps.cfg.outputs.stage == 'build'
