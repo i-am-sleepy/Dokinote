@@ -1,0 +1,184 @@
+run: 47552586146  branch: track/pdf-notes  sha: 0a836048b7fcc8a3a1160d4fd0cef4da30ba6c3b  status: success
+-----
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.14.3/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :pdf-app:preBuild UP-TO-DATE
+> Task :office-app:preBuild UP-TO-DATE
+> Task :annot-vault:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :annot-model:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :office-app:preDebugBuild UP-TO-DATE
+> Task :pdf-app:preDebugBuild UP-TO-DATE
+> Task :office-app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :office-app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :annot-vault:processResources NO-SOURCE
+> Task :pdf-engine:preBuild UP-TO-DATE
+> Task :pdf-engine:preDebugBuild UP-TO-DATE
+> Task :pdf-app:mergeDebugJniLibFolders
+> Task :pdf-engine:mergeDebugJniLibFolders
+> Task :pdf-engine:mergeDebugNativeLibs NO-SOURCE
+> Task :pdf-app:desugarDebugFileDependencies
+> Task :pdf-engine:prepareDebugArtProfile
+> Task :pdf-engine:copyDebugJniLibsProjectOnly
+> Task :pdf-engine:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :pdf-engine:generateDebugResValues
+> Task :pdf-engine:generateDebugResources
+> Task :office-app:checkDebugAarMetadata
+> Task :pdf-engine:packageDebugResources
+> Task :pdf-engine:processDebugNavigationResources
+> Task :pdf-app:mergeDebugArtProfile
+> Task :annot-model:processResources NO-SOURCE
+> Task :office-app:processDebugNavigationResources
+> Task :pdf-app:buildKotlinToolingMetadata
+> Task :pdf-app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :pdf-app:processDebugNavigationResources
+> Task :office-app:compileDebugNavigationResources
+> Task :office-app:generateDebugResValues FROM-CACHE
+> Task :pdf-app:compileDebugNavigationResources FROM-CACHE
+> Task :pdf-app:generateDebugResValues FROM-CACHE
+> Task :pdf-app:mapDebugSourceSetPaths
+> Task :office-app:mapDebugSourceSetPaths
+> Task :office-app:generateDebugResources
+> Task :pdf-app:generateDebugResources
+> Task :pdf-engine:parseDebugLocalResources
+> Task :pdf-engine:generateDebugRFile
+> Task :pdf-engine:javaPreCompileDebug
+> Task :pdf-engine:writeDebugAarMetadata
+> Task :pdf-engine:extractDeepLinksDebug
+> Task :pdf-engine:processDebugManifest
+> Task :pdf-engine:compileDebugLibraryResources
+> Task :pdf-engine:mergeDebugShaders
+> Task :pdf-engine:compileDebugShaders NO-SOURCE
+> Task :pdf-engine:generateDebugAssets UP-TO-DATE
+> Task :pdf-engine:mergeDebugAssets
+> Task :pdf-engine:extractProguardFiles
+> Task :pdf-engine:prepareLintJarForPublish
+> Task :pdf-engine:checkDebugAarMetadata
+> Task :office-app:packageDebugResources
+> Task :office-app:parseDebugLocalResources
+> Task :pdf-app:mergeDebugResources
+> Task :office-app:createDebugCompatibleScreenManifests
+> Task :pdf-app:checkDebugAarMetadata
+> Task :office-app:extractDeepLinksDebug
+> Task :office-app:mergeDebugResources
+> Task :pdf-app:packageDebugResources
+> Task :pdf-engine:stripDebugDebugSymbols NO-SOURCE
+> Task :pdf-engine:copyDebugJniLibsProjectAndLocalJars
+> Task :pdf-engine:extractDeepLinksForAarDebug
+> Task :pdf-app:parseDebugLocalResources
+> Task :pdf-app:createDebugCompatibleScreenManifests
+> Task :pdf-engine:writeDebugLintModelMetadata
+> Task :pdf-app:extractDeepLinksDebug
+> Task :office-app:processDebugMainManifest
+
+> Task :pdf-app:processDebugMainManifest
+/home/runner/work/Dokinote/Dokinote/pdf-app/src/main/AndroidManifest.xml:6:5-87 Warning:
+	uses-permission#android.permission.INTERNET was tagged at AndroidManifest.xml:6 to remove other declarations but no other declaration present
+
+> Task :pdf-app:processDebugManifest
+> Task :office-app:processDebugManifest
+> Task :office-app:javaPreCompileDebug FROM-CACHE
+> Task :pdf-app:processDebugManifestForPackage
+> Task :office-app:mergeDebugShaders
+> Task :office-app:compileDebugShaders NO-SOURCE
+> Task :office-app:generateDebugAssets UP-TO-DATE
+> Task :office-app:mergeDebugAssets
+> Task :office-app:compressDebugAssets
+> Task :office-app:desugarDebugFileDependencies
+> Task :office-app:processDebugManifestForPackage
+> Task :office-app:checkDebugDuplicateClasses
+> Task :pdf-app:javaPreCompileDebug FROM-CACHE
+> Task :pdf-app:checkDebugDuplicateClasses
+> Task :pdf-app:processDebugResources
+> Task :pdf-app:mergeDebugStartupProfile
+> Task :office-app:processDebugResources
+> Task :annot-model:compileKotlin
+> Task :office-app:mergeExtDexDebug
+> Task :pdf-app:mergeExtDexDebug
+> Task :annot-model:compileJava NO-SOURCE
+> Task :annot-model:classes UP-TO-DATE
+> Task :annot-model:jar
+> Task :annot-vault:compileKotlin
+> Task :annot-vault:compileJava NO-SOURCE
+> Task :annot-vault:classes UP-TO-DATE
+> Task :annot-vault:jar
+> Task :office-app:mergeLibDexDebug
+> Task :office-app:mergeDebugJniLibFolders
+> Task :office-app:mergeDebugNativeLibs
+
+> Task :office-app:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so. Run with --info option to learn more.
+
+> Task :office-app:validateSigningDebug
+> Task :office-app:writeDebugAppMetadata
+> Task :office-app:writeDebugSigningConfigVersions
+> Task :pdf-engine:compileDebugKotlin
+> Task :pdf-engine:compileDebugJavaWithJavac NO-SOURCE
+> Task :pdf-engine:bundleLibRuntimeToJarDebug
+> Task :pdf-engine:bundleLibCompileToJarDebug
+> Task :pdf-engine:bundleLibRuntimeToDirDebug
+> Task :pdf-engine:processDebugJavaRes
+> Task :pdf-engine:createFullJarDebug
+> Task :office-app:compileDebugKotlin
+> Task :office-app:compileDebugJavaWithJavac NO-SOURCE
+> Task :office-app:dexBuilderDebug
+> Task :office-app:processDebugJavaRes
+> Task :office-app:mergeDebugGlobalSynthetics
+> Task :office-app:mergeProjectDexDebug
+> Task :pdf-engine:generateDebugLintModel
+> Task :office-app:mergeDebugJavaResource
+> Task :office-app:packageDebug
+> Task :office-app:createDebugApkListingFileRedirect
+> Task :office-app:assembleDebug
+> Task :pdf-app:mergeDebugNativeLibs
+
+> Task :pdf-app:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libmupdf_java.so. Run with --info option to learn more.
+
+> Task :pdf-app:extractDebugNativeSymbolTables
+> Task :pdf-app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :pdf-app:mergeDebugShaders
+> Task :pdf-app:compileDebugShaders NO-SOURCE
+> Task :pdf-app:generateDebugAssets UP-TO-DATE
+> Task :pdf-app:mergeDebugAssets
+> Task :pdf-app:compressDebugAssets
+> Task :pdf-app:extractDebugVersionControlInfo
+> Task :pdf-app:extractProguardFiles
+> Task :pdf-app:optimizeDebugResources
+> Task :pdf-app:collectDebugDependencies
+> Task :pdf-app:sdkDebugDependencyData
+> Task :pdf-app:validateSigningDebug
+> Task :pdf-app:writeDebugAppMetadata
+> Task :pdf-app:writeDebugSigningConfigVersions
+> Task :pdf-engine:extractDebugAnnotations
+> Task :pdf-engine:mergeDebugGeneratedProguardFiles
+> Task :pdf-engine:mergeDebugConsumerProguardFiles
+> Task :pdf-engine:mergeDebugJavaResource
+> Task :pdf-engine:syncDebugLibJars
+> Task :pdf-engine:bundleDebugLocalLintAar
+> Task :pdf-engine:generateDebugLintVitalModel
+> Task :pdf-engine:bundleDebugAar
+> Task :pdf-engine:assembleDebug
+
+> Task :pdf-app:compileDebugKotlin
+w: file:///home/runner/work/Dokinote/Dokinote/pdf-app/src/main/java/app/dokinote/ui/viewer/DocumentView.kt:138:51 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Dokinote/Dokinote/pdf-app/src/main/java/app/dokinote/ui/viewer/ExtractionsSheet.kt:286:28 Condition is always 'true'.
+
+> Task :pdf-app:compileDebugJavaWithJavac NO-SOURCE
+> Task :pdf-engine:lintVitalAnalyzeDebug
+> Task :pdf-app:dexBuilderDebug
+> Task :pdf-app:mergeDebugGlobalSynthetics
+> Task :pdf-app:generateDebugLintVitalReportModel
+> Task :pdf-app:processDebugJavaRes
+> Task :pdf-app:mergeDebugJavaResource
+> Task :pdf-app:mergeDexDebug
+> Task :pdf-app:compileDebugArtProfile
+> Task :pdf-app:lintVitalAnalyzeDebug
+> Task :pdf-app:lintVitalReportDebug
+> Task :pdf-app:lintVitalDebug
+> Task :pdf-app:packageDebug
+> Task :pdf-app:createDebugApkListingFileRedirect
+> Task :pdf-app:assembleDebug
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1796494530801.json
+
+BUILD SUCCESSFUL in 2m 21s
+129 actionable tasks: 124 executed, 5 from cache
