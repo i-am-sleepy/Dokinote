@@ -1,0 +1,300 @@
+12-05 18:20:16.107  2932  2932 D AndroidRuntime: Shutting down VM
+12-05 18:20:16.982   504  2049 D CoreBackPreview: Window{4075fa9 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback null
+12-05 18:20:16.985   504  2049 W InputManager-JNI: Input channel object '4075fa9 app.dokinote.pdf/app.dokinote.MainActivity (client)' was disposed without first being removed with the input manager!
+12-05 18:20:17.014   504  2026 I ImeTracker: app.dokinote.pdf:ea2e0808: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-05 18:20:17.014   504  2026 I ImeTracker: app.dokinote.pdf:ea2e0808: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:20:18.037  2958  2958 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:20:18.040  2958  2958 I AndroidRuntime: Using default boot image
+12-05 18:20:18.040  2958  2958 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:20:18.101  2958  2958 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:20:18.101  2958  2958 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:20:18.101  2958  2958 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:20:18.102  2958  2958 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:20:18.848  2325  2325 E FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::0@1@app.dokinote.pdf>
+12-05 18:20:19.133  2958  2958 D AndroidRuntime: Shutting down VM
+12-05 18:20:20.030   504  1455 D CoreBackPreview: Window{f6a4ea8 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@169ad54, mPriority=0, mIsAnimationCallback=false}
+12-05 18:20:20.332   504  1455 I ImeTracker: app.dokinote.pdf:ba58b397: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-05 18:20:20.332   504  1455 I ImeTracker: app.dokinote.pdf:ba58b397: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:20:23.713  2988  2988 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:20:23.716  2988  2988 I AndroidRuntime: Using default boot image
+12-05 18:20:23.716  2988  2988 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:20:23.781  2988  2988 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:20:23.781  2988  2988 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:20:23.782  2988  2988 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:20:23.783  2988  2988 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:20:24.827  2988  2988 D AndroidRuntime: Shutting down VM
+12-05 18:20:25.714   504   573 D CoreBackPreview: Window{f6a4ea8 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback null
+12-05 18:20:25.719   504   573 W InputManager-JNI: Input channel object 'f6a4ea8 app.dokinote.pdf/app.dokinote.MainActivity (client)' was disposed without first being removed with the input manager!
+12-05 18:20:25.746   504   573 I ImeTracker: app.dokinote.pdf:b74b5b69: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-05 18:20:25.746   504   573 I ImeTracker: app.dokinote.pdf:b74b5b69: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:20:26.760  3013  3013 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:20:26.763  3013  3013 I AndroidRuntime: Using default boot image
+12-05 18:20:26.763  3013  3013 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:20:26.831  3013  3013 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:20:26.831  3013  3013 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:20:26.832  3013  3013 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:20:26.833  3013  3013 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:20:27.862  3013  3013 D AndroidRuntime: Shutting down VM
+12-05 18:20:28.743  2325  2325 I ImeTracker: app.dokinote.pdf:c7e1a106: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT_BY_INSETS_API
+12-05 18:20:28.791  2325  2325 I ImeTracker: app.dokinote.pdf:c88c26a9: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+12-05 18:20:28.835   504  2026 D CoreBackPreview: Window{8cf9da1 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@79e9b77, mPriority=0, mIsAnimationCallback=false}
+12-05 18:20:29.208   504  1455 I ImeTracker: app.dokinote.pdf:c7e1a106: onFailed at PHASE_WM_SHOW_IME_RUNNER
+12-05 18:20:29.248  2325  2325 I ImeTracker: app.dokinote.pdf:c88c26a9: onShown
+12-05 18:20:29.381  2325  2325 W FrameTracker: Missed App frame:UNKNOWN: 72, 10508, 0, CUJ=J<IME_INSETS_ANIMATION::0@1@app.dokinote.pdf>
+12-05 18:20:30.701  2325  2333 I pp.dokinote.pdf: JIT allocated 65KB for compiled code of void app.dokinote.ui.viewer.ViewerScreenKt.Reader(app.dokinote.AppViewModel, app.dokinote.ViewerModel, app.dokinote.engine.DocSession, kotlin.jvm.functions.Function0, androidx.compose.runtime.Composer, int)
+12-05 18:20:30.702  2325  2333 I pp.dokinote.pdf: Compiler allocated 7164KB to compile void app.dokinote.ui.viewer.ViewerScreenKt.Reader(app.dokinote.AppViewModel, app.dokinote.ViewerModel, app.dokinote.engine.DocSession, kotlin.jvm.functions.Function0, androidx.compose.runtime.Composer, int)
+12-05 18:20:34.482  3055  3055 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:20:34.486  3055  3055 I AndroidRuntime: Using default boot image
+12-05 18:20:34.486  3055  3055 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:20:34.552  3055  3055 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:20:34.552  3055  3055 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:20:34.552  3055  3055 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:20:34.554  3055  3055 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:20:35.586  3055  3055 D AndroidRuntime: Shutting down VM
+12-05 18:20:36.438   504   573 I ImeTracker: app.dokinote.pdf:e691932c: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_SOFT_INPUT_BY_BACK_KEY
+12-05 18:20:36.440   504   573 D CoreBackPreview: Window{8cf9da1 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@a1806bd, mPriority=0, mIsAnimationCallback=false}
+12-05 18:20:36.462  2325  2325 I ImeTracker: app.dokinote.pdf:3248c6e0: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-05 18:20:36.463   504  2026 I ImeTracker: app.dokinote.pdf:3248c6e0: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:20:36.463  2325  2325 I ImeTracker: app.dokinote.pdf:e691932c: onHidden
+12-05 18:20:37.473  2325  2325 I ImeTracker: app.dokinote.pdf:7ad4f960: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-05 18:20:37.473  2325  2325 I ImeTracker: app.dokinote.pdf:7ad4f960: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+12-05 18:20:38.544  3084  3084 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:20:38.547  3084  3084 I AndroidRuntime: Using default boot image
+12-05 18:20:38.547  3084  3084 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:20:38.615  3084  3084 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:20:38.615  3084  3084 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:20:38.616  3084  3084 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:20:38.617  3084  3084 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:20:39.637  3084  3084 D AndroidRuntime: Shutting down VM
+12-05 18:20:45.228  3114  3114 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:20:45.231  3114  3114 I AndroidRuntime: Using default boot image
+12-05 18:20:45.231  3114  3114 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:20:45.297  3114  3114 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:20:45.297  3114  3114 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:20:45.297  3114  3114 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:20:45.298  3114  3114 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:20:46.320  3114  3114 D AndroidRuntime: Shutting down VM
+12-05 18:20:46.708  2325  2325 E FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::1@1@app.dokinote.pdf>
+12-05 18:20:51.617  3144  3144 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:20:51.620  3144  3144 I AndroidRuntime: Using default boot image
+12-05 18:20:51.620  3144  3144 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:20:51.685  3144  3144 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:20:51.685  3144  3144 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:20:51.685  3144  3144 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:20:51.686  3144  3144 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:20:52.709  3144  3144 D AndroidRuntime: Shutting down VM
+12-05 18:20:53.622  3165  3165 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:20:53.625  3165  3165 I AndroidRuntime: Using default boot image
+12-05 18:20:53.625  3165  3165 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:20:53.691  3165  3165 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:20:53.691  3165  3165 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:20:53.691  3165  3165 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:20:53.692  3165  3165 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:20:54.718  3165  3165 D AndroidRuntime: Shutting down VM
+12-05 18:20:59.303  3193  3193 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:20:59.306  3193  3193 I AndroidRuntime: Using default boot image
+12-05 18:20:59.307  3193  3193 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:20:59.377  3193  3193 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:20:59.377  3193  3193 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:20:59.377  3193  3193 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:20:59.379  3193  3193 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:00.409  3193  3193 D AndroidRuntime: Shutting down VM
+12-05 18:21:01.325  3212  3212 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:01.328  3212  3212 I AndroidRuntime: Using default boot image
+12-05 18:21:01.328  3212  3212 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:01.392  3212  3212 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:01.394  3212  3212 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:01.394  3212  3212 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:01.395  3212  3212 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:02.424  3212  3212 D AndroidRuntime: Shutting down VM
+12-05 18:21:07.005  3240  3240 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:07.008  3240  3240 I AndroidRuntime: Using default boot image
+12-05 18:21:07.008  3240  3240 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:07.071  3240  3240 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:07.071  3240  3240 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:07.071  3240  3240 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:07.072  3240  3240 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:08.096  3240  3240 D AndroidRuntime: Shutting down VM
+12-05 18:21:09.014  3259  3259 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:09.017  3259  3259 I AndroidRuntime: Using default boot image
+12-05 18:21:09.017  3259  3259 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:09.078  3259  3259 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:09.078  3259  3259 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:09.078  3259  3259 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:09.079  3259  3259 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:10.097  3259  3259 D AndroidRuntime: Shutting down VM
+12-05 18:21:13.538  3283  3283 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:13.540  3283  3283 I AndroidRuntime: Using default boot image
+12-05 18:21:13.541  3283  3283 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:13.603  3283  3283 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:13.608  3283  3283 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:13.608  3283  3283 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:13.609  3283  3283 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:14.635  3283  3283 D AndroidRuntime: Shutting down VM
+12-05 18:21:15.654   504  1612 I ImeTracker: app.dokinote.pdf:e5d043a: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-05 18:21:15.654   504  1612 I ImeTracker: app.dokinote.pdf:e5d043a: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:21:19.218  3312  3312 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:19.221  3312  3312 I AndroidRuntime: Using default boot image
+12-05 18:21:19.221  3312  3312 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:19.286  3312  3312 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:19.287  3312  3312 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:19.287  3312  3312 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:19.288  3312  3312 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:20.307  3312  3312 D AndroidRuntime: Shutting down VM
+12-05 18:21:21.221  3331  3331 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:21.224  3331  3331 I AndroidRuntime: Using default boot image
+12-05 18:21:21.224  3331  3331 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:21.289  3331  3331 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:21.289  3331  3331 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:21.289  3331  3331 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:21.290  3331  3331 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:22.308  3331  3331 D AndroidRuntime: Shutting down VM
+12-05 18:21:23.194   504   776 D CoreBackPreview: Window{d5352f7 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@25ba9ef, mPriority=0, mIsAnimationCallback=false}
+12-05 18:21:23.231  2325  2325 I ImeTracker: app.dokinote.pdf:d95069b: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT_BY_INSETS_API
+12-05 18:21:23.232  2325  2325 I ImeTracker: app.dokinote.pdf:d95069b: onFailed at PHASE_CLIENT_REQUEST_IME_SHOW
+12-05 18:21:23.237   504   776 I ImeTracker: app.dokinote.pdf:bb033569: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-05 18:21:23.237   504   776 I ImeTracker: app.dokinote.pdf:bb033569: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:21:23.324  2325  2325 I ImeTracker: app.dokinote.pdf:480d58f4: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT_BY_INSETS_API
+12-05 18:21:23.338   504   573 D CoreBackPreview: Window{d5352f7 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@f32658a, mPriority=0, mIsAnimationCallback=false}
+12-05 18:21:23.399  2325  2325 I ImeTracker: app.dokinote.pdf:480d58f4: onShown
+12-05 18:21:26.920  3367  3367 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:26.923  3367  3367 I AndroidRuntime: Using default boot image
+12-05 18:21:26.923  3367  3367 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:26.987  3367  3367 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:26.988  3367  3367 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:26.988  3367  3367 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:26.989  3367  3367 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:28.019  3367  3367 D AndroidRuntime: Shutting down VM
+12-05 18:21:28.881   504  1131 D CoreBackPreview: Window{d5352f7 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@a00b1e1, mPriority=0, mIsAnimationCallback=false}
+12-05 18:21:28.881   504  1131 D CoreBackPreview: Window{d5352f7 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback null
+12-05 18:21:28.885   504  1131 W InputManager-JNI: Input channel object 'd5352f7 app.dokinote.pdf/app.dokinote.MainActivity (client)' was disposed without first being removed with the input manager!
+12-05 18:21:28.913  2325  2325 I ImeTracker: app.dokinote.pdf:5c1a5933: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+12-05 18:21:28.918  2325  2325 I ImeTracker: app.dokinote.pdf:5c1a5933: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-05 18:21:28.934   504  1131 I ImeTracker: app.dokinote.pdf:242fe8a3: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-05 18:21:28.936   504   776 I ImeTracker: app.dokinote.pdf:242fe8a3: onFailed at PHASE_WM_HAS_IME_INSETS_CONTROL_TARGET
+12-05 18:21:33.103  3395  3395 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:33.106  3395  3395 I AndroidRuntime: Using default boot image
+12-05 18:21:33.106  3395  3395 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:33.170  3395  3395 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:33.171  3395  3395 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:33.171  3395  3395 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:33.171  3395  3395 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:33.640  2325  2325 E FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::0@0@app.dokinote.pdf>
+12-05 18:21:34.200  3395  3395 D AndroidRuntime: Shutting down VM
+12-05 18:21:35.137  2325  2325 I ImeTracker: app.dokinote.pdf:2273fd35: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT_BY_INSETS_API
+12-05 18:21:35.144  2325  2325 I ImeTracker: app.dokinote.pdf:82c5e969: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+12-05 18:21:35.162   504  1455 D CoreBackPreview: Window{8cf9da1 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@836b054, mPriority=0, mIsAnimationCallback=false}
+12-05 18:21:35.182   504   564 I ImeTracker: app.dokinote.pdf:2273fd35: onFailed at PHASE_WM_SHOW_IME_RUNNER
+12-05 18:21:35.213  2325  2325 I ImeTracker: app.dokinote.pdf:82c5e969: onShown
+12-05 18:21:35.278  2325  2325 W FrameTracker: Missed SF frame:PREDICTION_ERROR, 15908, 0, CUJ=J<IME_INSETS_ANIMATION::0@1@app.dokinote.pdf>
+12-05 18:21:36.073   504   564 I ImeTracker: app.dokinote.pdf:7c4a44aa: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_SOFT_INPUT_BY_BACK_KEY
+12-05 18:21:36.075   504   776 D CoreBackPreview: Window{8cf9da1 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@51e3af9, mPriority=0, mIsAnimationCallback=false}
+12-05 18:21:36.107  2325  2325 I ImeTracker: app.dokinote.pdf:90272999: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-05 18:21:36.107   504   776 I ImeTracker: app.dokinote.pdf:90272999: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:21:36.107  2325  2325 I ImeTracker: app.dokinote.pdf:7c4a44aa: onHidden
+12-05 18:21:36.180  2325  2325 W FrameTracker: Missed SF frame:UNKNOWN: 80, 15992, 0, CUJ=J<IME_INSETS_ANIMATION::1@1@app.dokinote.pdf>
+12-05 18:21:37.101   504   776 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///... typ=application/pdf flg=0x10000000 pkg=app.dokinote.pdf cmp=app.dokinote.pdf/app.dokinote.MainActivity} with LAUNCH_MULTIPLE from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-05 18:21:37.101   797   827 V WindowManagerShell: Transition requested: android.os.BinderProxy@c9674a4 TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=8 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=app.dokinote.pdf/app.dokinote.MainActivity } baseActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} topActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} origActivity=null realActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} numActivities=2 lastActiveTime=208725 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@e71d20d} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=ActivityInfo{78495c2 app.dokinote.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-05 18:21:37.124   504  1455 D CoreBackPreview: Window{290d684 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@9d77aa2, mPriority=0, mIsAnimationCallback=false}
+12-05 18:21:37.144   797   827 V WindowManagerShell: onTransitionReady android.os.BinderProxy@c9674a4: {id=9 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xf210fd3 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 720, 1608) d=-1->0 r=-1->0:-1},{null m=TO_BACK f=FILLS_TASK leash=Surface(name=ActivityRecord{82292df u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x4183710 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:21:37.145   797   827 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=9 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xf210fd3 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 720, 1608) d=-1->0 r=-1->0:-1},{null m=TO_BACK f=FILLS_TASK leash=Surface(name=ActivityRecord{82292df u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x4183710 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:21:37.147   504   523 I ActivityTaskManager: Displayed app.dokinote.pdf/app.dokinote.MainActivity for user 0: +45ms
+12-05 18:21:37.147   504   523 V WindowManager: Sent Transition #9 createdAt=12-05 18:21:37.099 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=8 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=app.dokinote.pdf/app.dokinote.MainActivity } baseActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} topActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} origActivity=null realActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} numActivities=2 lastActiveTime=208725 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{e77f0f9 Task{ac77dfb #8 type=standard A=10141:app.dokinote.pdf}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=ActivityInfo{6625f8f app.dokinote.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-05 18:21:37.147   504   523 V WindowManager:     info={id=9 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xb86d469 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 720, 1608) d=-1->0 r=-1->0:-1},{null m=TO_BACK f=FILLS_TASK leash=Surface(name=ActivityRecord{82292df u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xc1909b sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:21:37.148   797   827 V WindowManagerShell: start default transition animation, info = {id=9 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xf210fd3 sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 720, 1608) d=-1->0 r=-1->0:-1},{null m=TO_BACK f=FILLS_TASK leash=Surface(name=ActivityRecord{82292df u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x4183710 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:21:37.308   504   776 I ImeTracker: app.dokinote.pdf:fcba3afa: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-05 18:21:37.308   504   776 I ImeTracker: app.dokinote.pdf:fcba3afa: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:21:42.321  3442  3442 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:42.324  3442  3442 I AndroidRuntime: Using default boot image
+12-05 18:21:42.324  3442  3442 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:42.389  3442  3442 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:42.389  3442  3442 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:42.390  3442  3442 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:43.419  3442  3442 D AndroidRuntime: Shutting down VM
+12-05 18:21:44.273   504  1455 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=file:///... typ=application/pdf flg=0x10000000 pkg=app.dokinote.pdf cmp=app.dokinote.pdf/app.dokinote.MainActivity} with LAUNCH_MULTIPLE from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-05 18:21:44.274   797   827 V WindowManagerShell: Transition requested: android.os.BinderProxy@946ff79 TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=8 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=app.dokinote.pdf/app.dokinote.MainActivity } baseActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} topActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} origActivity=null realActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} numActivities=3 lastActiveTime=215897 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@5a7d4be} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=ActivityInfo{43ba91f app.dokinote.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-05 18:21:44.306   504   564 D CoreBackPreview: Window{66f0f38 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@8010476, mPriority=0, mIsAnimationCallback=false}
+12-05 18:21:44.319   797   827 V WindowManagerShell: onTransitionReady android.os.BinderProxy@946ff79: {id=10 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=FILLS_TASK leash=Surface(name=ActivityRecord{890a95 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x7e8a46c sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 720, 1608) d=-1->0 r=-1->0:-1},{null m=TO_BACK f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x7af1a35 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:21:44.319   797   827 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=10 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=FILLS_TASK leash=Surface(name=ActivityRecord{890a95 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x7e8a46c sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 720, 1608) d=-1->0 r=-1->0:-1},{null m=TO_BACK f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x7af1a35 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:21:44.319   797   827 V WindowManagerShell: start default transition animation, info = {id=10 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=FILLS_TASK leash=Surface(name=ActivityRecord{890a95 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x7e8a46c sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 720, 1608) d=-1->0 r=-1->0:-1},{null m=TO_BACK f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x7af1a35 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:21:44.322   504   523 I ActivityTaskManager: Displayed app.dokinote.pdf/app.dokinote.MainActivity for user 0: +46ms
+12-05 18:21:44.322   504   523 V WindowManager: Sent Transition #10 createdAt=12-05 18:21:44.271 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=8 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=app.dokinote.pdf/app.dokinote.MainActivity } baseActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} topActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} origActivity=null realActivity=ComponentInfo{app.dokinote.pdf/app.dokinote.MainActivity} numActivities=3 lastActiveTime=215897 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{e77f0f9 Task{ac77dfb #8 type=standard A=10141:app.dokinote.pdf}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=ActivityInfo{f5fd713 app.dokinote.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-05 18:21:44.322   504   523 V WindowManager:     info={id=10 t=OPEN f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=OPEN f=FILLS_TASK leash=Surface(name=ActivityRecord{890a95 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xca0f74d sb=Rect(0, 0 - 0, 0) eb=Rect(0, 0 - 720, 1608) d=-1->0 r=-1->0:-1},{null m=TO_BACK f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xb86d469 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:21:44.366   504  1833 I ImeTracker: app.dokinote.pdf:6b3d6602: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-05 18:21:44.366   504  1833 I ImeTracker: app.dokinote.pdf:6b3d6602: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:21:49.496  3473  3473 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:49.499  3473  3473 I AndroidRuntime: Using default boot image
+12-05 18:21:49.499  3473  3473 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:49.561  3473  3473 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:49.561  3473  3473 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:49.561  3473  3473 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:49.562  3473  3473 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:50.584  3473  3473 D AndroidRuntime: Shutting down VM
+12-05 18:21:55.669  3506  3506 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:55.672  3506  3506 I AndroidRuntime: Using default boot image
+12-05 18:21:55.672  3506  3506 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:55.737  3506  3506 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:55.740  3506  3506 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:55.740  3506  3506 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:55.741  3506  3506 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:56.757  3506  3506 D AndroidRuntime: Shutting down VM
+12-05 18:21:57.666  3524  3524 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:21:57.669  3524  3524 I AndroidRuntime: Using default boot image
+12-05 18:21:57.669  3524  3524 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:21:57.734  3524  3524 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:21:57.734  3524  3524 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:21:57.734  3524  3524 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:21:57.735  3524  3524 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:21:58.755  3524  3524 D AndroidRuntime: Shutting down VM
+12-05 18:21:59.616  2325  2325 I ImeTracker: app.dokinote.pdf:6991a3d4: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT_BY_INSETS_API
+12-05 18:21:59.620  2325  2325 I ImeTracker: app.dokinote.pdf:298964a: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT
+12-05 18:21:59.654   504  1455 D CoreBackPreview: Window{66f0f38 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@9225d61, mPriority=0, mIsAnimationCallback=false}
+12-05 18:21:59.655   504   564 I ImeTracker: app.dokinote.pdf:6991a3d4: onFailed at PHASE_WM_SHOW_IME_RUNNER
+12-05 18:21:59.698  2325  2325 I ImeTracker: app.dokinote.pdf:298964a: onShown
+12-05 18:21:59.762  2325  2325 W FrameTracker: Missed SF frame:PREDICTION_ERROR, 16586, 0, CUJ=J<IME_INSETS_ANIMATION::0@1@app.dokinote.pdf>
+12-05 18:22:01.296  2325  2325 I ImeTracker: app.dokinote.pdf:46e802e7: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-05 18:22:01.296  2325  2325 I ImeTracker: app.dokinote.pdf:ae4e014d: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-05 18:22:01.317  2325  2325 I ImeTracker: app.dokinote.pdf:ae4e014d: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+12-05 18:22:01.319  2325  2325 I ImeTracker: app.dokinote.pdf:e910940c: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-05 18:22:01.319   504  1455 I ImeTracker: app.dokinote.pdf:e910940c: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:22:01.319  2325  2325 I ImeTracker: app.dokinote.pdf:46e802e7: onHidden
+12-05 18:22:01.320   504   564 D CoreBackPreview: Window{66f0f38 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@244c54b, mPriority=0, mIsAnimationCallback=false}
+12-05 18:22:01.414  2325  2325 W FrameTracker: Missed SF frame:UNKNOWN: 80, 16724, 0, CUJ=J<IME_INSETS_ANIMATION::1@1@app.dokinote.pdf>
+12-05 18:22:07.505  3596  3596 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:22:07.508  3596  3596 I AndroidRuntime: Using default boot image
+12-05 18:22:07.508  3596  3596 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:22:07.581  3596  3596 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:22:07.581  3596  3596 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:22:07.581  3596  3596 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:22:07.582  3596  3596 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:22:08.613  3596  3596 D AndroidRuntime: Shutting down VM
+12-05 18:22:09.501   797   827 V WindowManagerShell: onTransitionReady android.os.BinderProxy@85cef94: {id=11 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=CLOSE f=FILLS_TASK leash=Surface(name=ActivityRecord{890a95 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x1094a3d sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0},{null m=TO_FRONT f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xdc16232 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:22:09.501   797   827 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=11 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=CLOSE f=FILLS_TASK leash=Surface(name=ActivityRecord{890a95 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x1094a3d sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0},{null m=TO_FRONT f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xdc16232 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:22:09.501   797   827 V WindowManagerShell: start default transition animation, info = {id=11 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=CLOSE f=FILLS_TASK leash=Surface(name=ActivityRecord{890a95 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x1094a3d sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0},{null m=TO_FRONT f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xdc16232 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:22:09.503   504   523 V WindowManager:     info={id=11 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=CLOSE f=FILLS_TASK leash=Surface(name=ActivityRecord{890a95 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xca0f74d sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0},{null m=TO_FRONT f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xb86d469 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:22:09.513   504   564 I ImeTracker: app.dokinote.pdf:84029bbf: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-05 18:22:09.513   504   564 I ImeTracker: app.dokinote.pdf:84029bbf: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-05 18:22:09.551   504  1131 D CoreBackPreview: Window{66f0f38 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback null
+12-05 18:22:09.552   504   564 W InputManager-JNI: Input channel object '66f0f38 app.dokinote.pdf/app.dokinote.MainActivity (client)' was disposed without first being removed with the input manager!
+12-05 18:22:10.515   797   827 V WindowManagerShell: onTransitionReady android.os.BinderProxy@e0ff056: {id=12 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=CLOSE f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x87b8d7 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0},{null m=TO_FRONT f=FILLS_TASK leash=Surface(name=ActivityRecord{82292df u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x16565c4 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:22:10.516   797   827 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=12 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=CLOSE f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x87b8d7 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0},{null m=TO_FRONT f=FILLS_TASK leash=Surface(name=ActivityRecord{82292df u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x16565c4 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:22:10.516   797   827 V WindowManagerShell: start default transition animation, info = {id=12 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=CLOSE f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x87b8d7 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0},{null m=TO_FRONT f=FILLS_TASK leash=Surface(name=ActivityRecord{82292df u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0x16565c4 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:22:10.518   504   523 V WindowManager:     info={id=12 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{null m=CLOSE f=FILLS_TASK leash=Surface(name=ActivityRecord{b575031 u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xb86d469 sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0},{null m=TO_FRONT f=FILLS_TASK leash=Surface(name=ActivityRecord{82292df u0 app.dokinote.pdf/app.dokinote.MainActivity)/@0xc1909b sb=Rect(0, 0 - 720, 1608) eb=Rect(0, 0 - 720, 1608) d=0}]}
+12-05 18:22:10.563   504  1131 D CoreBackPreview: Window{290d684 u0 app.dokinote.pdf/app.dokinote.MainActivity}: Setting back callback null
+12-05 18:22:10.564   504   564 W InputManager-JNI: Input channel object '290d684 app.dokinote.pdf/app.dokinote.MainActivity (client)' was disposed without first being removed with the input manager!
+12-05 18:22:11.566  3630  3630 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:22:11.570  3630  3630 I AndroidRuntime: Using default boot image
+12-05 18:22:11.570  3630  3630 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:22:11.643  3630  3630 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:22:11.643  3630  3630 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:22:11.643  3630  3630 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:22:11.644  3630  3630 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:22:12.669  3630  3630 D AndroidRuntime: Shutting down VM
+12-05 18:22:18.236  3653  3653 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-05 18:22:18.239  3653  3653 I AndroidRuntime: Using default boot image
+12-05 18:22:18.239  3653  3653 I AndroidRuntime: Leaving lock profiling enabled
+12-05 18:22:18.307  3653  3653 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-05 18:22:18.307  3653  3653 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-05 18:22:18.307  3653  3653 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-05 18:22:18.308  3653  3653 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-05 18:22:19.329  3653  3653 D AndroidRuntime: Shutting down VM

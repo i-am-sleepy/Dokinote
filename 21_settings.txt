@@ -1,0 +1,11 @@
+[56,84][98,126]		Close search
+[119,84][288,126]	Search PDFs	
+[137,200][279,242]	locked.pdf	
+[137,249][389,277]	Download · 44 kB · Today	
+[636,217][678,259]		File actions
+[137,340][272,382]	mixed.pdf	
+[137,389][396,417]	Download · 6.2 kB · Today	
+[636,357][678,399]		File actions
+[137,480][288,522]	sample.pdf	
+[137,529][389,557]	Download · 41 kB · Today	
+[636,497][678,539]		File actions

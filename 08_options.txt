@@ -1,0 +1,15 @@
+[0,0][720,804]		Close sheet
+[332,843][388,850]		Drag handle
+[35,903][252,945]	Page movement	
+[448,984][596,1019]	Page by page	
+[159,984][284,1019]	Continuous	
+[35,1071][195,1113]	Page colour	
+[329,1152][391,1187]	Sepia	
+[546,1152][606,1187]	Night	
+[136,1152][199,1187]	White	
+[35,1250][240,1292]	Keep screen on	
+[35,1292][294,1320]	While a document is open	
+[35,1363][293,1405]	Mark extracted text	
+[35,1405][566,1461]	Dotted underline under text already extracted to notes	
+[35,1497][249,1539]	Live to Obsidian	
+[35,1539][566,1595]	Shows the page, selection and extracted passages in the Obsidian plugin (needs the vault folder)	

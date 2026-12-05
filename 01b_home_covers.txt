@@ -1,0 +1,21 @@
+[119,84][288,126]	Search PDFs	
+[538,84][580,126]		Open a file
+[622,84][664,126]		Settings
+[28,189][692,224]	Folders	
+[106,266][188,301]	Browse	
+[106,301][209,329]	All storage	
+[398,266][509,301]	Download	
+[398,301][459,329]	3 files	
+[28,389][158,424]	All PDFs (3)	
+[494,389][559,424]	  Date	
+[566,392][594,420]		Normal order
+[636,385][678,427]		Show as grid
+[137,480][279,522]	locked.pdf	
+[137,529][389,557]	Download · 44 kB · Today	
+[636,497][678,539]		File actions
+[137,620][272,662]	mixed.pdf	
+[137,669][396,697]	Download · 6.2 kB · Today	
+[636,637][678,679]		File actions
+[137,760][288,802]	sample.pdf	
+[137,809][389,837]	Download · 41 kB · Today	
+[636,777][678,819]		File actions

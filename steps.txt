@@ -1,0 +1,19 @@
+tapped 'sample.pdf' at 212,781
+tapped 'Whole page' at 483,1457
+tapped 'Copy' at 201,1541
+tapped 'Done' at 519,1541
+tapped 'Copy' at 201,1541
+tapped 'Done' at 519,1541
+tapped 'Contents' at 99,1576
+tapped 'Options' at 621,1576
+tapped 'Search in document' at 587,98
+tapped 'Scroll' at 230,1576
+tapped 'White' at 360,1576
+tapped 'Sepia' at 361,1576
+tapped 'Night' at 361,1576
+tapped 'More' at 671,98
+tapped 'Go to page' at 576,196
+tapped 'Password' at 208,881
+NOT-FOUND 'Settings'
+pid at end: '2325'
+SMOKE: no crash
