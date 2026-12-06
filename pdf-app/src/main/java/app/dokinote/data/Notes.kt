@@ -176,6 +176,8 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     mark = if (list == null && mark in Marks.types) mark else "",
                     color = if (list == null && mark in Marks.types) color.ifBlank { Marks.defaultColor(mark) } else "",
                     pdf = if (list == null && mark in Marks.types) "pending" else "",
+                    // A strikethrough stays out of the note unless the user switched that on (Settings).
+                    inNote = list != null || mark !in Marks.types || Marks.inNoteByDefault(mark) || prefs.strikeInNotes,
                 )
                 val changed = ArrayList<Annotation>()
                 changed.add(extract)

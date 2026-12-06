@@ -58,6 +58,8 @@ class Prefs(context: Context) {
     // Notes (annotation track): the Obsidian vault folder; empty = not chosen yet.
     /** Dotted underline under passages already extracted to the notes. */
     var showMarks: Boolean by bool("showMarks", true)
+    /** Strikethrough marks also get a ~~block~~ in the note (off: they live in the PDF and the vault only). */
+    var strikeInNotes: Boolean by bool("strikeInNotes", false)
     /** The note the last extract went into: a topic note id, or empty for the PDF's own note. */
     var lastTopic: String by Pref(sp.getString("lastTopic", "") ?: "", sp) { putString("lastTopic", it) }
     /** Mirrors the page, selection and extracted passages into the vault for the Obsidian plugin (see LiveMirror). */

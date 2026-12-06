@@ -101,7 +101,7 @@ object NoteMarkdown {
                 sb.toString()
             }
             else -> { // paragraph (and an item shown on its own); a mark carries the Markdown twin of its PDF mark
-                val shown = if (a.mark in Marks.types) Marks.markdown(a.mark, a.color, escape(oneLine(text))) else escape(text.trim())
+                val shown = if (a.mark in Marks.types) Marks.markdown(a.mark, oneLine(text), ::escape) else escape(text.trim())
                 val sb = StringBuilder(shown).append(' ').append(link)
                 if (a.note.isBlank()) sb.append(' ').append(blockId(a))
                 else sb.append("\n\n").append(a.note.trim()).append(' ').append(blockId(a))

@@ -7,13 +7,12 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
@@ -131,7 +130,6 @@ class DocumentView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val multiply = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
     /** Extracted passages: a grey dotted underline (not a highlight; highlights are real annotations, later). */
     private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -593,7 +591,8 @@ class DocumentView(context: Context) : View(context) {
             if (m.type == "highlight") {
                 markFill.color = solid
                 markFill.alpha = if (night) 0x70 else 0x66
-                markFill.xfermode = if (night) null else multiply
+                // BlendMode.MULTIPLY, not PorterDuff.MULTIPLY: that one is [Sa*Da, Sc*Dc] and darkens the page under a see-through colour.
+                markFill.blendMode = if (night) BlendMode.SRC_OVER else BlendMode.MULTIPLY
                 quadPath(m.quads, f)
                 canvas.drawPath(path, markFill)
                 continue

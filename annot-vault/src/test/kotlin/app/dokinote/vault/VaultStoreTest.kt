@@ -337,4 +337,27 @@ class VaultStoreTest {
         assertEquals(doc.id, VaultStore(root).findDoc(f, "t.pdf")?.id)
         assertEquals(1, v.readAnnotations(doc.id).size)
     }
+
+    @Test
+    fun aMarkKeptOutOfTheNoteWritesNoBlockAndNoNote() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val strike = extract(doc.id, 3, 10, "wrong claim").copy(mark = "strike", color = "#ff1744", pdf = "pending", inNote = false)
+        val saved = v.save(doc, "my.pdf", listOf(strike))
+        assertEquals(Outcome.UNCHANGED, saved.outcomes[strike.id])
+        assertNull(saved.note) // nothing went into a note, so no note file was made for it
+        assertEquals(listOf(strike.id), v.readAnnotations(doc.id).map { it.id }) // but the record (painting, PDF write, delete) is there
+        assertFalse(v.readAnnotations(doc.id).single().inNote)
+        // A highlight next to it does reach the note; deleting the strikethrough later is quiet.
+        val hl = extract(doc.id, 3, 40, "key idea").copy(mark = "highlight", color = "#ffd600", pdf = "pending")
+        val s2 = v.save(saved.doc, "my.pdf", listOf(hl))
+        assertEquals(Outcome.INSERTED, s2.outcomes[hl.id])
+        val note = File(root, "PDF Notes/My Book.md").readText()
+        assertTrue(note.contains("==key idea== [p.3]"), note)
+        assertFalse(note.contains("wrong claim"), note)
+        val del = v.save(s2.doc, "my.pdf", Edits.delete(v.readAnnotations(doc.id), strike.id, "dev"))
+        assertEquals(Outcome.UNCHANGED, del.outcomes[strike.id])
+        assertTrue(File(root, "PDF Notes/My Book.md").readText().contains("==key idea=="))
+    }
 }

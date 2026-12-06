@@ -149,7 +149,7 @@ class VaultStore(val root: File) {
      * found in the sidecar. An edit from the app never overwrites a block the user edited (CONFLICT).
      */
     fun save(doc: DocRecord, pdfName: String, changed: List<Annotation>): Saved {
-        val withNote = if (changed.any { it.topic.isEmpty() && !it.deleted }) ensureNote(doc, pdfName) else doc
+        val withNote = if (changed.any { it.topic.isEmpty() && !it.deleted && it.inNote }) ensureNote(doc, pdfName) else doc
         // A PDF whose first extracts all go to topic notes has no own note, so its record must be written here: without it
         // the PDF is not found again (fingerprint) and links from the notes cannot open it.
         if (!docFile(withNote.id).isFile) writeDoc(withNote)
@@ -185,6 +185,7 @@ class VaultStore(val root: File) {
                 keptEdits.remove(a.id)
                 when {
                     a.kind == "extract" && a.role == "item" && !a.deleted -> outcomes[a.id] = Outcome.UNCHANGED // shown inside its list
+                    a.mark.isNotEmpty() && !a.inNote && !a.deleted -> outcomes[a.id] = Outcome.UNCHANGED // a mark kept out of the note
                     a.deleted -> {
                         // Deleting is the user's explicit act, so a block they edited goes too; their edit is kept in history.
                         val block = NoteMarkdown.parseBlocks(text).firstOrNull { it.id == a.id }

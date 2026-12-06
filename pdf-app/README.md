@@ -39,7 +39,7 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 ## annot-model (module `annot-model`, pure Kotlin/JVM, shared with the future vault/sync code)
 | File | Role |
 |---|---|
-| `Marks.kt` | Mark types, palette, default colours, MuPDF-free helpers and the Markdown twin of each type (`==x==`, `~~x~~`, `<u>`, wavy `<u>`, `<mark style>` for colours). `Annotation` has `mark`, `color`, `pdf` (pending/written/removed). |
+| `Marks.kt` | Mark types, palette, default colours, MuPDF-free helpers and the plain Obsidian twin of each type (`==x==`, `<u>`, inline code for squiggly, `~~x~~` kept out of notes by default; no colours). `Annotation` has `mark`, `color`, `pdf` (pending/written/removed), `inNote`. |
 | `PageText.kt` | One page's text with per-character quads (page-normalised, top-left origin): `charAt`/`charNear`/`caretAt` hit-tests, `wordAt`, `blockAt`, `quadsOf(span)`, `proseOf(span)` (tidy copy text), `contextOf` (prefix/suffix for anchors); `PageTextBuilder`. Tests: `src/test/.../PageTextTest.kt` (CI: `annot-tests.yml`). |
 
 ## annot-vault (module `annot-vault`, pure Kotlin/JVM)

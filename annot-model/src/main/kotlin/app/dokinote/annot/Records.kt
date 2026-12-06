@@ -80,6 +80,8 @@ data class Annotation(
     val color: String = "",
     /** Where a mark stands in the PDF file: "" or "pending" = still to write, "written" = in the file, "removed" = taken out again. */
     val pdf: String = "",
+    /** false = a mark that stays out of the note (a strikethrough by default); it is still painted, written into the PDF and deletable. */
+    val inNote: Boolean = true,
 ) {
     /** Hash of what the user can change or see; unchanged hash = nothing to write. */
     fun contentHash(): String {
@@ -126,7 +128,11 @@ data class Annotation(
             m["items"] = items.map { linkedMapOf<String, Any?>("ref" to it.ref, "level" to it.level, "note" to it.note) }
         }
         if (topic.isNotEmpty()) m["topic"] = topic
-        if (mark.isNotEmpty()) m["mark"] = linkedMapOf("type" to mark, "color" to color, "pdf" to pdf)
+        if (mark.isNotEmpty()) {
+            val mk = linkedMapOf<String, Any?>("type" to mark, "color" to color, "pdf" to pdf)
+            if (!inNote) mk["note"] = false
+            m["mark"] = mk
+        }
         m["rev"] = linkedMapOf("n" to rev.n, "at" to rev.at, "by" to rev.by)
         for ((k, v) in extra) m[k] = v
         return m
@@ -185,6 +191,7 @@ data class Annotation(
                 mark = str(mk?.get("type")),
                 color = str(mk?.get("color")),
                 pdf = str(mk?.get("pdf")),
+                inNote = mk?.get("note") as? Boolean ?: true,
             )
         }
 

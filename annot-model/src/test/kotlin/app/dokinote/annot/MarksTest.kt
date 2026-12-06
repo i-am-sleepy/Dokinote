@@ -14,17 +14,40 @@ private fun mark(type: String, color: String, text: String = "the *key* idea", n
 )
 
 class MarksTest {
+    private val esc = { t: String -> NoteMarkdown.escape(t) }
+
     @Test
-    fun markdownTwinOfEachType() {
-        assertEquals("==x==", Marks.markdown("highlight", "#ffd600", "x"))
-        assertEquals("<mark style=\"background: #00e67666;\">x</mark>", Marks.markdown("highlight", "#00E676", "x"))
-        assertEquals("~~x~~", Marks.markdown("strike", Marks.defaultColor("strike"), "x"))
-        assertEquals("<s style=\"text-decoration-color: #2979ff;\">x</s>", Marks.markdown("strike", "#2979ff", "x"))
-        assertEquals("<u>x</u>", Marks.markdown("underline", "#2979ff", "x"))
-        assertEquals("<u style=\"text-decoration-color: #ff4081;\">x</u>", Marks.markdown("underline", "#ff4081", "x"))
-        assertEquals("<u style=\"text-decoration-style: wavy;\">x</u>", Marks.markdown("squiggly", "#ff1744", "x"))
-        assertEquals("<u style=\"text-decoration-style: wavy; text-decoration-color: #00e676;\">x</u>", Marks.markdown("squiggly", "#00e676", "x"))
-        assertEquals("x", Marks.markdown("note", "#00e676", "x"))
+    fun markdownTwinsUseOnlyPlainObsidianSyntax() {
+        assertEquals("==x==", Marks.markdown("highlight", "x", esc))
+        assertEquals("~~x~~", Marks.markdown("strike", "x", esc))
+        assertEquals("<u>x</u>", Marks.markdown("underline", "x", esc))
+        assertEquals("`x`", Marks.markdown("squiggly", "x", esc))
+        assertEquals("x", Marks.markdown("note", "x", esc))
+        // Text is escaped for Markdown, except inside the code span of a squiggly mark, which shows its text as it is.
+        assertEquals("==a \\*b\\*==", Marks.markdown("highlight", "a *b*", esc))
+        assertEquals("`a *b* <c>`", Marks.markdown("squiggly", "a *b* <c>", esc))
+        assertEquals("`` a`b ``", Marks.markdown("squiggly", "a`b", esc))
+        assertEquals("<u>a 50\\%\\%</u>", Marks.markdown("squiggly", "a 50%%", esc))
+        // Never a colour or a style: the colour lives in the PDF only.
+        for (t in Marks.types) assertFalse(Marks.markdown(t, "x", esc).contains("style"), t)
+    }
+
+    @Test
+    fun onlyStrikethroughStaysOutOfNotesByDefault() {
+        assertFalse(Marks.inNoteByDefault("strike"))
+        for (t in listOf("highlight", "underline", "squiggly")) assertTrue(Marks.inNoteByDefault(t), t)
+    }
+
+    @Test
+    fun theInNoteFlagRoundTripsAndPlainRecordsDoNotChange() {
+        val a = mark("strike", "#ff1744").copy(inNote = false)
+        assertTrue(a.toJsonText().contains("\"note\": false") || a.toJsonText().contains("\"note\":false"), a.toJsonText())
+        val b = Annotation.fromJsonText(a.toJsonText())
+        assertFalse(b.inNote)
+        assertEquals(a.toJsonText(), b.toJsonText())
+        val c = mark("highlight", "#ffd600")
+        assertTrue(Annotation.fromJsonText(c.toJsonText()).inNote)
+        assertFalse(c.toJsonText().contains("\"note\": false") || c.toJsonText().contains("\"note\":false"))
     }
 
     @Test
@@ -64,6 +87,10 @@ class MarksTest {
         assertTrue(hl.body.endsWith(" ^dk-aaaaaaaa"), hl.body)
         val un = NoteMarkdown.renderExtract(mark("underline", "#2979ff", text = "two\nlines  here"))
         assertTrue(un.body.startsWith("<u>two lines here</u> [p.3]"), un.body)
+        // A colour changes nothing in the note: the same highlight twin for every colour.
+        assertTrue(NoteMarkdown.renderExtract(mark("highlight", "#00e676")).body.startsWith("==the \\*key\\* idea== [p.3]"))
+        val sq = NoteMarkdown.renderExtract(mark("squiggly", "#ff1744", text = "the key idea"))
+        assertTrue(sq.body.startsWith("`the key idea` [p.3]"), sq.body)
         val withNote = NoteMarkdown.renderExtract(mark("strike", "#ff1744", note = "wrong"))
         assertTrue(withNote.body.startsWith("~~the \\*key\\* idea~~ [p.3]"), withNote.body)
         assertTrue(withNote.body.contains("\n\nwrong ^dk-aaaaaaaa"), withNote.body)
@@ -74,9 +101,9 @@ class MarksTest {
 
     @Test
     fun previewDropsTheHtmlOfMarks() {
-        val b = NoteMarkdown.renderExtract(mark("squiggly", "#00e676")).body
-        val p = NoteMarkdown.preview(b)
-        assertEquals("the \\*key\\* idea [p.3]", p)
+        val b = NoteMarkdown.renderExtract(mark("underline", "#00e676")).body
+        assertEquals("the \\*key\\* idea [p.3]", NoteMarkdown.preview(b))
+        // Blocks written by the first version of marks (coloured styles) still read well.
         assertEquals("a b [p.3]", NoteMarkdown.preview("<mark style=\"background: #00e67666;\">a</mark> <s>b</s> [p.3](dokinote://open?doc=x&page=3)"))
     }
 

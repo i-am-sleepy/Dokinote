@@ -80,6 +80,9 @@ fun ViewerOptions(prefs: Prefs) {
     SwitchRow("Mark extracted text", "Dotted underline under text already extracted to notes", prefs.showMarks) {
         prefs.showMarks = it
     }
+    SwitchRow("Strikethroughs in notes", "Off: a strikethrough stays in the PDF only, not in the note", prefs.strikeInNotes) {
+        prefs.strikeInNotes = it
+    }
     SwitchRow("Live to Obsidian", "Shows the page, selection and extracted passages in the Obsidian plugin (needs the vault folder)", prefs.liveObsidian) {
         prefs.liveObsidian = it
     }
