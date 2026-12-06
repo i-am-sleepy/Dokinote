@@ -8,12 +8,14 @@ import app.dokinote.annot.Anchor
 import app.dokinote.annot.DocRecord
 import app.dokinote.annot.Edits
 import app.dokinote.annot.Ids
+import app.dokinote.annot.Marks
 import app.dokinote.annot.ListItem
 import app.dokinote.annot.NoteMarkdown.Outcome
 import app.dokinote.annot.Quote
 import app.dokinote.annot.Rev
 import app.dokinote.annot.TopicRecord
 import app.dokinote.engine.DocSession
+import app.dokinote.engine.PdfMarks
 import app.dokinote.vault.Fingerprint
 import app.dokinote.vault.VaultStore
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +74,17 @@ class DocNotes(private val session: DocSession, private val name: String, privat
 
     /** Title of the companion note once it exists. */
     var noteTitle by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * The PDF file marks are written into: only a file Dokinote opened itself from the user's storage, never the cached
+     * copy of a PDF that another app shared (writing there would change nothing the user can see).
+     */
+    private val pdfFile: File? = path?.let { File(it) }
+        ?.takeIf { f -> runCatching { f.canonicalFile == session.file.canonicalFile }.getOrDefault(false) }
+
+    /** A sentence for the user when marks could not be written into the PDF (they stay in the vault and on the page); null when all is well. */
+    var pdfNote by mutableStateOf<String?>(null)
         private set
 
     private val lock = Mutex()
@@ -134,7 +147,10 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     }
 
     /** Saves the selection as an extract (and list item) and writes the note. Returns the note's file name. */
-    suspend fun add(sel: SelectionData, role: String, note: String, list: ListChoice?, target: NoteTarget = NoteTarget()): Result<String> = lock.withLock {
+    suspend fun add(
+        sel: SelectionData, role: String, note: String, list: ListChoice?, target: NoteTarget = NoteTarget(),
+        mark: String = "", color: String = "",
+    ): Result<String> = lock.withLock {
         withContext(Dispatchers.IO) {
             try {
                 val s = store() ?: return@withContext Result.failure(IllegalStateException("No vault folder is set"))
@@ -157,6 +173,9 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     role = if (list != null) "item" else role,
                     note = if (list != null) "" else note,
                     rev = Rev(1, now, by),
+                    mark = if (list == null && mark in Marks.types) mark else "",
+                    color = if (list == null && mark in Marks.types) color.ifBlank { Marks.defaultColor(mark) } else "",
+                    pdf = if (list == null && mark in Marks.types) "pending" else "",
                 )
                 val changed = ArrayList<Annotation>()
                 changed.add(extract)
@@ -185,6 +204,60 @@ class DocNotes(private val session: DocSession, private val name: String, privat
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    /**
+     * Writes the marks that are not in the PDF yet into it and takes out the ones deleted since (see [PdfMarks] for the
+     * safety rules). Cheap when there is nothing to do; call it any time. Returns how many marks were written or removed.
+     * A PDF that cannot be changed leaves its marks in the vault (they are still painted by the viewer): [pdfNote] says why.
+     */
+    suspend fun syncPdf(): Result<Int> = lock.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val s = store() ?: return@withContext Result.success(0)
+                val d = doc ?: return@withContext Result.success(0)
+                val marks = s.readAnnotations(d.id).filter { it.mark in Marks.types && it.anchor != null }
+                val add = marks.filter { !it.deleted && it.pdf != "written" }
+                val gone = marks.filter { it.deleted && it.pdf == "written" }
+                if (add.isEmpty() && gone.isEmpty()) return@withContext Result.success(0)
+                val file = pdfFile
+                if (file == null) {
+                    pdfNote = "This PDF was opened from another app, so its marks stay in the vault only. Open it from the file list to write them into it."
+                    return@withContext Result.success(0)
+                }
+                val r = PdfMarks.apply(
+                    file,
+                    add.map { a ->
+                        val an = a.anchor!!
+                        PdfMarks.Add(a.id, an.page - 1, a.mark, an.quads, Marks.rgb(a.color), Marks.opacity(a.mark), a.note)
+                    },
+                    gone.map { PdfMarks.Remove(it.id, it.anchor!!.page - 1) },
+                )
+                when (r) {
+                    is PdfMarks.Result.Done -> {
+                        // The write state is not a change the user made, so the revision stays.
+                        for (a in add) s.writeAnnotation(a.copy(pdf = "written"))
+                        for (a in gone) s.writeAnnotation(a.copy(pdf = "removed"))
+                        pdfNote = null
+                        publish(s.readAnnotations(d.id), d)
+                        Result.success(add.size + gone.size)
+                    }
+                    is PdfMarks.Result.Skipped -> {
+                        pdfNote = r.why
+                        Result.success(0)
+                    }
+                    is PdfMarks.Result.Failed -> {
+                        pdfNote = "Could not write marks into the PDF: ${r.why}"
+                        Result.failure(IllegalStateException(r.why))
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pdfNote = "Could not write marks into the PDF: ${e.message}"
                 Result.failure(e)
             }
         }

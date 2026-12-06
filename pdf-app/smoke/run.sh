@@ -113,6 +113,33 @@ key 4; key 4
 tap "Settings"
 shot 21_settings 3
 
+# 7. Marks written into a PDF (PdfMarks, debug-only receiver): add four, take one out, rewrite one, refuse an encrypted PDF.
+# Each result is checked with PyMuPDF, an independent reader; failures are listed in marks.txt and fail the run.
+ST=/sdcard/Download/dokinote-selftest
+adb shell mkdir -p $ST
+adb push "$OUT/pdfs/selftest/marks.pdf" $ST/ >/dev/null
+adb push "$OUT/pdfs/selftest/locked.pdf" $ST/ >/dev/null
+selftest() { adb shell am broadcast -n $PKG/app.dokinote.SelfTestReceiver --es path "$ST/$1" --es step "$2" >/dev/null; sleep 6; }
+MARKS_BAD=0
+mkdir -p "$OUT/marks"
+selftest marks.pdf add
+adb pull $ST/marks.pdf "$OUT/marks/after_add.pdf" >/dev/null
+python3 $HERE/check_marks.py added "$OUT/marks/after_add.pdf" "$OUT/pdfs/selftest/marks.pdf" > "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest marks.pdf remove
+adb pull $ST/marks.pdf "$OUT/marks/after_remove.pdf" >/dev/null
+python3 $HERE/check_marks.py removed "$OUT/marks/after_remove.pdf" "$OUT/pdfs/selftest/marks.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest marks.pdf rewrite
+adb pull $ST/marks.pdf "$OUT/marks/after_rewrite.pdf" >/dev/null
+python3 $HERE/check_marks.py rewritten "$OUT/marks/after_rewrite.pdf" "$OUT/pdfs/selftest/marks.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest locked.pdf add
+adb pull $ST/locked.pdf "$OUT/marks/locked_after.pdf" >/dev/null
+python3 $HERE/check_marks.py untouched "$OUT/marks/locked_after.pdf" "$OUT/pdfs/selftest/locked.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+# no leftover temp copy next to the PDFs
+adb shell ls -a $ST > "$OUT/marks_dir.txt" 2>&1
+grep -q "dokinote-tmp" "$OUT/marks_dir.txt" && { echo "FAIL a temp copy is left behind" >> "$OUT/marks.txt"; MARKS_BAD=1; }
+cat "$OUT/marks.txt" | tee -a "$OUT/steps.txt"
+adb logcat -d -s DK-SELFTEST:I | tee -a "$OUT/steps.txt"
+
 # Verdict
 adb logcat -d > "$OUT/logcat.txt"
 grep -E "app.dokinote|AndroidRuntime|TileRenderer|libc  |DEBUG|FATAL" "$OUT/logcat.txt" | tail -300 > "$OUT/logcat_app.txt"
@@ -124,4 +151,5 @@ if grep -qE "FATAL EXCEPTION|Fatal signal|ANR in $PKG" "$OUT/logcat.txt"; then
   exit 1
 fi
 [ -n "$PID" ] || { echo "SMOKE: app not running at the end" | tee -a "$OUT/steps.txt"; exit 1; }
-echo "SMOKE: no crash" | tee -a "$OUT/steps.txt"
+[ "$MARKS_BAD" = 0 ] || { echo "SMOKE: marks self-test FAILED (see marks.txt)" | tee -a "$OUT/steps.txt"; exit 1; }
+echo "SMOKE: no crash, marks self-test passed" | tee -a "$OUT/steps.txt"

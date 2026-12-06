@@ -34,4 +34,14 @@ for i in range(12):
     p.insert_text((72, 100), f"Mixed sizes - page {i + 1}", fontsize=24)
     p.draw_rect(fitz.Rect(40, 140, w - 40, h - 40), color=(0.2, 0.3, 0.8), width=3)
 mixed.save(out / "mixed.pdf")
+# For the mark writer self-test (pushed to Download/dokinote-selftest/ by run.sh, not to Download).
+st = out / "selftest"
+st.mkdir(exist_ok=True)
+t = fitz.open()
+for i in range(3):
+    p = t.new_page(width=595, height=842)
+    p.insert_text((72, 100), f"Self test page {i + 1}", fontsize=24)
+    p.insert_textbox(fitz.Rect(72, 140, 523, 700), LOREM, fontsize=12)
+t.save(st / "marks.pdf")
+t.save(st / "locked.pdf", encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="test", owner_pw="owner")
 print("wrote", sorted(x.name for x in out.iterdir()))

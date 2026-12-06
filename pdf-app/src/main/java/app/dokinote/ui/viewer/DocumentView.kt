@@ -12,6 +12,8 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
@@ -123,6 +125,13 @@ class DocumentView(context: Context) : View(context) {
     private val hitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFD600 }
     private val activeHitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FF6D00.toInt() }
     private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x553F8CFF }
+    private val markFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val markLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val multiply = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
     /** Extracted passages: a grey dotted underline (not a highlight; highlights are real annotations, later). */
     private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -219,6 +228,8 @@ class DocumentView(context: Context) : View(context) {
         warming.clear()
         marks = emptyMap()
         markIds = emptyMap()
+        markup = emptyMap()
+        quiet = emptySet()
         picked = null
         flashing = null
         next.renderer.aaLevel = if (sharp) 8 else 4
@@ -535,7 +546,11 @@ class DocumentView(context: Context) : View(context) {
             }
         }
 
-        marks[f.page]?.forEach { q ->
+        drawMarkup(canvas, f)
+        val dotted = marks[f.page]
+        val dottedIds = markIds[f.page]
+        dotted?.forEachIndexed { i, q ->
+            if (dottedIds?.getOrNull(i) in quiet) return@forEachIndexed // a mark is its own sign
             underlinePath(q, f)
             canvas.drawPath(path, markPaint)
         }
@@ -562,6 +577,70 @@ class DocumentView(context: Context) : View(context) {
         if (s != null && s.page == f.page) {
             quadPath(s.quads, f)
             canvas.drawPath(path, selPaint)
+        }
+    }
+
+    /**
+     * Paints the marks of the page the way a PDF reader shows them: a highlight multiplies its colour into the page (the
+     * text stays readable), an underline and a strikethrough are lines, a squiggly underline a wavy line. On the night theme
+     * the highlight is a plain see-through fill, since multiplying into a dark page would hide it.
+     */
+    private fun drawMarkup(canvas: Canvas, f: Frame) {
+        val list = markup[f.page] ?: return
+        val night = pageTheme == PageTheme.NIGHT
+        for (m in list) {
+            val solid = 0xFF000000.toInt() or m.rgb
+            if (m.type == "highlight") {
+                markFill.color = solid
+                markFill.alpha = if (night) 0x70 else 0x66
+                markFill.xfermode = if (night) null else multiply
+                quadPath(m.quads, f)
+                canvas.drawPath(path, markFill)
+                continue
+            }
+            markLine.color = solid
+            var k = 0
+            while (k + 7 < m.quads.size) {
+                val q = m.quads
+                val ulx = f.left + q[k] * f.width
+                val uly = f.top + q[k + 1] * f.height
+                val urx = f.left + q[k + 2] * f.width
+                val ury = f.top + q[k + 3] * f.height
+                val llx = f.left + q[k + 4] * f.width
+                val lly = f.top + q[k + 5] * f.height
+                val lrx = f.left + q[k + 6] * f.width
+                val lry = f.top + q[k + 7] * f.height
+                val textHeight = max(lly - uly, 1f)
+                val weight = max(1.2f * density, textHeight * 0.07f)
+                markLine.strokeWidth = weight
+                path.reset()
+                when (m.type) {
+                    "strike" -> {
+                        path.moveTo((ulx + llx) / 2f, (uly + lly) / 2f)
+                        path.lineTo((urx + lrx) / 2f, (ury + lry) / 2f)
+                    }
+                    "squiggly" -> {
+                        val len = hypot(lrx - llx, lry - lly)
+                        val wave = max(3.5f * density, textHeight * 0.22f)
+                        val amp = weight * 1.1f
+                        val steps = max((len / wave).toInt(), 1)
+                        val ux = (lrx - llx) / len.coerceAtLeast(1f)
+                        val uy = (lry - lly) / len.coerceAtLeast(1f)
+                        path.moveTo(llx, lly - weight)
+                        for (i in 1..steps) {
+                            val d = len * i / steps
+                            val off = if (i % 2 == 1) -amp - weight else amp - weight
+                            path.lineTo(llx + ux * d - uy * off, lly + uy * d + ux * off)
+                        }
+                    }
+                    else -> { // underline
+                        path.moveTo(llx, lly - weight)
+                        path.lineTo(lrx, lry - weight)
+                    }
+                }
+                canvas.drawPath(path, markLine)
+                k += 8
+            }
         }
     }
 
@@ -1402,13 +1481,30 @@ class DocumentView(context: Context) : View(context) {
         return SelectionData(s.page, s.start, s.end, s.quads.copyOf(), text, prefix, suffix)
     }
 
-    /** Extracted passages to underline, by 0-based page: quads of 8 page-normalised floats each. */
-    fun setExtractions(byPage: Map<Int, List<FloatArray>>, ids: Map<Int, List<String>> = emptyMap()) {
-        if (byPage === marks && ids === markIds) return
+    /**
+     * Extracted passages to underline with dots, by 0-based page: quads of 8 page-normalised floats each, and the id of each.
+     * Ids in [quiet] (marks) are tapped like the others but get no dots: their own paint is their sign.
+     */
+    fun setExtractions(byPage: Map<Int, List<FloatArray>>, ids: Map<Int, List<String>> = emptyMap(), quiet: Set<String> = emptySet()) {
+        if (byPage === marks && ids === markIds && quiet === this.quiet) return
         marks = byPage
         markIds = ids
+        this.quiet = quiet
         invalidate()
     }
+
+    /** A mark to paint: [type] is highlight | underline | strike | squiggly, [rgb] 0xRRGGBB. */
+    class MarkDraw(val type: String, val rgb: Int, val quads: FloatArray)
+
+    /** The marks to paint, by 0-based page. */
+    fun setMarkup(byPage: Map<Int, List<MarkDraw>>) {
+        if (byPage === markup) return
+        markup = byPage
+        invalidate()
+    }
+
+    private var markup: Map<Int, List<MarkDraw>> = emptyMap()
+    private var quiet: Set<String> = emptySet()
 
     private var marks: Map<Int, List<FloatArray>> = emptyMap()
     /** Annotation id of each quad list in [marks], same order; used to find the passage that was tapped. */

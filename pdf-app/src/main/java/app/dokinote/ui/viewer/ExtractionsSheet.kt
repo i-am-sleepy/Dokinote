@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dokinote.annot.Annotation
+import app.dokinote.annot.Marks
 import app.dokinote.data.DocNotes
 import app.dokinote.ui.Icons
 
@@ -49,6 +50,7 @@ internal sealed class Confirm {
 }
 
 internal fun roleLabel(a: Annotation) = when {
+    a.mark.isNotEmpty() -> Marks.label(a.mark).ifEmpty { "Paragraph" }
     a.role == "quote" -> "Quote"
     a.role.startsWith("heading:") -> "Heading " + a.role.substringAfter(':')
     else -> "Paragraph"
@@ -276,7 +278,7 @@ internal fun EditDialog(
                     a.anchor?.quote?.exact.orEmpty().replace(Regex("\\s+"), " "), maxLines = 3, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (item == null) {
+                if (item == null && a.mark.isEmpty()) { // a mark stays a paragraph: it is a mark, not a kind of text
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("paragraph" to "Paragraph", "heading:1" to "H1", "heading:2" to "H2", "heading:3" to "H3", "quote" to "Quote")
                             .forEach { (r, label) ->

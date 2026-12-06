@@ -74,6 +74,12 @@ data class Annotation(
     val rev: Rev,
     val extra: Map<String, Any?> = emptyMap(),
     val contentExtra: Map<String, Any?> = emptyMap(),
+    /** "" for a plain extract; highlight | underline | strike | squiggly for a mark (see [Marks]): also painted on the page and written into the PDF. */
+    val mark: String = "",
+    /** `#rrggbb` of a mark. */
+    val color: String = "",
+    /** Where a mark stands in the PDF file: "" or "pending" = still to write, "written" = in the file, "removed" = taken out again. */
+    val pdf: String = "",
 ) {
     /** Hash of what the user can change or see; unchanged hash = nothing to write. */
     fun contentHash(): String {
@@ -82,6 +88,7 @@ data class Annotation(
         sb.append('|').append(title).append('|').append(ordered).append('|').append(style).append('|').append(topic).append('|').append(deleted)
         for (i in items) sb.append('|').append(i.ref).append(':').append(i.level).append(':').append(i.note)
         anchor?.let { sb.append('|').append(it.page).append(':').append(it.start).append(':').append(it.end).append(':').append(it.quote.exact) }
+        if (mark.isNotEmpty()) sb.append("|mark:").append(mark).append(':').append(color)
         return Ids.sha1Hex(sb.toString())
     }
 
@@ -119,6 +126,7 @@ data class Annotation(
             m["items"] = items.map { linkedMapOf<String, Any?>("ref" to it.ref, "level" to it.level, "note" to it.note) }
         }
         if (topic.isNotEmpty()) m["topic"] = topic
+        if (mark.isNotEmpty()) m["mark"] = linkedMapOf("type" to mark, "color" to color, "pdf" to pdf)
         m["rev"] = linkedMapOf("n" to rev.n, "at" to rev.at, "by" to rev.by)
         for ((k, v) in extra) m[k] = v
         return m
@@ -128,7 +136,7 @@ data class Annotation(
 
     companion object {
         private val known = setOf(
-            "schema", "id", "doc", "deleted", "kind", "visibility", "anchor", "content", "title", "ordered", "style", "topic", "items", "rev",
+            "schema", "id", "doc", "deleted", "kind", "visibility", "anchor", "content", "title", "ordered", "style", "topic", "items", "rev", "mark",
         )
 
         private fun round5(f: Float): Double = (f * 100000.0).roundToLong() / 100000.0
@@ -152,6 +160,7 @@ data class Annotation(
             }
             val content = m["content"] as? Map<String, Any?> ?: emptyMap()
             val r = m["rev"] as? Map<String, Any?>
+            val mk = m["mark"] as? Map<String, Any?>
             return Annotation(
                 id = id,
                 doc = str(m["doc"]),
@@ -173,6 +182,9 @@ data class Annotation(
                 rev = Rev(int(r?.get("n"), 1), str(r?.get("at")), str(r?.get("by"))),
                 extra = m.filterKeys { it !in known },
                 contentExtra = content.filterKeys { it != "markdown" && it != "role" && it != "tags" },
+                mark = str(mk?.get("type")),
+                color = str(mk?.get("color")),
+                pdf = str(mk?.get("pdf")),
             )
         }
 

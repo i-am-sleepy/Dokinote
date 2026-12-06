@@ -109,6 +109,7 @@ class TileRenderer(
                     var page = pages.remove(j.key.page)
                     if (page == null) {
                         page = d.loadPage(j.key.page)
+                        PdfMarks.hideOurs(page) // the viewer paints Dokinote's marks itself
                         while (pages.size >= 3) {
                             val eldest = pages.keys.first()
                             try { pages.remove(eldest)?.destroy() } catch (_: Throwable) {}

@@ -230,6 +230,7 @@ class DocSession private constructor(
     suspend fun renderPage(page: Int, width: Int): Bitmap? = query { d ->
         if (page !in 0 until pageCount) return@query null
         val p = d.loadPage(page)
+        PdfMarks.hideOurs(p)
         try {
             val b = p.getBounds()
             val s = width / (b.x1 - b.x0)

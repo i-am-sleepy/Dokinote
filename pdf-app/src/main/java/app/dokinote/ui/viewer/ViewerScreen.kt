@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import app.dokinote.annot.Annotation
+import app.dokinote.annot.Marks
 import app.dokinote.data.LiveMark
 import app.dokinote.data.LiveMirror
 import app.dokinote.data.LiveSnap
@@ -138,14 +139,17 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     LaunchedEffect(notes, prefs.vaultPath) { notes.refresh() }
     var extractSel by remember { mutableStateOf<SelectionData?>(null) }
     var pickingVault by remember { mutableStateOf(false) }
-    val marks = remember(notes.extracts, prefs.showMarks) {
-        if (prefs.showMarks) notes.extracts.groupBy({ it.anchor!!.page - 1 }, { it.anchor!!.quads })
-        else emptyMap<Int, List<FloatArray>>()
+    // Dotted marks for plain extracts (switchable); marks (highlight, underline, ...) are always painted and tappable.
+    val tappable = remember(notes.extracts, prefs.showMarks) {
+        if (prefs.showMarks) notes.extracts else notes.extracts.filter { it.mark.isNotEmpty() }
     }
-    val markIds = remember(notes.extracts, prefs.showMarks) {
-        if (prefs.showMarks) notes.extracts.groupBy({ it.anchor!!.page - 1 }, { it.id })
-        else emptyMap<Int, List<String>>()
+    val marks = remember(tappable) { tappable.groupBy({ it.anchor!!.page - 1 }, { it.anchor!!.quads }) }
+    val markIds = remember(tappable) { tappable.groupBy({ it.anchor!!.page - 1 }, { it.id }) }
+    val markup = remember(notes.extracts) {
+        notes.extracts.filter { it.mark in Marks.types }
+            .groupBy({ it.anchor!!.page - 1 }, { DocumentView.MarkDraw(it.mark, Marks.rgb(it.color), it.anchor!!.quads) })
     }
+    val quiet = remember(notes.extracts) { notes.extracts.filter { it.mark in Marks.types }.mapTo(HashSet<String>()) { it.id } }
     // Tap on a dotted passage: a card over the page with its text and actions (the passage stays lit).
     var passageIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var passageAt by remember { mutableIntStateOf(0) }
@@ -200,12 +204,24 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             brush.on = true
         }
     }
+    // Marks are written into the PDF a moment after the last change, and once more when the PDF is left. A PDF that
+    // cannot be changed keeps them in the vault only (they stay painted); the reason is shown once.
+    LaunchedEffect(notes.extracts) {
+        delay(2500)
+        notes.syncPdf()
+    }
+    LaunchedEffect(notes.pdfNote) { notes.pdfNote?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
+    DisposableEffect(notes) {
+        onDispose {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { notes.syncPdf() }
+        }
+    }
     LaunchedEffect(notes) {
         for (s in splashes) {
             val target = s.target.takeIf { id -> id.isEmpty() || notes.topics.any { it.id == id } } ?: ""
             val (role, list) = s.plan(notes.lists, target)
             val before = notes.extracts.mapTo(HashSet()) { it.id }
-            val result = notes.add(s.sel, role, "", list, NoteTarget(topicId = target))
+            val result = notes.add(s.sel, role, "", list, NoteTarget(topicId = target), s.mark, s.color)
             view?.brushDone(s.sel)
             result
                 .onSuccess { notes.extracts.firstOrNull { it.id !in before }?.let { made -> brush.done.add(made.id) } }
@@ -428,7 +444,8 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 v.setReadingInsets(topHeight, bottomHeight)
                 v.scrollMode = prefs.scrollMode
                 v.setHighlights(grouped, search.active)
-                v.setExtractions(marks, markIds)
+                v.setExtractions(marks, markIds, quiet)
+                v.setMarkup(markup)
                 v.brushing = brush.painting && !search.open && !selecting
                 v.brushInset = stackHeight.toFloat()
             },

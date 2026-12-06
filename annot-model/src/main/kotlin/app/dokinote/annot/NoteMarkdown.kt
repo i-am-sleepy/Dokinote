@@ -100,8 +100,9 @@ object NoteMarkdown {
                 if (a.note.isNotBlank()) sb.append("\n\n").append(a.note.trim())
                 sb.toString()
             }
-            else -> { // paragraph (and an item shown on its own)
-                val sb = StringBuilder(escape(text.trim())).append(' ').append(link)
+            else -> { // paragraph (and an item shown on its own); a mark carries the Markdown twin of its PDF mark
+                val shown = if (a.mark in Marks.types) Marks.markdown(a.mark, a.color, escape(oneLine(text))) else escape(text.trim())
+                val sb = StringBuilder(shown).append(' ').append(link)
                 if (a.note.isBlank()) sb.append(' ').append(blockId(a))
                 else sb.append("\n\n").append(a.note.trim()).append(' ').append(blockId(a))
                 sb.toString()
@@ -310,6 +311,7 @@ object NoteMarkdown {
     fun preview(body: String): String = body.replace("\r\n", "\n").lines()
         .joinToString("\n") { it.removePrefix("> ").removePrefix(">").removePrefix("[!quote] ") }
         .replace(Regex("\\[([^\\]]*)]\\(dokinote://[^)]*\\)"), "[$1]")
+        .replace(Regex("</?(mark|u|s)(\\s[^>]*)?>"), "")
         .replace(Regex("\\s*\\^dk-[A-Za-z0-9]+\\s*$"), "")
         .replace(Regex("\n{3,}"), "\n\n")
         .trim()

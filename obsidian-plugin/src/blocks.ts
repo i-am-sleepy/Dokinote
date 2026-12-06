@@ -111,6 +111,7 @@ export function preview(body: string): string {
     })
     .join("\n")
     .replace(/\[([^\]]*)\]\(dokinote:\/\/[^)]*\)/g, "[$1]")
+    .replace(/<\/?(mark|u|s)(\s[^>]*)?>/g, "")
     .replace(/\s*\^dk-[A-Za-z0-9]+\s*$/, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

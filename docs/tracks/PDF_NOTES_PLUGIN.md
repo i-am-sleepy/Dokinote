@@ -39,3 +39,5 @@ in Obsidian (Community plugins). Plugin id `dokinote-pdf`, version in `manifest.
 - Hand-made moves in Obsidian are not written into `TopicRecord.order` / `DocRecord.order` (the app reads the file order itself, nothing reads the records).
 - Live view could also show the brush stroke, reading position inside the page, or a quick "extract this selection" button.
 - If `adapter.read` of dot-folders or the blob image misbehaves on some Obsidian version, fall back to a non-hidden live folder (one-line path change in `live.ts`).
+
+Marks (2026-12-06): note blocks of marks carry HTML twins (`<mark>`, `<u>`, `<s>`); `preview()` (Kotlin and TypeScript, golden case "mark blocks") drops those tags so the Dokinote blocks panel shows clean text. The plugin does not parse marks otherwise.

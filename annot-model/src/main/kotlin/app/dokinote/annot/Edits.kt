@@ -51,10 +51,11 @@ object Edits {
             }
             return out
         }
-        val newRole = role?.takeIf { it != "item" } ?: a.role
+        val newRole = if (a.mark.isNotEmpty()) a.role else role?.takeIf { it != "item" } ?: a.role // a mark stays a paragraph
         val newNote = note ?: a.note
         if (newRole == a.role && newNote == a.note) return emptyList()
-        return listOf(a.copy(role = newRole, note = newNote, rev = a.next(by, at)))
+        // A mark carries its comment into the PDF, so a changed comment has to be written there again.
+        return listOf(a.copy(role = newRole, note = newNote, pdf = if (a.mark.isNotEmpty()) "pending" else a.pdf, rev = a.next(by, at)))
     }
 
     /** Gives a list, line or flow a new title. Returns nothing when it is unchanged or [id] is not a live list. */
