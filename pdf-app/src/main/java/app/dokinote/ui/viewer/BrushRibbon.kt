@@ -218,12 +218,12 @@ private val ribbonShape = RoundedCornerShape(24.dp)
 
 /**
  * The bottom ribbon of an open brush: its kinds as icons (or text where no icon is clear), then scroll mode, minimise and
- * close. Minimised, only the hand and the maximise button stay. [padBottom] adds the system bar inset when no bottom bar
+ * close. Minimised, only Undo, the hand and the maximise button stay. [padBottom] adds the system bar inset when no bottom bar
  * sits below the ribbon.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BrushBottomRibbon(state: BrushState, padBottom: Boolean, onClose: () -> Unit) {
+fun BrushBottomRibbon(state: BrushState, padBottom: Boolean, onUndo: () -> Unit, onClose: () -> Unit) {
     val inset = if (padBottom) {
         Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Bottom))
     } else {
@@ -250,6 +250,8 @@ fun BrushBottomRibbon(state: BrushState, padBottom: Boolean, onClose: () -> Unit
                     }
                     Box(Modifier.padding(horizontal = 4.dp)) { RibbonDivider(1.dp, 24.dp) }
                 }
+                // Minimised, the side ribbon (and its Undo) is hidden, so Undo stays here next to the hand.
+                if (state.minimized) UndoButton(state, onUndo, HintSide.ABOVE)
                 RibbonButton("Scroll mode", onClick = { state.scroll = !state.scroll }, selected = state.scroll) {
                     Icon(Icons.BackHand, null)
                 }
@@ -259,6 +261,22 @@ fun BrushBottomRibbon(state: BrushState, padBottom: Boolean, onClose: () -> Unit
                     RibbonButton("Minimize", onClick = { state.minimized = true }) { Icon(Icons.KeyboardArrowDown, null) }
                     RibbonButton("Close", onClick = onClose) { Icon(Icons.Close, null) }
                 }
+            }
+        }
+    }
+}
+
+/** Takes back the last thing the brushes made; the number is how many such steps are left. */
+@Composable
+private fun UndoButton(state: BrushState, onUndo: () -> Unit, hint: HintSide) {
+    RibbonButton("Undo", onClick = onUndo, enabled = state.done.isNotEmpty(), hint = hint) {
+        Icon(Icons.Undo, null)
+        if (state.done.isNotEmpty()) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)) {
+                Text(
+                    "${state.done.size}", Modifier.padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary,
+                )
             }
         }
     }
@@ -288,17 +306,7 @@ fun BrushSideRibbon(
             Box(Modifier.padding(vertical = 3.dp)) { RibbonDivider(24.dp, 1.dp) }
             NotePickerButton(state, topics, onNewTopic)
             RibbonButton("Live note", onClick = onNoteView, selected = noteOpen, hint = HintSide.LEFT) { Icon(Icons.Notes, null) }
-            RibbonButton("Undo", onClick = onUndo, enabled = state.done.isNotEmpty(), hint = HintSide.LEFT) {
-                Icon(Icons.Undo, null)
-                if (state.done.isNotEmpty()) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)) {
-                        Text(
-                            "${state.done.size}", Modifier.padding(horizontal = 4.dp),
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    }
-                }
-            }
+            UndoButton(state, onUndo, HintSide.LEFT)
         }
     }
 }

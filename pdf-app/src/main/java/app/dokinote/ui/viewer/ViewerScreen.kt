@@ -196,6 +196,14 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     val brush = remember(prefs) { BrushState(prefs) }
     val splashes = remember { Channel<Splash>(Channel.UNLIMITED) }
     var stackHeight by remember { mutableIntStateOf(0) }
+    /** Takes back the last extract or mark a brush made. */
+    fun undoLast() {
+        if (brush.done.isNotEmpty()) {
+            val id = brush.done.removeAt(brush.done.lastIndex)
+            scope.launch { report(notes.delete(id)) }
+        }
+    }
+
     fun openBrush(family: BrushFamily) {
         if (brush.on && brush.family == family) {
             brush.on = false
@@ -496,7 +504,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
-                BrushBottomRibbon(state = brush, padBottom = !chrome, onClose = { brush.on = false })
+                BrushBottomRibbon(state = brush, padBottom = !chrome, onUndo = { undoLast() }, onClose = { brush.on = false })
             }
             AnimatedVisibility(
                 visible = chrome && !search.open && !selecting,
@@ -543,12 +551,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                                 .onFailure { e -> Toast.makeText(context, "Could not create the topic: ${e.message}", Toast.LENGTH_LONG).show() }
                         }
                     },
-                    onUndo = {
-                        if (brush.done.isNotEmpty()) {
-                            val id = brush.done.removeAt(brush.done.lastIndex)
-                            scope.launch { report(notes.delete(id)) }
-                        }
-                    },
+                    onUndo = { undoLast() },
                 )
             }
         }
