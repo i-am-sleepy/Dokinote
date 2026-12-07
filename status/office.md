@@ -99,6 +99,11 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 - 0.3.3 (untested on phone): `DocxFixups` removes the page-break character from empty paragraphs at the very end of the body, in a copy handed to the engine (user file untouched; paragraphs stay because a table must be followed by a paragraph). Verified in the sandbox: compiles with kotlinc 2.2.20, 12 checks pass, MRCP.docx 10 -> 9 pages and R4 3 -> 2 pages on desktop 24.2, only the 21-char break element differs in document.xml. Android/CI compile and phone run not done. A copy saved after such a load has no trailing break.
 - Still open: numbering restarts per box (4-8, 5-8 vs 8-12, 13-16 in the reference), empty grey box.
 
+## 2026-12-07 (later): blank page confirmed fixed, view-mode tile refresh
+- User confirmed on the phone: the extra blank last page is gone (0.3.3). Page breaks still differ from the reference and the grey box is still empty.
+- Finding (code reading, not yet confirmed on the phone): `DocView.onCallback` acted on INVALIDATE_TILES (signal 0) only in edit mode, so in view mode tiles painted before the engine finished laying out (text boxes, later pages) stayed stale in the cache. This fits the symptoms: small cut-down files are fine, the full file shows the grey rectangle without its two text boxes, the overlay shows `last tile 0 ms` (served from cache).
+- 0.3.4 (untested): in view mode the invalidation now bumps the tile epoch after a 400 ms coalescing delay, at most 60 times per opened document. If the box is still empty after this, the stale-tile idea is wrong and the next step is a user check at another zoom level plus the full-file bisect (earlier shapes removed).
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 

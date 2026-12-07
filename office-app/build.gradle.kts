@@ -15,7 +15,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.3.3-trailing-break-fix"
+        versionName = "0.3.4-view-refresh"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
