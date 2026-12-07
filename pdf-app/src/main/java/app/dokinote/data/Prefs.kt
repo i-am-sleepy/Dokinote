@@ -1,5 +1,6 @@
 package app.dokinote.data
 
+import app.dokinote.annot.Marks
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
@@ -60,6 +61,17 @@ class Prefs(context: Context) {
     var showMarks: Boolean by bool("showMarks", true)
     /** Strikethrough marks also get a ~~block~~ in the note (off: they live in the PDF and the vault only). */
     var strikeInNotes: Boolean by bool("strikeInNotes", false)
+    /** Colour and strength the annotate brushes were last used with, per mark type (see [Marks]). */
+    fun markColor(type: String): String = sp.getString("markColor.$type", null) ?: Marks.defaultColor(type)
+    fun markOpacity(type: String): Int = sp.getInt("markOpacity.$type", Marks.defaultOpacity(type))
+    fun saveMark(type: String, color: String, opacity: Int) {
+        sp.edit().putString("markColor.$type", color).putInt("markOpacity.$type", opacity).apply()
+    }
+
+    /** Colours of the colour window, `#rrggbb` separated by commas, newest first (recent) / in the order added (favourites). */
+    var recentColors: String by Pref(sp.getString("recentColors", "") ?: "", sp) { putString("recentColors", it) }
+    var favoriteColors: String by Pref(sp.getString("favoriteColors", "") ?: "", sp) { putString("favoriteColors", it) }
+
     /** The note the last extract went into: a topic note id, or empty for the PDF's own note. */
     var lastTopic: String by Pref(sp.getString("lastTopic", "") ?: "", sp) { putString("lastTopic", it) }
     /** Mirrors the page, selection and extracted passages into the vault for the Obsidian plugin (see LiveMirror). */

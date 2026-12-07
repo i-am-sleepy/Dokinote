@@ -590,7 +590,7 @@ class DocumentView(context: Context) : View(context) {
             val solid = 0xFF000000.toInt() or m.rgb
             if (m.type == "highlight") {
                 markFill.color = solid
-                markFill.alpha = if (night) 0x70 else 0x66
+                markFill.alpha = (m.alpha * (if (night) 1.1f else 1f) * 255f).toInt().coerceIn(13, 255)
                 // BlendMode.MULTIPLY, not PorterDuff.MULTIPLY: that one is [Sa*Da, Sc*Dc] and darkens the page under a see-through colour.
                 markFill.blendMode = if (night) BlendMode.SRC_OVER else BlendMode.MULTIPLY
                 quadPath(m.quads, f)
@@ -598,6 +598,7 @@ class DocumentView(context: Context) : View(context) {
                 continue
             }
             markLine.color = solid
+            markLine.alpha = (m.alpha * 255f).toInt().coerceIn(13, 255)
             var k = 0
             while (k + 7 < m.quads.size) {
                 val q = m.quads
@@ -1493,7 +1494,7 @@ class DocumentView(context: Context) : View(context) {
     }
 
     /** A mark to paint: [type] is highlight | underline | strike | squiggly, [rgb] 0xRRGGBB. */
-    class MarkDraw(val type: String, val rgb: Int, val quads: FloatArray)
+    class MarkDraw(val type: String, val rgb: Int, val quads: FloatArray, val alpha: Float = 0.4f)
 
     /** The marks to paint, by 0-based page. */
     fun setMarkup(byPage: Map<Int, List<MarkDraw>>) {

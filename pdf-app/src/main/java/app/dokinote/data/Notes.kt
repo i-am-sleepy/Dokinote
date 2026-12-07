@@ -149,7 +149,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     /** Saves the selection as an extract (and list item) and writes the note. Returns the note's file name. */
     suspend fun add(
         sel: SelectionData, role: String, note: String, list: ListChoice?, target: NoteTarget = NoteTarget(),
-        mark: String = "", color: String = "",
+        mark: String = "", color: String = "", opacity: Int = 0,
     ): Result<String> = lock.withLock {
         withContext(Dispatchers.IO) {
             try {
@@ -178,6 +178,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     pdf = if (list == null && mark in Marks.types) "pending" else "",
                     // A strikethrough stays out of the note unless the user switched that on (Settings).
                     inNote = list != null || mark !in Marks.types || Marks.inNoteByDefault(mark) || prefs.strikeInNotes,
+                    opacity = if (list == null && mark in Marks.types) opacity else 0,
                 )
                 val changed = ArrayList<Annotation>()
                 changed.add(extract)
@@ -234,7 +235,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     file,
                     add.map { a ->
                         val an = a.anchor!!
-                        PdfMarks.Add(a.id, an.page - 1, a.mark, an.quads, Marks.rgb(a.color), Marks.opacity(a.mark), a.note)
+                        PdfMarks.Add(a.id, an.page - 1, a.mark, Marks.tight(an.quads), Marks.rgb(a.color), Marks.opacityOf(a), a.note)
                     },
                     gone.map { PdfMarks.Remove(it.id, it.anchor!!.page - 1) },
                 )

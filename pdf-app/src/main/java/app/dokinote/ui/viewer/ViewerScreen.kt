@@ -13,7 +13,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -147,7 +150,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     val markIds = remember(tappable) { tappable.groupBy({ it.anchor!!.page - 1 }, { it.id }) }
     val markup = remember(notes.extracts) {
         notes.extracts.filter { it.mark in Marks.types }
-            .groupBy({ it.anchor!!.page - 1 }, { DocumentView.MarkDraw(it.mark, Marks.rgb(it.color), it.anchor!!.quads) })
+            .groupBy({ it.anchor!!.page - 1 }, { DocumentView.MarkDraw(it.mark, Marks.rgb(it.color), Marks.tight(it.anchor!!.quads), Marks.opacityOf(it)) })
     }
     val quiet = remember(notes.extracts) { notes.extracts.filter { it.mark in Marks.types }.mapTo(HashSet<String>()) { it.id } }
     // Tap on a dotted passage: a card over the page with its text and actions (the passage stays lit).
@@ -189,19 +192,19 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     }
 
     // Brush mode: strokes over text become extracts at once. They are saved one after another, in the order painted.
-    val brush = remember { BrushState() }
+    val brush = remember(prefs) { BrushState(prefs) }
     val splashes = remember { Channel<Splash>(Channel.UNLIMITED) }
     var stackHeight by remember { mutableIntStateOf(0) }
-    fun toggleBrush() {
-        if (brush.on) {
+    fun openBrush(family: BrushFamily) {
+        if (brush.on && brush.family == family) {
             brush.on = false
         } else if (!notes.enabled) {
             Toast.makeText(context, "Notes are switched off for this PDF", Toast.LENGTH_LONG).show()
         } else if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
             pickingVault = true
         } else {
-            brush.target = prefs.lastTopic.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
-            brush.on = true
+            if (!brush.on) brush.target = prefs.lastTopic.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
+            brush.open(family)
         }
     }
     // Marks are written into the PDF a moment after the last change, and once more when the PDF is left. A PDF that
@@ -221,7 +224,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             val target = s.target.takeIf { id -> id.isEmpty() || notes.topics.any { it.id == id } } ?: ""
             val (role, list) = s.plan(notes.lists, target)
             val before = notes.extracts.mapTo(HashSet()) { it.id }
-            val result = notes.add(s.sel, role, "", list, NoteTarget(topicId = target), s.mark, s.color)
+            val result = notes.add(s.sel, role, "", list, NoteTarget(topicId = target), s.mark, s.color, s.opacity)
             view?.brushDone(s.sel)
             result
                 .onSuccess { notes.extracts.firstOrNull { it.id !in before }?.let { made -> brush.done.add(made.id) } }
@@ -490,10 +493,44 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
-                BrushRibbon(
+                BrushBottomRibbon(state = brush, padBottom = !chrome, onClose = { brush.on = false })
+            }
+            AnimatedVisibility(
+                visible = chrome && !search.open && !selecting,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                Box(Modifier.onSizeChanged { if (it.height > bottomHeight) bottomHeight = it.height }) {
+                    ViewerBottomBar(
+                        prefs = prefs,
+                        page = page,
+                        pages = pages,
+                        onScrub = { view?.goToPage(it) },
+                        onContents = { panel = Panel.CONTENTS },
+                        onOptions = { panel = Panel.OPTIONS },
+                        extractOn = brush.on && brush.family == BrushFamily.EXTRACT,
+                        onExtract = { openBrush(BrushFamily.EXTRACT) },
+                        annotateOn = brush.on && brush.family == BrushFamily.ANNOTATE,
+                        onAnnotate = { openBrush(BrushFamily.ANNOTATE) },
+                    )
+                }
+            }
+        }
+
+        // The ribbon of the open brush's options sits on the right edge, centred above the bottom ribbon and bar.
+        Box(
+            Modifier.align(Alignment.TopEnd).fillMaxHeight()
+                .padding(bottom = with(density) { stackHeight.toDp() }, end = 6.dp),
+        ) {
+            AnimatedVisibility(
+                visible = brush.on && !brush.minimized && !search.open && !selecting,
+                modifier = Modifier.align(Alignment.CenterEnd),
+                enter = slideInHorizontally { it } + fadeIn(),
+                exit = slideOutHorizontally { it } + fadeOut(),
+            ) {
+                BrushSideRibbon(
                     state = brush,
                     topics = notes.topics,
-                    padBottom = !chrome,
                     noteOpen = noteOpen,
                     onNoteView = { toggleNote() },
                     onNewTopic = { title ->
@@ -509,26 +546,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                             scope.launch { report(notes.delete(id)) }
                         }
                     },
-                    onClose = { brush.on = false },
                 )
-            }
-            AnimatedVisibility(
-                visible = chrome && !search.open && !selecting,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-            ) {
-                Box(Modifier.onSizeChanged { if (it.height > bottomHeight) bottomHeight = it.height }) {
-                    ViewerBottomBar(
-                        prefs = prefs,
-                        page = page,
-                        pages = pages,
-                        onScrub = { view?.goToPage(it) },
-                        onContents = { panel = Panel.CONTENTS },
-                        onOptions = { panel = Panel.OPTIONS },
-                        brushOn = brush.on,
-                        onBrush = { toggleBrush() },
-                    )
-                }
             }
         }
 

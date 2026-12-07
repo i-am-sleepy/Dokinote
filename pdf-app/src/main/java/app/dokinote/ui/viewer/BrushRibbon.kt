@@ -1,5 +1,6 @@
 package app.dokinote.ui.viewer
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,27 +8,24 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -46,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dokinote.annot.Annotation
@@ -53,17 +53,22 @@ import app.dokinote.annot.Marks
 import app.dokinote.annot.TopicRecord
 import app.dokinote.data.ExtractDefaults
 import app.dokinote.data.ListChoice
+import app.dokinote.data.Prefs
 import app.dokinote.data.SelectionData
 import app.dokinote.ui.Icons
 
+/** The two brushes of the bottom bar: Extract takes text into the note, Annotate marks it on the page. */
+enum class BrushFamily { EXTRACT, ANNOTATE }
+
 /**
- * What a brush makes of the text it paints. SCROLL is the hand: normal reading, nothing is painted. The last four are
- * marks ([markType]): painted on the page, written into the PDF and, in the note, shown as the matching Obsidian mark.
+ * What a brush makes of the text it paints. The extract kinds ([BrushFamily.EXTRACT]) turn it into note blocks; the four
+ * mark kinds ([markType]) are painted on the page, written into the PDF and shown in the note as the matching Obsidian mark.
  */
-enum class BrushKind(val label: String, val markType: String? = null) {
-    SCROLL("Scroll"), PARAGRAPH("Paragraph"), HEADING("Heading"), QUOTE("Quote"), ITEM("List"), LINE("Line"), FLOW("Flow"),
-    HIGHLIGHT("Highlight", Marks.HIGHLIGHT), UNDERLINE("Underline", Marks.UNDERLINE),
-    STRIKE("Strike", Marks.STRIKE), SQUIGGLY("Squiggle", Marks.SQUIGGLY);
+enum class BrushKind(val label: String, val family: BrushFamily, val markType: String? = null) {
+    PARAGRAPH("Paragraph", BrushFamily.EXTRACT), HEADING("Heading", BrushFamily.EXTRACT), QUOTE("Quote", BrushFamily.EXTRACT),
+    ITEM("List", BrushFamily.EXTRACT), LINE("Line", BrushFamily.EXTRACT), FLOW("Flow", BrushFamily.EXTRACT),
+    HIGHLIGHT("Highlight", BrushFamily.ANNOTATE, Marks.HIGHLIGHT), UNDERLINE("Underline", BrushFamily.ANNOTATE, Marks.UNDERLINE),
+    SQUIGGLY("Squiggly", BrushFamily.ANNOTATE, Marks.SQUIGGLY), STRIKE("Strikethrough", BrushFamily.ANNOTATE, Marks.STRIKE);
 
     /** True for the brushes whose texts gather in one list / line / flow record. */
     val grouped: Boolean get() = this == ITEM || this == LINE || this == FLOW
@@ -75,15 +80,41 @@ enum class BrushKind(val label: String, val markType: String? = null) {
         FLOW -> a.style == "flow" || a.style == "vflow"
         else -> false
     }
+
+    /** The ribbon icon; null where no picture says it clearly (the ribbon then shows [label] as text). */
+    val icon: ImageVector?
+        get() = when (this) {
+            PARAGRAPH -> Icons.Subject
+            HEADING -> Icons.Title
+            QUOTE -> Icons.FormatQuote
+            ITEM -> Icons.FormatListBulleted
+            LINE, FLOW -> null
+            HIGHLIGHT -> MarkIcons.Highlight
+            UNDERLINE -> MarkIcons.Underline
+            SQUIGGLY -> MarkIcons.Squiggly
+            STRIKE -> MarkIcons.Strike
+        }
 }
 
-/** The brush ribbon's choices. Lives as long as the open document. */
+/** The brush choices. Lives as long as the open document; colours and strengths are remembered in [prefs]. */
 @Stable
-class BrushState {
+class BrushState(val prefs: Prefs) {
     var on by mutableStateOf(false)
-    var kind by mutableStateOf(
-        BrushKind.entries.firstOrNull { it != BrushKind.SCROLL && it.name.lowercase() == ExtractDefaults.kind } ?: BrushKind.PARAGRAPH,
+    var family by mutableStateOf(BrushFamily.ANNOTATE)
+    private var extractKind by mutableStateOf(
+        BrushKind.entries.firstOrNull { it.family == BrushFamily.EXTRACT && it.name.lowercase() == ExtractDefaults.kind } ?: BrushKind.PARAGRAPH,
     )
+    private var markKind by mutableStateOf(BrushKind.HIGHLIGHT)
+
+    /** The brush of the open ribbon. */
+    val kind: BrushKind get() = if (family == BrushFamily.ANNOTATE) markKind else extractKind
+
+    /** Scroll mode: the page moves like normal reading and nothing is painted, until the hand is tapped again. */
+    var scroll by mutableStateOf(false)
+
+    /** Only the hand and the maximise button are shown. */
+    var minimized by mutableStateOf(false)
+
     var heading by mutableIntStateOf(ExtractDefaults.headingLevel)
     var level by mutableIntStateOf(ExtractDefaults.level)
     var vertical by mutableStateOf(ExtractDefaults.vertical)
@@ -96,33 +127,60 @@ class BrushState {
     var target by mutableStateOf("")
 
     private val markColors = mutableStateMapOf<String, String>()
+    private val markOpacities = mutableStateMapOf<String, Int>()
 
-    /** The colour chosen for a mark type (its default until the user picks one). */
-    fun colorFor(type: String): String = markColors[type] ?: Marks.defaultColor(type)
+    /** The colour of a mark type: the last one chosen (kept between sessions), else its default. */
+    fun colorFor(type: String): String = markColors[type] ?: prefs.markColor(type)
+
+    /** How strongly a mark type paints, in percent. */
+    fun opacityFor(type: String): Int = markOpacities[type] ?: prefs.markOpacity(type)
 
     fun setColor(type: String, hex: String) {
         markColors[type] = hex
+        prefs.saveMark(type, hex, opacityFor(type))
+    }
+
+    fun setOpacity(type: String, percent: Int) {
+        markOpacities[type] = percent
+        prefs.saveMark(type, colorFor(type), percent)
+    }
+
+    /** Picks a brush of the open family and leaves scroll mode. */
+    fun select(k: BrushKind) {
+        if (k.family == BrushFamily.ANNOTATE) markKind = k else extractKind = k
+        scroll = false
+    }
+
+    /** Opens the ribbons of [f] (the bar buttons), expanded and ready to paint. */
+    fun open(f: BrushFamily) {
+        family = f
+        scroll = false
+        minimized = false
+        on = true
     }
 
     /** Extracts made by brushes, newest last, for Undo. */
     val done = mutableStateListOf<String>()
 
-    /** True while strokes paint (the hand brush leaves the page alone). */
-    val painting: Boolean get() = on && kind != BrushKind.SCROLL
+    /** True while strokes paint (scroll mode leaves the page alone). */
+    val painting: Boolean get() = on && !scroll
 }
 
 /** One painted stroke with the brush settings of that moment. Saved later, in order. */
 class Splash(
     val sel: SelectionData, val kind: BrushKind, val heading: Int, val level: Int,
     val vertical: Boolean, val ordered: Boolean, val startsGroup: Boolean, val target: String,
-    /** "" for the text brushes; the mark type (and its colour) for the mark brushes. */
-    val mark: String = "", val color: String = "",
+    /** "" for the extract brushes; the mark type, its colour and its strength in percent for the annotate brushes. */
+    val mark: String = "", val color: String = "", val opacity: Int = 0,
 )
 
 /** Captures the stroke with the current settings; a list-like brush then continues its group until "New" is chosen. */
 fun BrushState.splash(sel: SelectionData): Splash {
     val type = kind.markType
-    val s = Splash(sel, kind, heading, level, vertical, ordered, fresh, target, type.orEmpty(), if (type != null) colorFor(type) else "")
+    val s = Splash(
+        sel, kind, heading, level, vertical, ordered, fresh, target,
+        type.orEmpty(), if (type != null) colorFor(type) else "", if (type != null) opacityFor(type) else 0,
+    )
     if (kind.grouped) fresh = false
     return s
 }
@@ -148,136 +206,204 @@ fun Splash.plan(lists: List<Annotation>, target: String): Pair<String, ListChoic
     else -> "paragraph" to null
 }
 
+private fun paint(hex: String) = Color(0xFF000000.toInt() or Marks.rgb(hex))
+
+private fun isLight(hex: String): Boolean {
+    val c = Marks.rgb(hex)
+    return (0.299 * ((c shr 16) and 255) + 0.587 * ((c shr 8) and 255) + 0.114 * (c and 255)) / 255.0 > 0.6
+}
+
+private val ribbonShape = RoundedCornerShape(24.dp)
+
 /**
- * Floating ribbon above the bottom bar: pick a brush, its options and the note, then drag over text in the page.
- * [padBottom] adds the system bar inset when no bottom bar sits below the ribbon.
+ * The bottom ribbon of an open brush: its kinds as icons (or text where no icon is clear), then scroll mode, minimise and
+ * close. Minimised, only the hand and the maximise button stay. [padBottom] adds the system bar inset when no bottom bar
+ * sits below the ribbon.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BrushRibbon(
-    state: BrushState,
-    topics: List<TopicRecord>,
-    padBottom: Boolean,
-    noteOpen: Boolean,
-    onNoteView: () -> Unit,
-    onNewTopic: (String) -> Unit,
-    onUndo: () -> Unit,
-    onClose: () -> Unit,
-) {
+fun BrushBottomRibbon(state: BrushState, padBottom: Boolean, onClose: () -> Unit) {
     val inset = if (padBottom) {
         Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Bottom))
     } else {
         Modifier
     }
-    Surface(
-        modifier = Modifier.fillMaxWidth().then(inset).padding(horizontal = 8.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
-        shadowElevation = 6.dp,
+    Row(
+        Modifier.fillMaxWidth().then(inset).padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = if (state.minimized) Arrangement.End else Arrangement.Center,
     ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    BrushKind.entries.forEach { k ->
-                        FilterChip(selected = state.kind == k, onClick = { state.kind = k }, label = { Text(k.label, maxLines = 1) })
+        Surface(shape = ribbonShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 6.dp) {
+            Row(Modifier.animateContentSize().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!state.minimized) {
+                    Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        BrushKind.entries.filter { it.family == state.family }.forEach { k ->
+                            val icon = k.icon
+                            RibbonButton(k.label, onClick = { state.select(k) }, selected = state.kind == k) {
+                                if (icon != null) {
+                                    Icon(icon, null)
+                                } else {
+                                    Text(k.label, Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                }
+                            }
+                        }
                     }
+                    Box(Modifier.padding(horizontal = 4.dp)) { RibbonDivider(1.dp, 24.dp) }
                 }
-                TextButton(onClick = onUndo, enabled = state.done.isNotEmpty()) {
-                    Text(if (state.done.isEmpty()) "Undo" else "Undo (${state.done.size})")
+                RibbonButton("Scroll mode", onClick = { state.scroll = !state.scroll }, selected = state.scroll) {
+                    Icon(Icons.BackHand, null)
                 }
-                IconButton(onClick = onClose) { Icon(Icons.Close, "Close brushes") }
-            }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NoteChip(state, topics, onNewTopic)
-                FilterChip(selected = noteOpen, onClick = onNoteView, label = { Text("Live note") })
-                val k = state.kind
-                if (k == BrushKind.SCROLL) {
-                    Text(
-                        "Pick a brush, then drag over text",
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (k == BrushKind.HEADING) {
-                    (1..3).forEach { h ->
-                        FilterChip(selected = state.heading == h, onClick = { state.heading = h }, label = { Text("H$h") })
-                    }
-                }
-                if (k == BrushKind.ITEM) {
-                    AssistChip(onClick = { state.level = (state.level - 1).coerceAtLeast(0) }, enabled = state.level > 0, label = { Text("Outdent") })
-                    Text(
-                        if (state.level == 0) "Top level" else "Level ${state.level + 1}",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    AssistChip(onClick = { state.level = (state.level + 1).coerceAtMost(4) }, enabled = state.level < 4, label = { Text("Indent") })
-                    FilterChip(selected = state.ordered, onClick = { state.ordered = !state.ordered }, label = { Text("Numbered") })
-                }
-                k.markType?.let { type ->
-                    Marks.palette.forEach { hex ->
-                        ColorDot(hex, selected = state.colorFor(type).equals(hex, ignoreCase = true), onClick = { state.setColor(type, hex) })
-                    }
-                }
-                if (k.grouped) {
-                    FilterChip(
-                        selected = state.fresh, onClick = { state.fresh = !state.fresh },
-                        label = { Text("New ${k.label.lowercase()}") },
-                    )
-                }
-                if (k == BrushKind.FLOW) {
-                    FilterChip(selected = state.vertical, onClick = { state.vertical = !state.vertical }, label = { Text("Top to bottom") })
+                if (state.minimized) {
+                    RibbonButton("Show the ribbon", onClick = { state.minimized = false }) { Icon(Icons.KeyboardArrowUp, null) }
+                } else {
+                    RibbonButton("Minimize", onClick = { state.minimized = true }) { Icon(Icons.KeyboardArrowDown, null) }
+                    RibbonButton("Close", onClick = onClose) { Icon(Icons.Close, null) }
                 }
             }
         }
     }
 }
 
-/** A round colour chip for the mark brushes. */
+/**
+ * The vertical ribbon on the right edge: the options of the open brush, then the note it paints into, the live note and
+ * Undo. It is only as long as its options need; windows for colours, strength and notes open to its left.
+ */
 @Composable
-private fun ColorDot(hex: String, selected: Boolean, onClick: () -> Unit) {
-    val ring = MaterialTheme.colorScheme.onSurface
-    Box(
-        Modifier
-            .size(30.dp)
-            .clip(CircleShape)
-            .background(Color(0xFF000000.toInt() or Marks.rgb(hex)))
-            .border(if (selected) 3.dp else 1.dp, if (selected) ring else ring.copy(alpha = 0.25f), CircleShape)
-            .clickable(onClick = onClick),
-    )
+fun BrushSideRibbon(
+    state: BrushState,
+    topics: List<TopicRecord>,
+    noteOpen: Boolean,
+    onNoteView: () -> Unit,
+    onNewTopic: (String) -> Unit,
+    onUndo: () -> Unit,
+) {
+    Surface(shape = ribbonShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 6.dp) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            val k = state.kind
+            if (k.family == BrushFamily.ANNOTATE) AnnotateOptions(state, k) else ExtractOptions(state, k)
+            Box(Modifier.padding(vertical = 3.dp)) { RibbonDivider(24.dp, 1.dp) }
+            NotePickerButton(state, topics, onNewTopic)
+            RibbonButton("Live note", onClick = onNoteView, selected = noteOpen, hint = HintSide.LEFT) { Icon(Icons.Notes, null) }
+            RibbonButton("Undo", onClick = onUndo, enabled = state.done.isNotEmpty(), hint = HintSide.LEFT) {
+                Icon(Icons.Undo, null)
+                if (state.done.isNotEmpty()) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)) {
+                        Text(
+                            "${state.done.size}", Modifier.padding(horizontal = 4.dp),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
+/** Colours, the colour window and the strength window of a mark brush. */
 @Composable
-private fun NoteChip(state: BrushState, topics: List<TopicRecord>, onNewTopic: (String) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
+private fun AnnotateOptions(state: BrushState, k: BrushKind) {
+    val type = k.markType ?: return
+    val prefs = state.prefs
+    val current = state.colorFor(type)
+    Marks.palette.forEach { hex ->
+        val picked = hex.equals(current, ignoreCase = true)
+        val ring = MaterialTheme.colorScheme.onSurface
+        RibbonButton(Marks.colorName(hex), onClick = { state.setColor(type, hex) }, hint = HintSide.LEFT) {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).background(paint(hex))
+                    .border(if (picked) 3.dp else 1.dp, if (picked) ring else ring.copy(alpha = 0.25f), CircleShape),
+            )
+        }
+    }
+    WindowButton(
+        label = "Color picker",
+        icon = {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).background(paint(current))
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Palette, null, Modifier.size(16.dp), tint = if (isLight(current)) Color.Black.copy(alpha = 0.7f) else Color.White)
+            }
+        },
+    ) {
+        ColorWindow(
+            current = current,
+            recent = Marks.colorList(prefs.recentColors),
+            favorites = Marks.colorList(prefs.favoriteColors),
+            onPick = { state.setColor(type, it) },
+            onCommit = { prefs.recentColors = Marks.addRecentColor(prefs.recentColors, it) },
+            onFavorite = { prefs.favoriteColors = Marks.toggleColor(prefs.favoriteColors, it) },
+        )
+    }
+    WindowButton(label = "Opacity", icon = { Icon(Icons.Opacity, null) }) {
+        OpacityWindow(hex = current, percent = state.opacityFor(type), onChange = { state.setOpacity(type, it) })
+    }
+}
+
+/** The options of the extract brushes: heading level, list level and numbering, new group, direction of a flow. */
+@Composable
+private fun ExtractOptions(state: BrushState, k: BrushKind) {
+    when (k) {
+        BrushKind.HEADING -> (1..3).forEach { h ->
+            RibbonButton("Heading $h", onClick = { state.heading = h }, selected = state.heading == h, hint = HintSide.LEFT) {
+                Text("H$h", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        BrushKind.ITEM -> {
+            RibbonButton("Outdent", onClick = { state.level = (state.level - 1).coerceAtLeast(0) }, enabled = state.level > 0, hint = HintSide.LEFT) {
+                Icon(Icons.FormatIndentDecrease, null)
+            }
+            Text(
+                if (state.level == 0) "Top" else "L${state.level + 1}",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            RibbonButton("Indent", onClick = { state.level = (state.level + 1).coerceAtMost(4) }, enabled = state.level < 4, hint = HintSide.LEFT) {
+                Icon(Icons.FormatIndentIncrease, null)
+            }
+            RibbonButton("Numbered", onClick = { state.ordered = !state.ordered }, selected = state.ordered, hint = HintSide.LEFT) {
+                Icon(Icons.FormatListNumbered, null)
+            }
+        }
+        BrushKind.FLOW -> RibbonButton("Top to bottom", onClick = { state.vertical = !state.vertical }, selected = state.vertical, hint = HintSide.LEFT) {
+            Icon(Icons.ArrowDownward, null)
+        }
+        else -> Unit
+    }
+    if (k.grouped) {
+        RibbonButton("New ${k.label.lowercase()}", onClick = { state.fresh = !state.fresh }, selected = state.fresh, hint = HintSide.LEFT) {
+            Icon(Icons.Add, null)
+        }
+    }
+}
+
+/** Opens a window to pick the note the brush paints into (this PDF's own note or a topic note), or to start a new topic. */
+@Composable
+private fun NotePickerButton(state: BrushState, topics: List<TopicRecord>, onNewTopic: (String) -> Unit) {
     var asking by remember { mutableStateOf(false) }
     val title = topics.firstOrNull { it.id == state.target }?.title ?: "This PDF"
-    Box {
-        AssistChip(
-            onClick = { menu = true },
-            label = { Text("Note: $title", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp)) },
-            trailingIcon = { Icon(Icons.KeyboardArrowDown, null, Modifier.size(18.dp)) },
-        )
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("This PDF") }, onClick = {
+    WindowButton(label = "Note: " + title.take(28), icon = { Icon(Icons.StickyNote2, null) }) { close ->
+        Column(Modifier.width(240.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+            Text(
+                "Save into", Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            NoteRow("This PDF", state.target.isEmpty()) {
                 state.target = ""
-                menu = false
-            })
-            topics.forEach { t ->
-                DropdownMenuItem(text = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = {
-                    state.target = t.id
-                    menu = false
-                })
+                close()
             }
-            DropdownMenuItem(text = { Text("New topic…") }, onClick = {
-                menu = false
+            topics.forEach { t ->
+                NoteRow(t.title, state.target == t.id) {
+                    state.target = t.id
+                    close()
+                }
+            }
+            NoteRow("New topic…", false) {
+                close()
                 asking = true
-            })
+            }
         }
     }
     if (asking) {
@@ -295,4 +421,16 @@ private fun NoteChip(state: BrushState, topics: List<TopicRecord>, onNewTopic: (
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun NoteRow(text: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        text,
+        Modifier.fillMaxWidth().clickable(onClick = onClick).defaultMinSize(minHeight = 44.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }

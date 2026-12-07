@@ -82,6 +82,8 @@ data class Annotation(
     val pdf: String = "",
     /** false = a mark that stays out of the note (a strikethrough by default); it is still painted, written into the PDF and deletable. */
     val inNote: Boolean = true,
+    /** Strength of a mark in percent (5..100); 0 = made before this was recorded, see [Marks.opacityOf]. */
+    val opacity: Int = 0,
 ) {
     /** Hash of what the user can change or see; unchanged hash = nothing to write. */
     fun contentHash(): String {
@@ -131,6 +133,7 @@ data class Annotation(
         if (mark.isNotEmpty()) {
             val mk = linkedMapOf<String, Any?>("type" to mark, "color" to color, "pdf" to pdf)
             if (!inNote) mk["note"] = false
+            if (opacity > 0) mk["opacity"] = opacity
             m["mark"] = mk
         }
         m["rev"] = linkedMapOf("n" to rev.n, "at" to rev.at, "by" to rev.by)
@@ -192,6 +195,7 @@ data class Annotation(
                 color = str(mk?.get("color")),
                 pdf = str(mk?.get("pdf")),
                 inNote = mk?.get("note") as? Boolean ?: true,
+                opacity = int(mk?.get("opacity")),
             )
         }
 

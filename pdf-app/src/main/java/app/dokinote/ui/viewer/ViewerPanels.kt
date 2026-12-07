@@ -140,7 +140,8 @@ private fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
 fun ViewerBottomBar(
     prefs: Prefs, page: Int, pages: Int,
     onScrub: (Int) -> Unit, onContents: () -> Unit, onOptions: () -> Unit,
-    brushOn: Boolean = false, onBrush: (() -> Unit)? = null,
+    extractOn: Boolean = false, onExtract: (() -> Unit)? = null,
+    annotateOn: Boolean = false, onAnnotate: (() -> Unit)? = null,
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -183,7 +184,8 @@ fun ViewerBottomBar(
                 BarAction(icon, label) {
                     prefs.pageTheme = PageTheme.entries[(prefs.pageTheme.ordinal + 1) % PageTheme.entries.size]
                 }
-                if (onBrush != null) BarAction(Icons.Brush, "Brush", active = brushOn, onClick = onBrush)
+                if (onExtract != null) BarAction(Icons.EditNote, "Extract", active = extractOn, onClick = onExtract)
+                if (onAnnotate != null) BarAction(Icons.InkHighlighter, "Annotate", active = annotateOn, onClick = onAnnotate)
                 BarAction(Icons.Tune, "Options", onClick = onOptions)
             }
         }
@@ -203,7 +205,7 @@ private fun BarAction(icon: ImageVector, label: String, active: Boolean = false,
     val tint = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current
     Column(
         Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
-            .widthIn(min = 60.dp).padding(vertical = 6.dp, horizontal = 4.dp),
+            .widthIn(min = 52.dp).padding(vertical = 6.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, tint = tint)

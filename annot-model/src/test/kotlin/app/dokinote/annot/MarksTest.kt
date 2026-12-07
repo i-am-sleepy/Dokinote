@@ -121,4 +121,74 @@ class MarksTest {
         assertEquals("written", del[0].pdf) // the PDF still holds it until the writer takes it out
         assertEquals("highlight", del[0].mark)
     }
+
+    @Test
+    fun tightQuadsAreShorterAndKeepTheirWidth() {
+        // One upright quad: x 0.1..0.5, y 0.20..0.24 (height 0.04)
+        val q = floatArrayOf(0.1f, 0.20f, 0.5f, 0.20f, 0.1f, 0.24f, 0.5f, 0.24f)
+        val t = Marks.tight(q)
+        assertEquals(q.size, t.size)
+        assertEquals(0.204f, t[1], 1e-5f); assertEquals(0.204f, t[3], 1e-5f) // top moved down by 10 %
+        assertEquals(0.2372f, t[5], 1e-5f); assertEquals(0.2372f, t[7], 1e-5f) // bottom moved up by 7 %
+        for (i in listOf(0, 2, 4, 6)) assertEquals(q[i], t[i], 1e-6f) // x untouched
+        assertEquals(0.20f, q[1], 0f) // the input is not changed
+        // Two lines of a selection 0.038 apart with 0.044 tall boxes (as measured) no longer overlap after trimming.
+        val a = floatArrayOf(0.1f, 0.100f, 0.9f, 0.100f, 0.1f, 0.144f, 0.9f, 0.144f)
+        val b = floatArrayOf(0.1f, 0.138f, 0.9f, 0.138f, 0.1f, 0.182f, 0.9f, 0.182f)
+        assertTrue(a[5] > b[1]) // they overlapped
+        assertTrue(Marks.tight(a)[5] < Marks.tight(b)[1])
+    }
+
+    @Test
+    fun tightQuadsFollowRotatedText() {
+        // Text running upwards (rotated 90 degrees): the quad's "height" runs along x.
+        val q = floatArrayOf(0.30f, 0.50f, 0.30f, 0.20f, 0.34f, 0.50f, 0.34f, 0.20f)
+        val t = Marks.tight(q)
+        assertEquals(0.304f, t[0], 1e-5f) // upper-left moved toward lower-left along x
+        assertEquals(0.3372f, t[4], 1e-5f)
+        for (i in listOf(1, 3, 5, 7)) assertEquals(q[i], t[i], 1e-6f) // y untouched
+    }
+
+    @Test
+    fun opacityOfUsesTheRecordedStrengthOrTheOldDefault() {
+        val old = mark("highlight", "#ffd600")
+        assertEquals(0.4f, Marks.opacityOf(old), 1e-6f) // a record from before opacity existed
+        assertEquals(0.65f, Marks.opacityOf(old.copy(opacity = 65)), 1e-6f)
+        assertEquals(1f, Marks.opacityOf(mark("underline", "#ff0000")), 1e-6f)
+        assertEquals(0.05f, Marks.opacityOf(old.copy(opacity = 1)), 1e-6f) // never fully invisible
+        assertEquals(65, Marks.defaultOpacity("highlight"))
+        assertEquals(100, Marks.defaultOpacity("squiggly"))
+        val back = Annotation.fromJsonText(old.copy(opacity = 65).toJsonText())
+        assertEquals(65, back.opacity)
+        assertEquals(0, Annotation.fromJsonText(old.toJsonText()).opacity)
+        assertFalse(old.toJsonText().contains("opacity"))
+    }
+
+    @Test
+    fun theDefaultPaletteHasTheStrongColoursAndEveryDefaultIsOnIt() {
+        assertTrue("#00ff00" in Marks.palette && "#00ffff" in Marks.palette && "#ff0000" in Marks.palette)
+        for (t in Marks.types) assertTrue(Marks.defaultColor(t) in Marks.palette, t)
+    }
+
+    @Test
+    fun colourListsKeepValidColoursNewestFirstAndToggle() {
+        assertEquals("#ff0000", Marks.hex(0xff0000))
+        assertEquals("#00000f", Marks.hex(0x00000f))
+        assertEquals("Cyan", Marks.colorName("#00FFFF"))
+        assertEquals("#123ABC", Marks.colorName("#123abc"))
+        assertEquals(listOf("#ff0000", "#00ff00"), Marks.colorList(" #FF0000 ,nonsense, #00ff00,#ff0000,#12"))
+        var recent = ""
+        recent = Marks.addRecentColor(recent, "#ff0000")
+        recent = Marks.addRecentColor(recent, "#00ff00")
+        recent = Marks.addRecentColor(recent, "#FF0000") // used again: moves to the front, no repeat
+        assertEquals("#ff0000,#00ff00", recent)
+        assertEquals(recent, Marks.addRecentColor(recent, "red")) // not a colour: unchanged
+        val many = (1..20).fold("") { acc, i -> Marks.addRecentColor(acc, Marks.hex(i * 1000)) }
+        assertEquals(12, Marks.colorList(many).size)
+        assertEquals(Marks.hex(20000), Marks.colorList(many).first())
+        var fav = Marks.toggleColor("", "#2979ff")
+        fav = Marks.toggleColor(fav, "#ff4081")
+        assertEquals("#2979ff,#ff4081", fav)
+        assertEquals("#ff4081", Marks.toggleColor(fav, "#2979FF")) // toggled off
+    }
 }
