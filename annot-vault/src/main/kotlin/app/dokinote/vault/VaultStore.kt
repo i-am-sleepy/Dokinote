@@ -4,6 +4,7 @@ import app.dokinote.annot.Annotation
 import app.dokinote.annot.DocRecord
 import app.dokinote.annot.Ids
 import app.dokinote.annot.Json
+import app.dokinote.annot.Merge
 import app.dokinote.annot.NoteMarkdown
 import app.dokinote.annot.NoteMarkdown.Outcome
 import app.dokinote.annot.TopicRecord
@@ -157,25 +158,31 @@ class VaultStore(val root: File) {
         val all = readAnnotations(withNote.id).associateBy { it.id }
         val outcomes = LinkedHashMap<String, Outcome>()
         val keptEdits = ArrayList<String>()
-        for ((topicId, group) in changed.groupBy { it.topic }) {
+        // A mark inside an extract is shown in that extract's block (see Merge): when one changes, the other is projected again.
+        val extra = Merge.affected(changed, all.values)
+        val quiet = extra.mapTo(HashSet()) { it.id }
+        for ((topicId, group) in (changed + extra).groupBy { it.topic }) {
             if (topicId.isEmpty()) {
                 val own = noteFile(withNote)
                 if (own == null) group.forEach { outcomes[it.id] = Outcome.UNCHANGED }
-                else project(own, { NoteMarkdown.newNote(withNote.title.ifBlank { pdfName }, withNote.id, pdfName) }, group, all, false, outcomes, keptEdits)
+                else project(own, { NoteMarkdown.newNote(withNote.title.ifBlank { pdfName }, withNote.id, pdfName) }, group, all, false, outcomes, keptEdits, quiet)
             } else {
                 val topic = readTopic(topicId)?.let { t -> if (t.file.isEmpty() && group.all { it.deleted }) t else ensureTopicNote(t) }
                 val file = topic?.file?.takeIf { it.isNotEmpty() }?.let { File(root, it) }
                 if (topic == null || file == null) group.forEach { outcomes[it.id] = Outcome.UNCHANGED }
-                else project(file, { NoteMarkdown.newTopicNote(topic.title, topic.id) }, group, all, true, outcomes, keptEdits)
+                else project(file, { NoteMarkdown.newTopicNote(topic.title, topic.id) }, group, all, true, outcomes, keptEdits, quiet)
             }
         }
         return Saved(noteFile(withNote), outcomes, withNote, keptEdits.toList())
     }
 
-    /** Applies [group] to one note file. [fresh] makes the text of a note that does not exist yet. */
+    /**
+     * Applies [group] to one note file. [fresh] makes the text of a note that does not exist yet. [quiet] are records that
+     * were not changed themselves, only projected again; a block of theirs the user edited is left alone without a report.
+     */
     private fun project(
         note: File, fresh: () -> String, group: List<Annotation>, all: Map<String, Annotation>, append: Boolean,
-        outcomes: MutableMap<String, Outcome>, keptEdits: MutableList<String>,
+        outcomes: MutableMap<String, Outcome>, keptEdits: MutableList<String>, quiet: Set<String> = emptySet(),
     ) {
         var attempt = 0
         while (true) {
@@ -186,6 +193,19 @@ class VaultStore(val root: File) {
                 when {
                     a.kind == "extract" && a.role == "item" && !a.deleted -> outcomes[a.id] = Outcome.UNCHANGED // shown inside its list
                     a.mark.isNotEmpty() && !a.inNote && !a.deleted -> outcomes[a.id] = Outcome.UNCHANGED // a mark kept out of the note
+                    a.mark.isNotEmpty() && !a.deleted && Merge.hostOf(a, all.values) != null -> {
+                        // Shown inside the extract that holds it: a block of its own, if it still has one, goes (unless edited).
+                        val block = NoteMarkdown.parseBlocks(text).firstOrNull { it.id == a.id }
+                        val removed = if (block == null) null else NoteMarkdown.remove(text, a.id)
+                        if (block == null) {
+                            outcomes[a.id] = Outcome.UNCHANGED
+                        } else if (removed == null) {
+                            if (a.id !in quiet) outcomes[a.id] = Outcome.CONFLICT
+                        } else {
+                            text = removed
+                            outcomes[a.id] = Outcome.REPLACED
+                        }
+                    }
                     a.deleted -> {
                         // Deleting is the user's explicit act, so a block they edited goes too; their edit is kept in history.
                         val block = NoteMarkdown.parseBlocks(text).firstOrNull { it.id == a.id }
@@ -201,10 +221,10 @@ class VaultStore(val root: File) {
                         }
                     }
                     else -> {
-                        val rendered = if (a.kind == "list") NoteMarkdown.renderList(a, all) else NoteMarkdown.renderExtract(a)
+                        val rendered = if (a.kind == "list") NoteMarkdown.renderList(a, all) else NoteMarkdown.renderExtract(a, all.values)
                         val u = NoteMarkdown.upsert(text, rendered, append)
                         text = u.text
-                        outcomes[a.id] = u.outcome
+                        if (!(u.outcome == Outcome.CONFLICT && a.id in quiet)) outcomes[a.id] = u.outcome
                     }
                 }
             }

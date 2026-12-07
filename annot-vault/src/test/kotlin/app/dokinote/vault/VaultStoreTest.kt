@@ -360,4 +360,78 @@ class VaultStoreTest {
         assertEquals(Outcome.UNCHANGED, del.outcomes[strike.id])
         assertTrue(File(root, "PDF Notes/My Book.md").readText().contains("==key idea=="))
     }
+
+    private fun mark(doc: String, page: Int, start: Int, text: String, type: String = "highlight") =
+        extract(doc, page, start, text).copy(mark = type, color = "#ffd600", pdf = "pending")
+
+    private fun noteOf(root: File) = File(root, "PDF Notes/My Book.md").readText()
+
+    private fun blocks(root: File) = NoteMarkdown.parseBlocks(noteOf(root)).map { it.id }
+
+    @Test
+    fun aHighlightInsideAnExtractedTextIsShownInsideItNotAsABlockOfItsOwn() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val host = extract(doc.id, 3, 100, "The quick brown fox jumps over the lazy dog")
+        val s1 = v.save(doc, "my.pdf", listOf(host))
+        val hl = mark(doc.id, 3, 110, "brown fox")
+        val s2 = v.save(s1.doc, "my.pdf", listOf(hl))
+        assertEquals(Outcome.UNCHANGED, s2.outcomes[hl.id])
+        assertEquals(listOf(host.id), blocks(root))
+        assertTrue(noteOf(root).contains("The quick ==brown fox== jumps over the lazy dog [p.3]"), noteOf(root))
+        // deleting the highlight takes it out of the text again
+        v.save(s2.doc, "my.pdf", Edits.delete(v.readAnnotations(doc.id), hl.id, "dev"))
+        assertEquals(listOf(host.id), blocks(root))
+        assertTrue(noteOf(root).contains("The quick brown fox jumps"), noteOf(root))
+        assertFalse(noteOf(root).contains("=="), noteOf(root))
+    }
+
+    @Test
+    fun extractingATextThatAlreadyHasAHighlightFoldsTheHighlightIn() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val hl = mark(doc.id, 3, 110, "brown fox")
+        val s1 = v.save(doc, "my.pdf", listOf(hl))
+        assertEquals(listOf(hl.id), blocks(root)) // alone it is a block of its own
+        val host = extract(doc.id, 3, 100, "The quick brown fox jumps over the lazy dog")
+        val s2 = v.save(s1.doc, "my.pdf", listOf(host))
+        assertEquals(listOf(host.id), blocks(root)) // its block is gone, the text shows it
+        assertTrue(noteOf(root).contains("The quick ==brown fox== jumps"), noteOf(root))
+        // deleting the extract brings the highlight back as a block of its own
+        v.save(s2.doc, "my.pdf", Edits.delete(v.readAnnotations(doc.id), host.id, "dev"))
+        assertEquals(listOf(hl.id), blocks(root))
+        assertTrue(noteOf(root).contains("==brown fox== [p.3]"), noteOf(root))
+    }
+
+    @Test
+    fun marksInsideListItemsAndOutsideAnyExtractBehave() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val item = extract(doc.id, 3, 100, "The quick brown fox", role = "item")
+        val list = Annotation(id = Ids.newId(), doc = doc.id, kind = "list", items = listOf(ListItem(item.id)), rev = Rev(1, "t", "dev"))
+        val s1 = v.save(doc, "my.pdf", listOf(item, list))
+        val inside = mark(doc.id, 3, 104, "quick", "underline")
+        val outside = mark(doc.id, 3, 300, "somewhere else")
+        v.save(s1.doc, "my.pdf", listOf(inside, outside))
+        assertEquals(listOf(list.id, outside.id), blocks(root))
+        assertTrue(noteOf(root).contains("- The <u>quick</u> brown fox [p.3]"), noteOf(root))
+        assertTrue(noteOf(root).contains("==somewhere else== [p.3]"), noteOf(root))
+    }
+
+    @Test
+    fun aBlockTheUserEditedIsLeftAloneWhenAMarkAppearsInsideIt() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val host = extract(doc.id, 3, 100, "The quick brown fox jumps over the lazy dog")
+        val s1 = v.save(doc, "my.pdf", listOf(host))
+        val f = File(root, "PDF Notes/My Book.md")
+        f.writeText(f.readText().replace("The quick", "My own words, quick"))
+        val s2 = v.save(s1.doc, "my.pdf", listOf(mark(doc.id, 3, 110, "brown fox")))
+        assertFalse(s2.outcomes.values.any { it == Outcome.CONFLICT }) // quiet: only the mark changed
+        assertTrue(noteOf(root).contains("My own words, quick brown fox"), noteOf(root))
+    }
 }

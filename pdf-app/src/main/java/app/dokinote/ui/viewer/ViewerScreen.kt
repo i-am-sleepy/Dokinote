@@ -53,6 +53,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import app.dokinote.annot.Annotation
 import app.dokinote.annot.Marks
+import app.dokinote.annot.Merge
 import app.dokinote.data.LiveMark
 import app.dokinote.data.LiveMirror
 import app.dokinote.data.LiveSnap
@@ -305,8 +306,10 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             val key = "$pg|${sel?.start}:${sel?.end}|${System.identityHashCode(notes.extracts)}|${System.identityHashCode(notes.lists)}|${notes.docId}"
             if (key != last) {
                 val marks = notes.extracts.filter { it.anchor!!.page - 1 == pg }.map { a ->
-                    val list = notes.lists.firstOrNull { l -> l.items.any { it.ref == a.id } }
-                    LiveMark(a.id, list?.id ?: a.id, notes.notePathOf(list ?: a).orEmpty(), a.role, a.anchor!!.quads)
+                    // A mark inside an extract has no block of its own: it points at the block of that extract.
+                    val block = Merge.blockOf(a, notes.extracts, notes.lists)
+                    val list = notes.lists.firstOrNull { it.id == block }
+                    LiveMark(a.id, block, notes.notePathOf(list ?: a).orEmpty(), a.role, a.anchor!!.quads)
                 }
                 val snap = LiveSnap(
                     notes.docId, model.ref.name.substringBeforeLast('.'), pages, pg,
@@ -588,10 +591,11 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                     if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
                         pickingVault = true
                     } else {
-                        val list = notes.lists.firstOrNull { l -> l.items.any { it.ref == a.id } }
+                        val block = Merge.blockOf(a, notes.extracts, notes.lists)
+                        val list = notes.lists.firstOrNull { it.id == block }
                         val topic = list?.topic ?: a.topic
                         noteTarget = topic.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
-                        noteFocus = list?.id ?: a.id
+                        noteFocus = block
                         noteOpen = true
                         passageIds = emptyList()
                     }

@@ -39,12 +39,18 @@ object NoteMarkdown {
     // ------------------------------------------------------------------ escaping
 
     /** Makes extracted text safe to put in Markdown: no accidental emphasis, tags, math, lists or comments. */
-    fun escape(text: String): String {
+    fun escape(text: String): String = escapeAt(text, true, ' ', ' ')
+
+    /**
+     * [escape] for a piece of a longer text: [atLineStart] is false when the piece continues a line (no list or quote
+     * escaping on its first line), [before] / [after] are the characters next to it.
+     */
+    private fun escapeAt(text: String, atLineStart: Boolean, before: Char, after: Char): String {
         val sb = StringBuilder(text.length + 8)
         for (i in text.indices) {
             val c = text[i]
-            val next = if (i + 1 < text.length) text[i + 1] else ' '
-            val prev = if (i > 0) text[i - 1] else ' '
+            val next = if (i + 1 < text.length) text[i + 1] else after
+            val prev = if (i > 0) text[i - 1] else before
             when {
                 c == '\\' || c == '*' || c == '_' || c == '`' || c == '[' || c == ']' || c == '<' || c == '$' || c == '~' || c == '|' ->
                     sb.append('\\').append(c)
@@ -54,9 +60,10 @@ object NoteMarkdown {
                 else -> sb.append(c)
             }
         }
-        return sb.toString().lines().joinToString("\n") { line ->
+        return sb.toString().lines().mapIndexed { n, line ->
             val t = line.trimStart()
             when {
+                n == 0 && !atLineStart -> line
                 t.startsWith(">") -> "\\$t"
                 t.startsWith("-") || t.startsWith("+") -> "\\$t"
                 else -> {
@@ -66,10 +73,56 @@ object NoteMarkdown {
                     else t
                 }
             }
-        }
+        }.joinToString("\n")
     }
 
     private fun oneLine(text: String) = text.replace(Regex("\\s+"), " ").trim()
+
+    private enum class Fit { RAW, TRIMMED, FLAT }
+
+    /**
+     * The text of [a] as Markdown: escaped, with the marks that lie inside it ([Merge.pieces] of [all]) shown as their
+     * Obsidian twin. [fit] is how the surrounding block wants it: as it is, trimmed, or on one line.
+     */
+    private fun textOf(a: Annotation, all: Collection<Annotation>, fit: Fit): String {
+        val text = a.anchor?.quote?.exact.orEmpty()
+        val pieces = if (all.isEmpty()) emptyList() else Merge.pieces(a, all)
+        if (pieces.isEmpty()) {
+            return when (fit) {
+                Fit.RAW -> escape(text)
+                Fit.TRIMMED -> escape(text.trim())
+                Fit.FLAT -> escape(oneLine(text))
+            }
+        }
+        val lead = text.length - text.trimStart().length
+        val body = text.trim()
+        val segs = ArrayList<Pair<String, String?>>()
+        var pos = 0
+        for (p in pieces) {
+            val from = (p.from - lead).coerceIn(pos, body.length)
+            val to = (p.to - lead).coerceIn(from, body.length)
+            if (to <= from) continue
+            if (from > pos) segs.add(body.substring(pos, from) to null)
+            segs.add(body.substring(from, to) to p.type)
+            pos = to
+        }
+        if (pos < body.length) segs.add(body.substring(pos) to null)
+        val ws = Regex("\\s+")
+        val sb = StringBuilder()
+        for ((i, seg) in segs.withIndex()) {
+            val type = seg.second
+            val t = if (fit == Fit.FLAT || type != null) seg.first.replace(ws, " ") else seg.first
+            if (type == null) {
+                val before = if (i > 0 && segs[i - 1].second == Marks.HIGHLIGHT) '=' else ' '
+                val after = if (i + 1 < segs.size && segs[i + 1].second == Marks.HIGHLIGHT) '=' else ' '
+                sb.append(escapeAt(t, i == 0 || segs[i - 1].first.endsWith('\n'), before, after))
+            } else {
+                val edge = if (type == Marks.HIGHLIGHT) '=' else ' '
+                sb.append(Marks.markdown(type, t) { escapeAt(it, false, edge, edge) })
+            }
+        }
+        return sb.toString()
+    }
 
     // ------------------------------------------------------------------ rendering
 
@@ -77,7 +130,8 @@ object NoteMarkdown {
 
     private fun blockId(a: Annotation) = "^dk-" + Ids.short(a.id)
 
-    fun renderExtract(a: Annotation): Rendered {
+    /** [all] are the document's records: marks inside this extract are shown in its text (see [Merge]). */
+    fun renderExtract(a: Annotation, all: Collection<Annotation> = emptyList()): Rendered {
         val anchor = a.anchor
         val text = anchor?.quote?.exact.orEmpty()
         val page = pageOf(a)
@@ -86,7 +140,7 @@ object NoteMarkdown {
         val body = when {
             role == "quote" -> {
                 val sb = StringBuilder("> [!quote] $link")
-                for (line in escape(text).lines()) sb.append(if (line.isBlank()) "\n>" else "\n> $line")
+                for (line in textOf(a, all, Fit.RAW).lines()) sb.append(if (line.isBlank()) "\n>" else "\n> $line")
                 if (a.note.isNotBlank()) {
                     sb.append("\n>")
                     for (line in a.note.trim().lines()) sb.append(if (line.isBlank()) "\n>" else "\n> $line")
@@ -96,12 +150,12 @@ object NoteMarkdown {
             }
             role.startsWith("heading:") -> {
                 val level = (role.substringAfter(':').toIntOrNull() ?: 2).coerceIn(1, 6)
-                val sb = StringBuilder("#".repeat(level)).append(' ').append(escape(oneLine(text))).append("\n").append(link)
+                val sb = StringBuilder("#".repeat(level)).append(' ').append(textOf(a, all, Fit.FLAT)).append("\n").append(link)
                 if (a.note.isNotBlank()) sb.append("\n\n").append(a.note.trim())
                 sb.toString()
             }
             else -> { // paragraph (and an item shown on its own); a mark carries the Markdown twin of its PDF mark
-                val shown = if (a.mark in Marks.types) Marks.markdown(a.mark, oneLine(text), ::escape) else escape(text.trim())
+                val shown = if (a.mark in Marks.types) Marks.markdown(a.mark, oneLine(text), ::escape) else textOf(a, all, Fit.TRIMMED)
                 val sb = StringBuilder(shown).append(' ').append(link)
                 if (a.note.isBlank()) sb.append(' ').append(blockId(a))
                 else sb.append("\n\n").append(a.note.trim()).append(' ').append(blockId(a))
@@ -134,7 +188,7 @@ object NoteMarkdown {
                 firstPage = anchor.page
                 firstOffset = anchor.start
             }
-            val text = if (src == null) "(source missing)" else escape(oneLine(anchor?.quote?.exact.orEmpty()))
+            val text = if (src == null) "(source missing)" else textOf(src, sources.values, Fit.FLAT)
             val id = "^dk-" + Ids.short(item.ref)
             val link = if (src != null) " [p.${pageOf(src)}](${link(src.doc, pageOf(src), src.id)})" else ""
             sb.append(indent).append(marker).append(text).append(link)
@@ -168,7 +222,7 @@ object NoteMarkdown {
                 firstOffset = anchor.start
             }
             if (n > 0) sb.append(sep)
-            sb.append(if (src == null) "(source missing)" else escape(oneLine(anchor?.quote?.exact.orEmpty())))
+            sb.append(if (src == null) "(source missing)" else textOf(src, sources.values, Fit.FLAT))
             if (n == 0 && src != null) sb.append(" [p.${pageOf(src)}](${link(src.doc, pageOf(src), src.id)})")
             if (item.note.isNotBlank()) sb.append(" (").append(item.note.trim().replace("\n", " ")).append(')')
             n++
