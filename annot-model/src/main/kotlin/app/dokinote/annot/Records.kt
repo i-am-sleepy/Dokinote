@@ -92,7 +92,7 @@ data class Annotation(
         sb.append('|').append(title).append('|').append(ordered).append('|').append(style).append('|').append(topic).append('|').append(deleted)
         for (i in items) sb.append('|').append(i.ref).append(':').append(i.level).append(':').append(i.note)
         anchor?.let { sb.append('|').append(it.page).append(':').append(it.start).append(':').append(it.end).append(':').append(it.quote.exact) }
-        if (mark.isNotEmpty()) sb.append("|mark:").append(mark).append(':').append(color)
+        if (mark.isNotEmpty()) sb.append("|mark:").append(mark).append(':').append(color).append(':').append(opacity)
         return Ids.sha1Hex(sb.toString())
     }
 

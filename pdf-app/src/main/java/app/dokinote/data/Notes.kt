@@ -358,6 +358,10 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     /** Deletes every extract and list of this PDF. */
     suspend fun clear(): Result<String> = change { all, by -> Edits.deleteAll(all, by) }
 
+    /** Changes the colour and / or strength (percent) of a mark; it is painted anew and written into the PDF again. */
+    suspend fun style(id: String, color: String? = null, opacity: Int? = null): Result<String> =
+        change { all, by -> Edits.style(all, id, by, color = color, opacity = opacity) }
+
     /** Changes the comment, and the role of a plain extract or the nesting level of a list item. Null keeps a field. */
     suspend fun edit(id: String, role: String? = null, note: String? = null, level: Int? = null): Result<String> =
         change { all, by -> Edits.edit(all, id, by, role = role, note = note, level = level) }

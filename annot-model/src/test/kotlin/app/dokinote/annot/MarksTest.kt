@@ -191,4 +191,28 @@ class MarksTest {
         assertEquals("#2979ff,#ff4081", fav)
         assertEquals("#ff4081", Marks.toggleColor(fav, "#2979FF")) // toggled off
     }
+
+    @Test
+    fun styleChangesColourAndStrengthAndWritesTheMarkAgain() {
+        val m = mark("highlight", "#ffd600", pdf = "written")
+        val all = listOf(m)
+        val out = Edits.style(all, m.id, "dev", "t2", color = "#00FFFF", opacity = 150).single()
+        assertEquals("#00ffff", out.color)
+        assertEquals(100, out.opacity) // clamped
+        assertEquals("pending", out.pdf)
+        assertEquals(m.rev.n + 1, out.rev.n)
+        // colour only keeps the strength, strength only keeps the colour
+        val c = Edits.style(listOf(m.copy(opacity = 65)), m.id, "dev", color = "#ff0000").single()
+        assertEquals(65, c.opacity)
+        val o = Edits.style(all, m.id, "dev", opacity = 2).single()
+        assertEquals("#ffd600", o.color)
+        assertEquals(5, o.opacity)
+        // nothing to change, a bad colour, a plain extract, a deleted mark
+        assertTrue(Edits.style(all, m.id, "dev", color = "#ffd600").isEmpty())
+        assertTrue(Edits.style(all, m.id, "dev", color = "yellow").isEmpty())
+        assertTrue(Edits.style(listOf(m.copy(mark = "")), m.id, "dev", color = "#ff0000").isEmpty())
+        assertTrue(Edits.style(listOf(m.copy(deleted = true)), m.id, "dev", color = "#ff0000").isEmpty())
+        // the strength is part of what the hash covers
+        assertFalse(m.contentHash() == out.copy(color = m.color).contentHash())
+    }
 }

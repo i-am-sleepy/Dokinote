@@ -58,6 +58,21 @@ object Edits {
         return listOf(a.copy(role = newRole, note = newNote, pdf = if (a.mark.isNotEmpty()) "pending" else a.pdf, rev = a.next(by, at)))
     }
 
+    /**
+     * Changes the colour (`#rrggbb`) and / or the strength (percent) of a mark. Null leaves a field alone; a colour that is
+     * not `#rrggbb` is ignored. The mark is written into the PDF again. Returns nothing when nothing would change.
+     */
+    fun style(
+        all: List<Annotation>, id: String, by: String, at: String = Ids.now(),
+        color: String? = null, opacity: Int? = null,
+    ): List<Annotation> {
+        val a = all.firstOrNull { it.id == id && !it.deleted && it.kind == "extract" && it.mark in Marks.types } ?: return emptyList()
+        val newColor = color?.trim()?.lowercase()?.takeIf { Marks.colorList(it).isNotEmpty() } ?: a.color
+        val newOpacity = opacity?.coerceIn(5, 100) ?: a.opacity
+        if (newColor == a.color && newOpacity == a.opacity) return emptyList()
+        return listOf(a.copy(color = newColor, opacity = newOpacity, pdf = "pending", rev = a.next(by, at)))
+    }
+
     /** Gives a list, line or flow a new title. Returns nothing when it is unchanged or [id] is not a live list. */
     fun rename(all: List<Annotation>, id: String, title: String, by: String, at: String = Ids.now()): List<Annotation> {
         val l = all.firstOrNull { it.id == id && it.kind == "list" && !it.deleted } ?: return emptyList()

@@ -137,14 +137,24 @@ private class HintPosition(private val side: HintSide, private val gap: Int) : P
     }
 }
 
-/** A nested window opens to the left of its button, vertically centred on it and kept on screen. */
-private class WindowPosition(private val gap: Int, private val margin: Int) : PopupPositionProvider {
+/**
+ * A nested window opens to the left of its button, vertically centred on it, or above it ([HintSide.ABOVE], horizontally
+ * centred), and is kept on screen.
+ */
+private class WindowPosition(private val side: HintSide, private val gap: Int, private val margin: Int) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
     ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
+        val maxY = (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin)
+        if (side == HintSide.ABOVE) {
+            return IntOffset(
+                (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(margin, maxX),
+                (anchorBounds.top - popupContentSize.height - gap).coerceIn(margin, maxY),
+            )
+        }
         val x = (anchorBounds.left - popupContentSize.width - gap).coerceAtLeast(margin)
-        val y = (anchorBounds.center.y - popupContentSize.height / 2)
-            .coerceIn(margin, (windowSize.height - popupContentSize.height - margin).coerceAtLeast(margin))
+        val y = (anchorBounds.center.y - popupContentSize.height / 2).coerceIn(margin, maxY)
         return IntOffset(x, y)
     }
 }
@@ -219,11 +229,11 @@ fun RibbonButton(
 
 /** A window that opens next to the ribbon button it is called from; a tap outside or Back closes it. */
 @Composable
-fun SideWindow(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+fun SideWindow(onDismiss: () -> Unit, side: HintSide = HintSide.LEFT, content: @Composable () -> Unit) {
     val gap = with(LocalDensity.current) { 12.dp.roundToPx() }
     val margin = with(LocalDensity.current) { 8.dp.roundToPx() }
     Popup(
-        popupPositionProvider = remember(gap, margin) { WindowPosition(gap, margin) },
+        popupPositionProvider = remember(side, gap, margin) { WindowPosition(side, gap, margin) },
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
@@ -249,7 +259,8 @@ fun WindowButton(
     RibbonButton(label = label, onClick = { shown = true }, modifier = modifier, selected = shown, hint = hint) {
         icon()
         if (shown) {
-            SideWindow(onDismiss = { shown = false }) { window { shown = false } }
+            // The window opens on the side the hint uses: left of a button on the right edge, above one at the bottom.
+            SideWindow(onDismiss = { shown = false }, side = hint) { window { shown = false } }
         }
     }
 }

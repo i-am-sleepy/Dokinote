@@ -1,10 +1,15 @@
 package app.dokinote.ui.viewer
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -13,14 +18,26 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dokinote.annot.Annotation
+import app.dokinote.annot.Marks
 import app.dokinote.data.DocNotes
+import app.dokinote.data.Prefs
 import app.dokinote.ui.Icons
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /**
  * What a tap on a dotted passage shows: a small card over the page (the passage stays lit and visible) with the quote,
@@ -38,6 +55,9 @@ fun PassageCard(
     onShowInNote: (Annotation) -> Unit,
     onDelete: (Annotation) -> Unit,
     onClose: () -> Unit,
+    prefs: Prefs,
+    /** Changes a mark's colour and / or strength (percent): null keeps that one. */
+    onStyle: (Annotation, String?, Int?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val a = passages.getOrNull(index) ?: return
@@ -74,11 +94,58 @@ fun PassageCard(
                     style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic, color = colors.onSurfaceVariant,
                 )
             }
+            if (list == null && a.mark in Marks.types) MarkStyleRow(a, prefs, onStyle)
             Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                 TextButton(onClick = { onEdit(a) }) { Text("Edit") }
                 TextButton(onClick = { onShowInNote(a) }) { Text("Show in note") }
                 TextButton(onClick = { onDelete(a) }) { Text("Delete", color = colors.error) }
             }
         }
+    }
+}
+
+/**
+ * The colour and strength of a mark, changed with the windows of the annotate ribbon. A colour is saved when it is chosen
+ * (the swatch follows the wheel meanwhile); a strength a moment after the slider stops, so dragging writes once.
+ */
+@Composable
+private fun MarkStyleRow(a: Annotation, prefs: Prefs, onStyle: (Annotation, String?, Int?) -> Unit) {
+    val recorded = (Marks.opacityOf(a) * 100f).roundToInt()
+    var color by remember(a.id, a.color) { mutableStateOf(a.color) }
+    var percent by remember(a.id, recorded) { mutableIntStateOf(recorded) }
+    LaunchedEffect(percent) {
+        if (percent != recorded) {
+            delay(450)
+            onStyle(a, null, percent)
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        WindowButton(
+            label = "Color picker",
+            hint = HintSide.ABOVE,
+            icon = {
+                Box(
+                    Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF000000.toInt() or Marks.rgb(color)))
+                        .border(1.dp, colors.onSurface.copy(alpha = 0.4f), CircleShape),
+                )
+            },
+        ) {
+            ColorWindow(
+                current = color,
+                recent = Marks.colorList(prefs.recentColors),
+                favorites = Marks.colorList(prefs.favoriteColors),
+                onPick = { color = it },
+                onCommit = { hex ->
+                    prefs.recentColors = Marks.addRecentColor(prefs.recentColors, hex)
+                    onStyle(a, hex, null)
+                },
+                onFavorite = { prefs.favoriteColors = Marks.toggleColor(prefs.favoriteColors, it) },
+            )
+        }
+        WindowButton(label = "Opacity", hint = HintSide.ABOVE, icon = { Icon(Icons.Opacity, null) }) {
+            OpacityWindow(hex = color, percent = percent, onChange = { percent = it })
+        }
+        Text("$percent %", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
     }
 }

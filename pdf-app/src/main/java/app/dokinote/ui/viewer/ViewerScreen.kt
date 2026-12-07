@@ -587,6 +587,14 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 index = passageAt.coerceIn(0, (passages.size - 1).coerceAtLeast(0)),
                 onIndex = { passageAt = it },
                 onEdit = { editingPassage = it },
+                prefs = prefs,
+                onStyle = { a, color, opacity ->
+                    scope.launch {
+                        notes.style(a.id, color, opacity).onFailure { e ->
+                            Toast.makeText(context, "Could not change the mark: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
                 onShowInNote = { a ->
                     if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
                         pickingVault = true
