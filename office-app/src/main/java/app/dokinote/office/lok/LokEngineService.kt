@@ -131,8 +131,9 @@ class LokEngineService : Service() {
             big = shmB.mapReadWrite()
             val off = LokInit.ensure(this)
             val pf = ZipPreflight.prepare(File(path), File(cacheDir, "repaired"))
+            val fx = DocxFixups.prepare(pf.file, File(cacheDir, "repaired"))
             val t0 = System.nanoTime()
-            val loaded = off.documentLoad(pf.file.absolutePath)
+            val loaded = off.documentLoad(fx.file.absolutePath)
             if (loaded == null) {
                 out.putBoolean("ok", false)
                 out.putString("error", "LibreOffice could not load this file: " + off.getError())
@@ -149,6 +150,7 @@ class LokEngineService : Service() {
                 out.putLong("h", loaded.getDocumentHeight())
                 out.putDouble("loadMs", (System.nanoTime() - t0) / 1_000_000.0)
                 out.putBoolean("repaired", pf.repaired)
+                out.putBoolean("trailingBreakRemoved", fx.changed)
             }
             File(cacheDir, "repaired").deleteRecursively()
         } catch (t: Throwable) {
