@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -220,6 +221,7 @@ private val ribbonShape = RoundedCornerShape(24.dp)
  * close. Minimised, only the hand and the maximise button stay. [padBottom] adds the system bar inset when no bottom bar
  * sits below the ribbon.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrushBottomRibbon(state: BrushState, padBottom: Boolean, onClose: () -> Unit) {
     val inset = if (padBottom) {
