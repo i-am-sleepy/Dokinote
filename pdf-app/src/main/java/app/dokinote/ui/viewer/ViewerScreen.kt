@@ -1,5 +1,6 @@
 package app.dokinote.ui.viewer
 
+import android.graphics.RectF
 import android.app.Activity
 import android.content.Context
 import android.content.ClipData
@@ -36,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -136,6 +138,9 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     var bottomHeight by remember { mutableIntStateOf(0) }
     var linkToOpen by remember { mutableStateOf<String?>(null) }
     var selecting by remember { mutableStateOf(false) }
+    // Where the selected text is on screen (null while a handle is dragged); the menu beside it follows.
+    val selBox = remember { mutableStateOf<RectF?>(null) }
+    val boxShown by remember { derivedStateOf { selBox.value != null } }
     val search = remember { SearchState() }
 
     // Notes: extracts of this document, the vault folder, and the Extract sheet.
@@ -151,7 +156,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     val markIds = remember(tappable) { tappable.groupBy({ it.anchor!!.page - 1 }, { it.id }) }
     val markup = remember(notes.extracts) {
         notes.extracts.filter { it.mark in Marks.types }
-            .groupBy({ it.anchor!!.page - 1 }, { DocumentView.MarkDraw(it.mark, Marks.rgb(it.color), Marks.tight(it.anchor!!.quads), Marks.opacityOf(it)) })
+            .groupBy({ it.anchor!!.page - 1 }, { DocumentView.MarkDraw(it.mark, Marks.rgb(it.color), Marks.tight(it.anchor!!.quads), Marks.opacityOf(it), it.id) })
     }
     val quiet = remember(notes.extracts) { notes.extracts.filter { it.mark in Marks.types }.mapTo(HashSet<String>()) { it.id } }
     // Tap on a dotted passage: a card over the page with its text and actions (the passage stays lit).
@@ -348,6 +353,36 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
     }
 
+    // Marks from the menu beside a selection: saved like a brush stroke (same colours, same note), shown dotted until saved.
+    fun markSelection(kind: BrushKind) {
+        val type = kind.markType ?: return
+        val data = view?.currentSelection() ?: return
+        if (!notes.enabled) {
+            Toast.makeText(context, "Notes are switched off for this PDF", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
+            pickingVault = true
+            return
+        }
+        val wanted = if (brush.on) brush.target else prefs.lastTopic
+        val target = wanted.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
+        view?.markPending(data)
+        splashes.trySend(Splash(data, kind, 0, 0, false, false, false, target, type, brush.colorFor(type), brush.opacityFor(type)))
+        view?.clearSelection()
+    }
+
+    // The handles of a tapped mark were dragged: save its new extent. On failure the handles go back to the recorded one.
+    var resync by remember { mutableIntStateOf(0) }
+    fun resizeMark(id: String, sel: SelectionData) {
+        scope.launch {
+            notes.resize(id, sel).onFailure { e ->
+                Toast.makeText(context, "Could not change the mark: ${e.message}", Toast.LENGTH_LONG).show()
+                resync++
+            }
+        }
+    }
+
     // Page by page from the current one, wrapping around; results appear as they are found.
     LaunchedEffect(search.open, search.query) {
         search.hits = emptyList()
@@ -442,6 +477,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                     }
                     v.onTap = { point, x, y, hits -> tapped(v, point, x, y, hits) }
                     v.onSelectionChanged = { selecting = it }
+                    v.onSelectionBox = { selBox.value = it }
                     v.onBrush = { data -> splashes.trySend(brush.splash(data)) }
                     v.scrollMode = prefs.scrollMode
                     v.setDocument(session, DocPosition(model.page, model.offset))
@@ -460,6 +496,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 v.setHighlights(grouped, search.active)
                 v.setExtractions(marks, markIds, quiet)
                 v.setMarkup(markup)
+                v.onMarkResize = { id, sel -> resizeMark(id, sel) }
                 v.brushing = brush.painting && !search.open && !selecting
                 v.brushInset = stackHeight.toFloat()
             },
@@ -556,19 +593,20 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             }
         }
 
-        AnimatedVisibility(
-            visible = selecting,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
-            SelectionBar(
+        if (selecting && boxShown && extractSel == null) {
+            SelectionPopup(
+                box = selBox,
+                topInset = topHeight,
+                bottomInset = bottomHeight,
                 canExtract = notes.enabled,
-                onCopy = { copySelection() },
+                onCopy = {
+                    copySelection()
+                    view?.clearSelection()
+                },
                 onExtract = { startExtract() },
                 onParagraph = { view?.selectParagraph() },
                 onPage = { view?.selectWholePage() },
-                onClose = { view?.clearSelection() },
+                onMark = { markSelection(it) },
             )
         }
 
@@ -702,6 +740,17 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         view?.pick((a?.page ?: 1) - 1, a?.quads)
     }
     LaunchedEffect(selecting) { if (selecting) passageIds = emptyList() }
+    // A mark whose card is open shows handles at its ends: dragging them changes what it covers.
+    val shown = passages.getOrNull(passageAt.coerceIn(0, (passages.size - 1).coerceAtLeast(0)))
+    val shownAnchor = shown?.anchor
+    LaunchedEffect(shown?.id, shownAnchor?.start, shownAnchor?.end, selecting, view, resync) {
+        val v = view ?: return@LaunchedEffect
+        if (shown != null && shown.mark in Marks.types && shownAnchor != null && !selecting) {
+            v.editMark(shown.id, shownAnchor.page - 1, shownAnchor.start, shownAnchor.end)
+        } else {
+            v.endMarkEdit()
+        }
+    }
     deletingPassage?.let { a ->
         ConfirmDialog(
             "Delete this extract?", a.anchor?.quote?.exact.orEmpty(),

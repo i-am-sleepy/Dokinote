@@ -25,6 +25,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
+import app.dokinote.annot.Marks
 import app.dokinote.annot.PageText
 import app.dokinote.annot.TextSpan
 import app.dokinote.data.PageTheme
@@ -563,7 +564,7 @@ class DocumentView(context: Context) : View(context) {
             canvas.drawPath(path, activeHitPaint)
         }
         val pk = picked
-        if (pk != null && pk.page == f.page) {
+        if (pk != null && pk.page == f.page && !editing) {
             quadPath(pk.quads, f)
             canvas.drawPath(path, activeHitPaint)
         }
@@ -572,7 +573,7 @@ class DocumentView(context: Context) : View(context) {
             canvas.drawPath(path, if (hit === activeHit) activeHitPaint else hitPaint)
         }
         val s = sel
-        if (s != null && s.page == f.page) {
+        if (s != null && s.page == f.page && !editing) {
             quadPath(s.quads, f)
             canvas.drawPath(path, selPaint)
         }
@@ -586,22 +587,25 @@ class DocumentView(context: Context) : View(context) {
     private fun drawMarkup(canvas: Canvas, f: Frame) {
         val list = markup[f.page] ?: return
         val night = pageTheme == PageTheme.NIGHT
+        val live = sel?.takeIf { editing && it.page == f.page }
         for (m in list) {
             val solid = 0xFF000000.toInt() or m.rgb
+            // The mark whose ends are being dragged follows the handles.
+            val quads = if (live != null && m.id == editId) Marks.tight(live.quads) else m.quads
             if (m.type == "highlight") {
                 markFill.color = solid
                 markFill.alpha = (m.alpha * (if (night) 1.1f else 1f) * 255f).toInt().coerceIn(13, 255)
                 // BlendMode.MULTIPLY, not PorterDuff.MULTIPLY: that one is [Sa*Da, Sc*Dc] and darkens the page under a see-through colour.
                 markFill.blendMode = if (night) BlendMode.SRC_OVER else BlendMode.MULTIPLY
-                quadPath(m.quads, f)
+                quadPath(quads, f)
                 canvas.drawPath(path, markFill)
                 continue
             }
             markLine.color = solid
             markLine.alpha = (m.alpha * 255f).toInt().coerceIn(13, 255)
             var k = 0
-            while (k + 7 < m.quads.size) {
-                val q = m.quads
+            while (k + 7 < quads.size) {
+                val q = quads
                 val ulx = f.left + q[k] * f.width
                 val uly = f.top + q[k + 1] * f.height
                 val urx = f.left + q[k + 2] * f.width
@@ -716,6 +720,7 @@ class DocumentView(context: Context) : View(context) {
             s.renderer.submit(ArrayList(jobs.values))
         }
         drawHandles(canvas, visible)
+        reportBox(visible)
         drawTrail(canvas)
         drawThumb(canvas)
     }
@@ -942,7 +947,7 @@ class DocumentView(context: Context) : View(context) {
 
     private fun tap(x: Float, y: Float) {
         if (stoppedFling || width == 0) return
-        if (sel != null) {
+        if (sel != null && !editing) {
             clearSelection()
             return
         }
@@ -1162,6 +1167,12 @@ class DocumentView(context: Context) : View(context) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, PageText>?): Boolean = size > 6
     }
     private var sel: Sel? = null
+
+    /** True while [sel] is the extent of a mark whose ends are being dragged: handles, no selection menu. */
+    private var editing = false
+    private var editId = ""
+    private var editStart = 0
+    private var editEnd = 0
     private var press = Press.NONE
     private var longPressed = false
     private var touching = false
@@ -1207,18 +1218,114 @@ class DocumentView(context: Context) : View(context) {
         press = Press.NONE
         removeCallbacks(autoScroll)
         if (sel != null) {
+            val was = !editing
             sel = null
-            onSelectionChanged(false)
+            editing = false
+            editId = ""
+            if (was) onSelectionChanged(false)
         }
     }
 
     fun clearSelection() {
         if (sel == null) return
+        val was = !editing
+        sel = null
+        editing = false
+        editId = ""
+        press = Press.NONE
+        removeCallbacks(autoScroll)
+        if (was) onSelectionChanged(false)
+        invalidate()
+    }
+
+    // ---------------------------------------------------------------- resizing a mark
+
+    /** Called when the handles of a mark were let go at a new extent: the mark's id and what it now covers. */
+    var onMarkResize: (String, SelectionData) -> Unit = { _, _ -> }
+
+    /**
+     * Shows the handles of the mark [id] at its recorded extent ([start], [end]: offsets into the text of [page], 0-based), so
+     * that its ends can be dragged. Does nothing while a text is selected, while brushing, or while a handle is held.
+     */
+    fun editMark(id: String, page: Int, start: Int, end: Int) {
+        if (brushing || (sel != null && !editing) || press != Press.NONE) return
+        val cur = sel
+        if (editing && editId == id && cur != null && cur.page == page && cur.start == start && cur.end == end) return
+        withText(page) { t ->
+            if (brushing || (sel != null && !editing) || press != Press.NONE) return@withText
+            if (start < 0 || end > t.length || start >= end) {
+                endMarkEdit()
+                return@withText
+            }
+            sel = Sel(page, t, start, end)
+            editing = true
+            editId = id
+            editStart = start
+            editEnd = end
+            invalidate()
+        }
+    }
+
+    /** Takes the handles away (the card of the mark closed). Leaves a real selection alone. */
+    fun endMarkEdit() {
+        if (!editing) return
+        editing = false
+        editId = ""
         sel = null
         press = Press.NONE
         removeCallbacks(autoScroll)
-        onSelectionChanged(false)
         invalidate()
+    }
+
+    /** A handle was let go: hand the new extent over (or put the old one back when the touch was cancelled). */
+    private fun finishResize(commit: Boolean) {
+        val s = sel ?: return
+        if (!commit || (s.start == editStart && s.end == editEnd)) {
+            s.set(editStart, editEnd)
+            return
+        }
+        val data = currentSelection()
+        if (data == null) {
+            s.set(editStart, editEnd)
+            return
+        }
+        editStart = s.start
+        editEnd = s.end
+        onMarkResize(editId, data)
+    }
+
+    // ---------------------------------------------------------------- where the selection is (for the menu beside it)
+
+    /** The screen box of the selected text, or null when nothing is selected, a handle is being dragged, or it is off screen. */
+    var onSelectionBox: (RectF?) -> Unit = {}
+    private var boxReported: RectF? = null
+
+    private fun reportBox(visible: List<Frame>) {
+        val s = sel
+        var box: RectF? = null
+        if (s != null && !editing && press == Press.NONE && s.quads.size >= 8) {
+            val f = visible.firstOrNull { it.page == s.page }
+            if (f != null) {
+                var l = Float.MAX_VALUE
+                var t = Float.MAX_VALUE
+                var r = -Float.MAX_VALUE
+                var b = -Float.MAX_VALUE
+                var k = 0
+                while (k + 1 < s.quads.size) {
+                    l = min(l, s.quads[k])
+                    r = max(r, s.quads[k])
+                    t = min(t, s.quads[k + 1])
+                    b = max(b, s.quads[k + 1])
+                    k += 2
+                }
+                val rect = RectF(f.left + l * f.width, f.top + t * f.height, f.left + r * f.width, f.top + b * f.height)
+                if (rect.bottom > 0f && rect.top < height) box = rect
+            }
+        }
+        if (box != boxReported) {
+            boxReported = box
+            onSelectionBox(box)
+        }
     }
 
     // ---------------------------------------------------------------- brush mode
@@ -1271,6 +1378,12 @@ class DocumentView(context: Context) : View(context) {
         if (pending.remove(data)) invalidate()
     }
 
+    /** Shows [data] as a provisional mark until [brushDone]: a selection was marked from the menu beside it. */
+    fun markPending(data: SelectionData) {
+        pending.add(data)
+        invalidate()
+    }
+
     private fun handleBrush(e: MotionEvent): Boolean {
         if (!brushing || brushReplay) return false
         when (e.actionMasked) {
@@ -1320,6 +1433,7 @@ class DocumentView(context: Context) : View(context) {
                 if (hypot(e.x - brushX, e.y - brushY) < slop * 1.5f) return true
                 val w = brushWord ?: return true
                 brushText = null
+                editing = false
                 sel = Sel(brushPage, t, w.start, w.end)
                 anchorWord = w
                 press = Press.WORDS
@@ -1370,6 +1484,7 @@ class DocumentView(context: Context) : View(context) {
         }
         if (sel != null) {
             sel = null
+            editing = false
             invalidate()
         }
     }
@@ -1494,7 +1609,7 @@ class DocumentView(context: Context) : View(context) {
     }
 
     /** A mark to paint: [type] is highlight | underline | strike | squiggly, [rgb] 0xRRGGBB. */
-    class MarkDraw(val type: String, val rgb: Int, val quads: FloatArray, val alpha: Float = 0.4f)
+    class MarkDraw(val type: String, val rgb: Int, val quads: FloatArray, val alpha: Float = 0.4f, val id: String = "")
 
     /** The marks to paint, by 0-based page. */
     fun setMarkup(byPage: Map<Int, List<MarkDraw>>) {
@@ -1551,7 +1666,9 @@ class DocumentView(context: Context) : View(context) {
             val i = t.charNear(u, v, slack / f.width, slack / f.height)
             val w = if (i >= 0) t.wordAt(i) else null
             if (w == null) return@withText
-            val had = sel != null
+            val had = sel != null && !editing
+            editing = false
+            editId = ""
             sel = Sel(f.page, t, w.start, w.end)
             anchorWord = w
             if (touching) {
@@ -1650,6 +1767,7 @@ class DocumentView(context: Context) : View(context) {
                 if (press == Press.NONE) return false
                 val viaLongPress = longPressed
                 val stroke = brushStroke
+                val resizing = editing && press != Press.WORDS
                 press = Press.NONE
                 longPressed = false
                 removeCallbacks(autoScroll)
@@ -1659,6 +1777,7 @@ class DocumentView(context: Context) : View(context) {
                 }
                 // After a long press the gesture detector is still waiting for the end of that touch.
                 if (viaLongPress) gestures.onTouchEvent(e)
+                if (resizing) finishResize(e.actionMasked == MotionEvent.ACTION_UP)
                 invalidate()
                 return true
             }

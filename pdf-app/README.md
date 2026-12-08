@@ -29,9 +29,9 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 | `data/Recents` | Recently opened + reading position (`recents.json`). |
 | `data/Thumbnails` | Cover loader: memory + disk cache, 2 threads, crash guard. |
 | `data/DocActions` | Resolve incoming Uris, share (FileProvider), print. |
-| `ui/viewer/DocumentView.kt` | The document surface (custom View): continuous + paged layout, tiles, pinch/double-tap/fling, scroll handle, search highlights, text selection (section "text selection": long-press, handles, auto-scroll; API `selectedText`, `selectParagraph`, `selectWholePage`, `clearSelection`, `onSelectionChanged`). Frames (page rectangles on screen) are the one abstraction draw and taps use. |
+| `ui/viewer/DocumentView.kt` | The document surface (custom View): continuous + paged layout, tiles, pinch/double-tap/fling, scroll handle, search highlights, text selection (section "text selection": long-press, handles, auto-scroll; API `selectedText`, `selectParagraph`, `selectWholePage`, `clearSelection`, `onSelectionChanged`, `onSelectionBox` for the menu beside it). Mark handles: `editMark` / `endMarkEdit` reuse the selection and its handles for the tapped mark, `onMarkResize` reports the new extent. Frames (page rectangles on screen) are the one abstraction draw and taps use. |
 | `ui/viewer/ViewerScreen.kt` | Compose chrome around it: bars, immersive mode, search, links, sheets, brush mode wiring (`BrushState`, `openBrush(family)`, bottom ribbon in the bottom stack, side ribbon on the right edge centred above it, `splashes` channel saved in order). |
-| `ui/viewer/ViewerPanels.kt` | Bars, selection bar, contents sheet, options sheet, dialogs, password/failed panes. |
+| `ui/viewer/ViewerPanels.kt` | Bars, `SelectionPopup` (icon menu beside a selection: copy, extract, paragraph, page, four marks), contents sheet, options sheet, dialogs, password/failed panes. |
 | `ui/home/*` | Home (search, continue reading, folders, all PDFs), folder browser, file rows/cards/actions. |
 | `ui/theme/Theme.kt` | Material 3: wallpaper or custom accent hue, light/dark/true black. |
 | `ui/Icons.kt` | Icons from Material Symbols path data (add by copying the SVG `d`). |

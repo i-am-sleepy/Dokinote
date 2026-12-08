@@ -474,4 +474,42 @@ class VaultStoreTest {
         assertEquals(listOf(host.id), blocks(root))
         assertTrue(noteOf(root).contains("The quick brown fox jumps"), noteOf(root))
     }
+
+    private fun reanchor(a: Annotation, start: Int, end: Int, text: String) =
+        a.copy(anchor = Anchor(a.anchor!!.page, a.anchor!!.quads, Quote(text), start, end), pdf = "pending", rev = Rev(a.rev.n + 1, "t", "dev"))
+
+    @Test
+    fun dragginAMarkOutOfItsExtractGivesItABlockAndTakesItOutOfTheText() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val host = extract(doc.id, 3, 100, "The quick brown fox jumps over the lazy dog")
+        val hl = mark(doc.id, 3, 110, "brown fox")
+        val s1 = v.save(doc, "my.pdf", listOf(host, hl))
+        assertTrue(noteOf(root).contains("The quick ==brown fox== jumps"), noteOf(root))
+        assertEquals(listOf(host.id), blocks(root))
+        // the end handle is dragged past the end of the extract
+        val s2 = v.save(s1.doc, "my.pdf", listOf(reanchor(hl, 110, 160, "brown fox jumps over the lazy dog and more")))
+        assertTrue(noteOf(root).contains("The quick brown fox jumps over the lazy dog"), noteOf(root))
+        assertFalse(noteOf(root).contains("==brown fox=="), noteOf(root))
+        assertEquals(setOf(host.id, hl.id), blocks(root).toSet())
+        // and back inside: the text shows it again and the block goes
+        val back = reanchor(v.readAnnotations(doc.id).first { it.id == hl.id }, 110, 119, "brown fox")
+        v.save(s2.doc, "my.pdf", listOf(back))
+        assertTrue(noteOf(root).contains("The quick ==brown fox== jumps"), noteOf(root))
+        assertEquals(listOf(host.id), blocks(root))
+    }
+
+    @Test
+    fun dragginAnEndOfAStandaloneMarkRewritesItsBlock() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val hl = mark(doc.id, 3, 300, "somewhere else")
+        val s1 = v.save(doc, "my.pdf", listOf(hl))
+        v.save(s1.doc, "my.pdf", listOf(reanchor(hl, 300, 322, "somewhere else entirely")))
+        assertTrue(noteOf(root).contains("==somewhere else entirely=="), noteOf(root))
+        assertFalse(noteOf(root).contains("==somewhere else=="), noteOf(root))
+        assertEquals(listOf(hl.id), blocks(root))
+    }
 }

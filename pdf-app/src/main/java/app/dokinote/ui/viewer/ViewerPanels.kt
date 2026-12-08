@@ -1,5 +1,6 @@
 package app.dokinote.ui.viewer
 
+import android.graphics.RectF
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,7 +64,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -452,32 +456,61 @@ fun FailedPane(name: String, message: String, onBack: () -> Unit) = Pane(onBack)
     }
 }
 
-/** Actions for the selected text, shown in place of the bottom bar. */
+/**
+ * The menu beside a text selection: copy, extract, widen to the paragraph or the page, and the four marks (made at once, with
+ * the colour and strength of the Annotate ribbon). It floats above the selection, below it when there is no room above, and
+ * follows it while the page scrolls; [box] is the selection's rectangle on screen (null while a handle is dragged).
+ */
 @Composable
-fun SelectionBar(
-    onCopy: () -> Unit, onExtract: () -> Unit, onParagraph: () -> Unit, onPage: () -> Unit, onClose: () -> Unit,
-    canExtract: Boolean = true,
+fun SelectionPopup(
+    box: State<RectF?>, topInset: Int, bottomInset: Int, canExtract: Boolean,
+    onCopy: () -> Unit, onExtract: () -> Unit, onParagraph: () -> Unit, onPage: () -> Unit, onMark: (BrushKind) -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.inverseSurface,
-        tonalElevation = 6.dp,
-        shadowElevation = 6.dp,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-    ) {
-        val on = MaterialTheme.colorScheme.inverseOnSurface
-        Column(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Select", color = on.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
-                TextButton(onClick = onParagraph) { Text("Paragraph", color = on) }
-                TextButton(onClick = onPage) { Text("Whole page", color = on) }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onCopy) { Text("Copy", color = on) }
-                if (canExtract) {
-                    TextButton(onClick = onExtract) { Text("Extract to notes", color = MaterialTheme.colorScheme.inversePrimary) }
+    val density = LocalDensity.current
+    val gap = with(density) { 10.dp.roundToPx() }
+    val hang = with(density) { 34.dp.roundToPx() } // the handles hang below the last line
+    val margin = with(density) { 8.dp.roundToPx() }
+    Layout(
+        content = {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 8.dp,
+            ) {
+                Column(Modifier.padding(4.dp)) {
+                    Row {
+                        RibbonButton("Copy", onCopy) { Icon(Icons.ContentCopy, null) }
+                        RibbonButton("Extract to notes", onExtract, enabled = canExtract) { Icon(Icons.EditNote, null) }
+                        RibbonButton("Select paragraph", onParagraph) { Icon(Icons.Subject, null) }
+                        RibbonButton("Select whole page", onPage) { Icon(Icons.Description, null) }
+                    }
+                    Row {
+                        for (k in listOf(BrushKind.HIGHLIGHT, BrushKind.UNDERLINE, BrushKind.SQUIGGLY, BrushKind.STRIKE)) {
+                            val icon = k.icon ?: continue
+                            RibbonButton(k.label, { onMark(k) }, enabled = canExtract) { Icon(icon, null) }
+                        }
+                    }
                 }
-                TextButton(onClick = onClose) { Text("Done", color = on) }
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) { measurables, constraints ->
+        val panel = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val b = box.value
+            if (b != null) {
+                val x = (((b.left + b.right) / 2f).roundToInt() - panel.width / 2)
+                    .coerceIn(margin, (constraints.maxWidth - panel.width - margin).coerceAtLeast(margin))
+                val top = topInset + margin
+                val above = b.top.roundToInt() - panel.height - gap
+                val below = b.bottom.roundToInt() + hang
+                val y = when {
+                    above >= top -> above
+                    below + panel.height <= constraints.maxHeight - bottomInset - margin -> below
+                    else -> top // a selection that fills the screen: the menu sits at the top
+                }
+                panel.place(x, y)
             }
         }
     }

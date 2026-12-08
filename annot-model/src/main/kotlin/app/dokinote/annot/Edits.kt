@@ -82,6 +82,19 @@ object Edits {
         return listOf(a.copy(mark = newType, color = newColor, opacity = newOpacity, inNote = newInNote, pdf = "pending", rev = a.next(by, at)))
     }
 
+    /**
+     * Moves the ends of a mark: [anchor] is its new extent on the same page (a handle was dragged). Type, colour, strength
+     * and comment stay; the mark is written into the PDF again. Returns nothing when the extent is unchanged, the new text is
+     * blank, the page differs, or [id] is not a live mark.
+     */
+    fun resize(all: List<Annotation>, id: String, by: String, at: String = Ids.now(), anchor: Anchor): List<Annotation> {
+        val a = all.firstOrNull { it.id == id && !it.deleted && it.kind == "extract" && it.mark in Marks.types } ?: return emptyList()
+        val old = a.anchor ?: return emptyList()
+        if (anchor.page != old.page || anchor.quote.exact.isBlank() || anchor.quads.size < 8) return emptyList()
+        if (anchor.start == old.start && anchor.end == old.end) return emptyList()
+        return listOf(a.copy(anchor = anchor, pdf = "pending", rev = a.next(by, at)))
+    }
+
     /** Gives a list, line or flow a new title. Returns nothing when it is unchanged or [id] is not a live list. */
     fun rename(all: List<Annotation>, id: String, title: String, by: String, at: String = Ids.now()): List<Annotation> {
         val l = all.firstOrNull { it.id == id && it.kind == "list" && !it.deleted } ?: return emptyList()

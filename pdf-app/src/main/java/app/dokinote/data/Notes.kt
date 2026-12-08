@@ -367,6 +367,12 @@ class DocNotes(private val session: DocSession, private val name: String, privat
             Edits.style(all, id, by, color = color, opacity = opacity, type = type, inNote = type?.let { Marks.inNoteByDefault(it) || prefs.strikeInNotes })
         }
 
+    /** Moves the ends of a mark (its handles were dragged on the page): [sel] is the new extent. */
+    suspend fun resize(id: String, sel: SelectionData): Result<String> =
+        change { all, by ->
+            Edits.resize(all, id, by, anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix), sel.start, sel.end))
+        }
+
     /** Changes the comment, and the role of a plain extract or the nesting level of a list item. Null keeps a field. */
     suspend fun edit(id: String, role: String? = null, note: String? = null, level: Int? = null): Result<String> =
         change { all, by -> Edits.edit(all, id, by, role = role, note = note, level = level) }

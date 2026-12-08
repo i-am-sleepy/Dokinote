@@ -235,4 +235,27 @@ class MarksTest {
         assertTrue(Edits.style(listOf(m), m.id, "dev", type = "highlight").isEmpty())
         assertTrue(Edits.style(listOf(m), m.id, "dev", type = "ink").isEmpty())
     }
+
+    @Test
+    fun resizingAMarkMovesItsEndsAndKeepsTheRest() {
+        val m = mark("underline", "#00ffff", "the key idea", note = "why", pdf = "written").copy(opacity = 80)
+        val q = floatArrayOf(0.1f, 0.1f, 0.4f, 0.1f, 0.1f, 0.12f, 0.4f, 0.12f)
+        val wider = Anchor(3, q, Quote("the key idea of the book", "a ", " b"), 10, 34)
+        val r = Edits.resize(listOf(m), m.id, "dev", anchor = wider).single()
+        assertEquals(10, r.anchor!!.start)
+        assertEquals(34, r.anchor!!.end)
+        assertEquals("the key idea of the book", r.anchor!!.quote.exact)
+        assertEquals("underline", r.mark)
+        assertEquals("#00ffff", r.color)
+        assertEquals(80, r.opacity)
+        assertEquals("why", r.note)
+        assertEquals("pending", r.pdf) // written into the PDF again
+        assertEquals(2, r.rev.n)
+        // nothing to do: same extent, another page, blank text, a deleted or plain record
+        assertTrue(Edits.resize(listOf(m), m.id, "dev", anchor = Anchor(3, q, Quote("x"), 10, 22)).isEmpty())
+        assertTrue(Edits.resize(listOf(m), m.id, "dev", anchor = Anchor(4, q, Quote("x"), 10, 34)).isEmpty())
+        assertTrue(Edits.resize(listOf(m), m.id, "dev", anchor = Anchor(3, q, Quote("  "), 10, 34)).isEmpty())
+        assertTrue(Edits.resize(listOf(m.copy(deleted = true)), m.id, "dev", anchor = wider).isEmpty())
+        assertTrue(Edits.resize(listOf(m.copy(mark = "")), m.id, "dev", anchor = wider).isEmpty())
+    }
 }

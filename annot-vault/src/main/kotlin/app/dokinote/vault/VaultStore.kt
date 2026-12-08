@@ -154,12 +154,20 @@ class VaultStore(val root: File) {
         // A PDF whose first extracts all go to topic notes has no own note, so its record must be written here: without it
         // the PDF is not found again (fingerprint) and links from the notes cannot open it.
         if (!docFile(withNote.id).isFile) writeDoc(withNote)
+        // A mark that was moved (its ends dragged) may have left the extract that showed it: the old place is projected again too.
+        val moved = changed.mapNotNull { c ->
+            val now = c.anchor
+            if (c.mark.isEmpty() || now == null) return@mapNotNull null
+            val old = readJson(annFile(c.doc, c.id))?.let { runCatching { Annotation.fromJson(it) }.getOrNull() } ?: return@mapNotNull null
+            val was = old.anchor ?: return@mapNotNull null
+            if (was.start == now.start && was.end == now.end && was.page == now.page) null else old
+        }
         for (a in changed) writeAnnotation(a)
         val all = readAnnotations(withNote.id).associateBy { it.id }
         val outcomes = LinkedHashMap<String, Outcome>()
         val keptEdits = ArrayList<String>()
         // A mark inside an extract is shown in that extract's block (see Merge): when one changes, the other is projected again.
-        val extra = Merge.affected(changed, all.values)
+        val extra = Merge.affected(changed + moved, all.values)
         val quiet = extra.mapTo(HashSet()) { it.id }
         for ((topicId, group) in (changed + extra).groupBy { it.topic }) {
             if (topicId.isEmpty()) {
