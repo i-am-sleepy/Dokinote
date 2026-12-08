@@ -15,7 +15,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.3.4-view-refresh"
+        versionName = "0.3.5-zorder-fix"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

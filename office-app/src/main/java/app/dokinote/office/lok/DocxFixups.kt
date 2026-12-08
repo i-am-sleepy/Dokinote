@@ -22,6 +22,13 @@ class FixupResult(
  * blank last page (desktop 24.2 renders MRCP.docx as 10 pages; the reference viewer shows 9). Only the page-break
  * character is removed, and only from empty paragraphs at the very end of the body; every paragraph stays, because a
  * table must be followed by a paragraph. Anything else (text, shapes, fields, section breaks) is left alone.
+ *
+ * Fixup 2: stacking order of plain rectangles. LibreOffice 26.2 (reproduced on desktop 26.2.7.3) orders every anchored
+ * shape that has no text ABOVE all anchored text boxes, and in reverse document order, as soon as the document holds a
+ * text box. A grey rectangle meant to sit under two text boxes (relativeHeight order) then covers them: the box looks
+ * empty and typing goes into the rectangle. Giving such a rectangle an empty text box makes the importer order it
+ * like the text boxes, i.e. by relativeHeight. Verified on desktop 26.2: all 9 shapes of MRCP.docx come out in
+ * relativeHeight order and the box text shows; desktop 24.2 renders every page identically before and after.
  */
 object DocxFixups {
     private const val DOC_XML = "word/document.xml"
@@ -41,7 +48,12 @@ object DocxFixups {
             val entry = z.getEntry(DOC_XML) ?: return@use FixupResult(src, false, "no $DOC_XML")
             if (entry.size > MAX_DOC_XML_BYTES) return@use FixupResult(src, false, "document.xml too large")
             val xml = z.getInputStream(entry).use { String(it.readBytes(), Charsets.UTF_8) }
-            val fixed = stripTrailingPageBreaks(xml) ?: return@use FixupResult(src, false, "nothing to fix")
+            val notes = ArrayList<String>()
+            var cur = xml
+            stripTrailingPageBreaks(cur)?.let { cur = it; notes.add("removed trailing page break") }
+            addEmptyTextBoxToPlainShapes(cur)?.let { cur = it; notes.add("ordered plain rectangles under text boxes") }
+            if (notes.isEmpty()) return@use FixupResult(src, false, "nothing to fix")
+            val fixed = cur
 
             workDir.mkdirs()
             val out = File(workDir, "fixed_" + src.name)
@@ -63,7 +75,7 @@ object DocxFixups {
                     zos.closeEntry()
                 }
             }
-            FixupResult(out, true, "removed trailing page break")
+            FixupResult(out, true, notes.joinToString("; "))
         }
     }
 
@@ -126,5 +138,31 @@ object DocxFixups {
         val newTail = PAGE_BREAK.replace(tail, "")
         if (newTail == tail) return null
         return xml.substring(0, tailStart) + newTail + xml.substring(sectStart)
+    }
+
+    private const val EMPTY_TXBX = "<wps:txbx><w:txbxContent><w:p/></w:txbxContent></wps:txbx>"
+    private val ANCHOR = Regex("""<wp:anchor\b.*?</wp:anchor>""", RegexOption.DOT_MATCHES_ALL)
+    private val RECT_GEOMETRY = Regex("""<a:prstGeom\s+prst="(?:rect|roundRect)(?=")""")
+
+    /**
+     * Adds an empty text box to anchored rectangles that have none, when the document contains at least one text box.
+     * Returns null when nothing changed. Pure function, no Android dependencies.
+     */
+    internal fun addEmptyTextBoxToPlainShapes(xml: String): String? {
+        if (!xml.contains("<wps:txbx>")) return null
+        var changed = false
+        val out = ANCHOR.replace(xml) { m ->
+            val b = m.value
+            val body = b.indexOf("<wps:bodyPr")
+            if (body < 0 || !b.contains("<wps:wsp") || b.contains("<wps:txbx") || b.contains("<wps:linkedTxbx")) {
+                b
+            } else if (!RECT_GEOMETRY.containsMatchIn(b.substring(0, body))) {
+                b
+            } else {
+                changed = true
+                b.substring(0, body) + EMPTY_TXBX + b.substring(body)
+            }
+        }
+        return if (changed) out else null
     }
 }

@@ -68,19 +68,6 @@ class DocView(context: Context) : View(context) {
     private var lastTileMs = 0.0
     private var tilesReceived = 0
 
-    // View mode: the engine keeps laying out after the first paint (text boxes, later pages) and announces it with
-    // INVALIDATE_TILES. Those messages are coalesced into one refresh per 400 ms and capped per opened document, so a
-    // document that keeps invalidating cannot repaint forever.
-    private var viewRefreshPending = false
-    private var viewRefreshCount = 0
-    private val maxViewRefreshes = 60
-    private val viewRefresh = Runnable {
-        viewRefreshPending = false
-        editEpoch++
-        pump()
-        invalidate()
-    }
-
     // editing
     var editMode = false
         private set
@@ -198,9 +185,6 @@ class DocView(context: Context) : View(context) {
         caret = null
         selection = emptyList()
         editEpoch = 0
-        removeCallbacks(viewRefresh)
-        viewRefreshPending = false
-        viewRefreshCount = 0
     }
 
     fun setDoc(i: EngineClient.DocInfo) {
@@ -492,10 +476,6 @@ class DocView(context: Context) : View(context) {
                 if (editMode) {
                     editEpoch++
                     pump()
-                } else if (!viewRefreshPending && viewRefreshCount < maxViewRefreshes) {
-                    viewRefreshPending = true
-                    viewRefreshCount++
-                    postDelayed(viewRefresh, 400)
                 }
             }
             1 -> {
