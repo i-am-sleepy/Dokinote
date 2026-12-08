@@ -15,7 +15,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.3.5-zorder-fix"
+        versionName = "0.3.6-fit-page-width"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

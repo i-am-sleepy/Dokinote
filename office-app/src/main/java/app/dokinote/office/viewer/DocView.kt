@@ -45,6 +45,12 @@ class DocView(context: Context) : View(context) {
 
     // text documents
     private var docW = 1f
+
+    // LibreOffice reports a text document as page width + a border on each side (284 twips); the reference viewer fits
+    // the page itself to the screen width, so for text documents the border is trimmed to match its scale (about 4.7%
+    // larger than fitting the border too).
+    private var gutter = 0f
+    private val writerBorderTwips = 284f
     private var docH = 1f
     private var baseFit = 1f // px per twip when the page width fills the view
     private var zoom = 1f
@@ -131,9 +137,10 @@ class DocView(context: Context) : View(context) {
                     return true
                 }
                 val ds = baseFit * zoom
-                val maxX = max(0f, docW * ds - width).toInt()
+                val minX = gutter * ds
+                val maxX = max(minX, (docW - gutter) * ds - width).toInt()
                 val maxY = max(0f, docH * ds - height).toInt()
-                scroller.fling(offX.toInt(), offY.toInt(), (-vx).toInt(), (-vy).toInt(), 0, maxX, 0, maxY)
+                scroller.fling(offX.toInt(), offY.toInt(), (-vx).toInt(), (-vy).toInt(), minX.toInt(), maxX, 0, maxY)
                 postInvalidateOnAnimation()
                 return true
             }
@@ -192,6 +199,7 @@ class DocView(context: Context) : View(context) {
         slides = i.type == EngProto.DOCTYPE_PRESENTATION
         docW = max(1L, i.wTwip).toFloat()
         docH = max(1L, i.hTwip).toFloat()
+        gutter = if (i.type == EngProto.DOCTYPE_TEXT) writerBorderTwips else 0f
         slideW = max(1L, i.wTwip)
         slideH = max(1L, i.hTwip)
         curSlide = 0
@@ -206,9 +214,10 @@ class DocView(context: Context) : View(context) {
 
     private fun computeGeometry() {
         if (width <= 0) return
-        baseFit = width / docW
+        val fitW = max(1f, docW - 2f * gutter)
+        baseFit = width / fitW
         for (i in levels.indices) {
-            tileTwips[i] = max(1, (256.0 * docW / (width * levels[i])).roundToInt())
+            tileTwips[i] = max(1, (256.0 * fitW / (width * levels[i])).roundToInt())
         }
         updateLevel()
         clampScroll()
@@ -240,7 +249,8 @@ class DocView(context: Context) : View(context) {
 
     private fun clampScroll() {
         val ds = baseFit * zoom
-        offX = offX.coerceIn(0f, max(0f, docW * ds - width))
+        val minX = gutter * ds
+        offX = offX.coerceIn(minX, max(minX, (docW - gutter) * ds - width))
         offY = offY.coerceIn(0f, max(0f, docH * ds - height))
     }
 

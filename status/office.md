@@ -111,6 +111,11 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 - Local repro tool: LibreOffice 26.2.7 AppImage (ivan-hc/LibreOffice-appimage, extract with --appimage-extract); PDF export fails in it, PNG (page 1) and FODT export work.
 - Still open: numbering restarts per box (4-8, 5-8 vs 8-12, 13-16 in the reference), page breaks differ from the reference viewer, screenshot blocking after editing (no FLAG_SECURE found in the app code).
 
+## 2026-12-08 (later): scale and page-break differences vs the reference viewer
+- Scale (measured from the user's screenshots): the reference viewer fits the page edge to edge (table 511.7 pt wide = 620 px, 1.21 px/pt); the app at zoom 1.0 showed 1.153 px/pt because LibreOffice reports page + 284 twips border each side and we fitted the border too. 0.3.6 (untested) fits the page itself for text documents (`DocView.gutter`), scroll range starts at the page edge; slides unchanged.
+- Row heights of the big hormone table match the reference within 1-3 % (measured), so table layout is not the problem. The page break differs: in the reference page 8 is full after the "9.2, p. 396" line (about 18 pt usable left), in the app about 110 pt are still free there, so the High Yield box starts on that page and splits mid item 7. Something earlier on the page (or earlier pages) is shorter in LibreOffice. Needs the reference PDF to find where the page contents first diverge. Desktop 24.2 splits differently again (whole box on the page), so three engines disagree.
+- Structure near the end: the sleep table and the second High Yield box are floating tables (`tblpPr`), the grey box group is held open by 19 empty paragraphs, then a page-break paragraph.
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 
