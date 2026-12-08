@@ -15,7 +15,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.3.6-fit-page-width"
+        versionName = "0.3.7-no-password-input"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

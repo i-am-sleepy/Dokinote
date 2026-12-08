@@ -388,8 +388,11 @@ class DocView(context: Context) : View(context) {
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         if (!editMode) return null
+        // No *_PASSWORD variation: keyboards and some phone makers treat such a field as secure and block screenshots
+        // and screen recording while the keyboard is up. Suggestions stay off through NO_SUGGESTIONS; composing text
+        // is handled by EditConnection.
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
         return EditConnection(this)
     }
