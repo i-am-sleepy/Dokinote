@@ -192,7 +192,13 @@ class VaultStore(val root: File) {
                 keptEdits.remove(a.id)
                 when {
                     a.kind == "extract" && a.role == "item" && !a.deleted -> outcomes[a.id] = Outcome.UNCHANGED // shown inside its list
-                    a.mark.isNotEmpty() && !a.inNote && !a.deleted -> outcomes[a.id] = Outcome.UNCHANGED // a mark kept out of the note
+                    a.mark.isNotEmpty() && !a.inNote && !a.deleted -> {
+                        // A mark kept out of the note has no block; one that had it (its type was changed to such a type) loses it.
+                        val has = NoteMarkdown.parseBlocks(text).any { it.id == a.id }
+                        val removed = if (has) NoteMarkdown.remove(text, a.id) else null
+                        if (removed != null) text = removed
+                        outcomes[a.id] = if (!has) Outcome.UNCHANGED else if (removed != null) Outcome.REPLACED else Outcome.CONFLICT
+                    }
                     a.mark.isNotEmpty() && !a.deleted && Merge.hostOf(a, all.values) != null -> {
                         // Shown inside the extract that holds it: a block of its own, if it still has one, goes (unless edited).
                         val block = NoteMarkdown.parseBlocks(text).firstOrNull { it.id == a.id }

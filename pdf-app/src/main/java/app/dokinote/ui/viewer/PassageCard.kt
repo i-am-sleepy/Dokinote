@@ -56,8 +56,8 @@ fun PassageCard(
     onDelete: (Annotation) -> Unit,
     onClose: () -> Unit,
     prefs: Prefs,
-    /** Changes a mark's colour and / or strength (percent): null keeps that one. */
-    onStyle: (Annotation, String?, Int?) -> Unit,
+    /** Changes a mark's colour, strength (percent) and / or type: null keeps that one. */
+    onStyle: (Annotation, String?, Int?, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val a = passages.getOrNull(index) ?: return
@@ -109,18 +109,25 @@ fun PassageCard(
  * (the swatch follows the wheel meanwhile); a strength a moment after the slider stops, so dragging writes once.
  */
 @Composable
-private fun MarkStyleRow(a: Annotation, prefs: Prefs, onStyle: (Annotation, String?, Int?) -> Unit) {
+private fun MarkStyleRow(a: Annotation, prefs: Prefs, onStyle: (Annotation, String?, Int?, String?) -> Unit) {
     val recorded = (Marks.opacityOf(a) * 100f).roundToInt()
     var color by remember(a.id, a.color) { mutableStateOf(a.color) }
     var percent by remember(a.id, recorded) { mutableIntStateOf(recorded) }
     LaunchedEffect(percent) {
         if (percent != recorded) {
             delay(450)
-            onStyle(a, null, percent)
+            onStyle(a, null, percent, null)
         }
     }
     val colors = MaterialTheme.colorScheme
     Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (k in listOf(BrushKind.HIGHLIGHT, BrushKind.UNDERLINE, BrushKind.SQUIGGLY, BrushKind.STRIKE)) {
+            val icon = k.icon ?: continue
+            RibbonButton(k.label, onClick = { onStyle(a, null, null, k.markType) }, selected = a.mark == k.markType, hint = HintSide.ABOVE) {
+                Icon(icon, null)
+            }
+        }
+        Box(Modifier.padding(horizontal = 4.dp)) { RibbonDivider(1.dp, 24.dp) }
         WindowButton(
             label = "Color picker",
             hint = HintSide.ABOVE,
@@ -138,7 +145,7 @@ private fun MarkStyleRow(a: Annotation, prefs: Prefs, onStyle: (Annotation, Stri
                 onPick = { color = it },
                 onCommit = { hex ->
                     prefs.recentColors = Marks.addRecentColor(prefs.recentColors, hex)
-                    onStyle(a, hex, null)
+                    onStyle(a, hex, null, null)
                 },
                 onFavorite = { prefs.favoriteColors = Marks.toggleColor(prefs.favoriteColors, it) },
             )

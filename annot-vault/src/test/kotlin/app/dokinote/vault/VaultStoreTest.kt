@@ -434,4 +434,44 @@ class VaultStoreTest {
         assertFalse(s2.outcomes.values.any { it == Outcome.CONFLICT }) // quiet: only the mark changed
         assertTrue(noteOf(root).contains("My own words, quick brown fox"), noteOf(root))
     }
+
+    @Test
+    fun changingATypeUpdatesTheNoteBlockAndTakesStrikethroughOutOfIt() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val hl = mark(doc.id, 3, 300, "somewhere else")
+        val s1 = v.save(doc, "my.pdf", listOf(hl))
+        assertTrue(noteOf(root).contains("==somewhere else== [p.3]"), noteOf(root))
+        val toUnderline = Edits.style(v.readAnnotations(doc.id), hl.id, "dev", type = "underline")
+        val s2 = v.save(s1.doc, "my.pdf", toUnderline)
+        assertTrue(noteOf(root).contains("<u>somewhere else</u> [p.3]"), noteOf(root))
+        assertEquals(listOf(hl.id), blocks(root))
+        // strikethrough is kept out of notes: its block goes
+        val toStrike = Edits.style(v.readAnnotations(doc.id), hl.id, "dev", type = "strike")
+        val s3 = v.save(s2.doc, "my.pdf", toStrike)
+        assertEquals(emptyList(), blocks(root))
+        assertFalse(noteOf(root).contains("somewhere else"), noteOf(root))
+        // and back to a highlight: the block returns
+        v.save(s3.doc, "my.pdf", Edits.style(v.readAnnotations(doc.id), hl.id, "dev", type = "highlight"))
+        assertEquals(listOf(hl.id), blocks(root))
+        assertTrue(noteOf(root).contains("==somewhere else=="), noteOf(root))
+    }
+
+    @Test
+    fun changingTheTypeOfAMarkInsideAnExtractChangesItsTwinInTheText() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val host = extract(doc.id, 3, 100, "The quick brown fox jumps over the lazy dog")
+        val hl = mark(doc.id, 3, 110, "brown fox")
+        val s1 = v.save(doc, "my.pdf", listOf(host, hl))
+        assertTrue(noteOf(root).contains("The quick ==brown fox== jumps"), noteOf(root))
+        val s2 = v.save(s1.doc, "my.pdf", Edits.style(v.readAnnotations(doc.id), hl.id, "dev", type = "squiggly"))
+        assertTrue(noteOf(root).contains("The quick `brown fox` jumps"), noteOf(root))
+        // strikethrough leaves the text as it was: no markup, no block of its own
+        v.save(s2.doc, "my.pdf", Edits.style(v.readAnnotations(doc.id), hl.id, "dev", type = "strike"))
+        assertEquals(listOf(host.id), blocks(root))
+        assertTrue(noteOf(root).contains("The quick brown fox jumps"), noteOf(root))
+    }
 }

@@ -215,4 +215,24 @@ class MarksTest {
         // the strength is part of what the hash covers
         assertFalse(m.contentHash() == out.copy(color = m.color).contentHash())
     }
+
+    @Test
+    fun changingTheTypeKeepsTheLookAndMovesTheDefaultStrength() {
+        val m = mark("highlight", "#00ffff", pdf = "written").copy(opacity = 65)
+        val u = Edits.style(listOf(m), m.id, "dev", type = "underline").single()
+        assertEquals("underline", u.mark)
+        assertEquals("#00ffff", u.color)
+        assertEquals(100, u.opacity) // the highlight default (65) becomes the line default (100)
+        assertTrue(u.inNote)
+        assertEquals("pending", u.pdf)
+        // a strength the user chose is kept; a legacy mark (0) stays legacy
+        assertEquals(50, Edits.style(listOf(m.copy(opacity = 50)), m.id, "dev", type = "squiggly").single().opacity)
+        assertEquals(0, Edits.style(listOf(m.copy(opacity = 0)), m.id, "dev", type = "underline").single().opacity)
+        // strikethrough stays out of notes unless the caller says otherwise
+        assertFalse(Edits.style(listOf(m), m.id, "dev", type = "strike").single().inNote)
+        assertTrue(Edits.style(listOf(m), m.id, "dev", type = "strike", inNote = true).single().inNote)
+        // the same type, or a type that does not exist, changes nothing
+        assertTrue(Edits.style(listOf(m), m.id, "dev", type = "highlight").isEmpty())
+        assertTrue(Edits.style(listOf(m), m.id, "dev", type = "ink").isEmpty())
+    }
 }

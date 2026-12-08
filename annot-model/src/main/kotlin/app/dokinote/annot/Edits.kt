@@ -59,18 +59,27 @@ object Edits {
     }
 
     /**
-     * Changes the colour (`#rrggbb`) and / or the strength (percent) of a mark. Null leaves a field alone; a colour that is
-     * not `#rrggbb` is ignored. The mark is written into the PDF again. Returns nothing when nothing would change.
+     * Changes the colour (`#rrggbb`), the strength (percent) and / or the [type] of a mark. Null leaves a field alone; a
+     * colour that is not `#rrggbb` or a type that is not a mark type is ignored. A new type keeps colour and strength, except
+     * that a strength still at the default of the old type moves to the default of the new one (a 65 % highlight becomes a
+     * solid underline). [inNote] says whether the new type goes into the note (default: as the type does by default).
+     * The mark is written into the PDF again. Returns nothing when nothing would change.
      */
     fun style(
         all: List<Annotation>, id: String, by: String, at: String = Ids.now(),
-        color: String? = null, opacity: Int? = null,
+        color: String? = null, opacity: Int? = null, type: String? = null, inNote: Boolean? = null,
     ): List<Annotation> {
         val a = all.firstOrNull { it.id == id && !it.deleted && it.kind == "extract" && it.mark in Marks.types } ?: return emptyList()
+        val newType = type?.takeIf { it in Marks.types } ?: a.mark
+        val typeChanged = newType != a.mark
         val newColor = color?.trim()?.lowercase()?.takeIf { Marks.colorList(it).isNotEmpty() } ?: a.color
-        val newOpacity = opacity?.coerceIn(5, 100) ?: a.opacity
-        if (newColor == a.color && newOpacity == a.opacity) return emptyList()
-        return listOf(a.copy(color = newColor, opacity = newOpacity, pdf = "pending", rev = a.next(by, at)))
+        var newOpacity = opacity?.coerceIn(5, 100) ?: a.opacity
+        if (typeChanged && opacity == null && a.opacity > 0 && a.opacity == Marks.defaultOpacity(a.mark)) {
+            newOpacity = Marks.defaultOpacity(newType)
+        }
+        val newInNote = if (typeChanged) inNote ?: Marks.inNoteByDefault(newType) else a.inNote
+        if (newColor == a.color && newOpacity == a.opacity && !typeChanged && newInNote == a.inNote) return emptyList()
+        return listOf(a.copy(mark = newType, color = newColor, opacity = newOpacity, inNote = newInNote, pdf = "pending", rev = a.next(by, at)))
     }
 
     /** Gives a list, line or flow a new title. Returns nothing when it is unchanged or [id] is not a live list. */

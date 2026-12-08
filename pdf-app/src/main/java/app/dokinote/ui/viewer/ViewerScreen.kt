@@ -591,9 +591,9 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 onIndex = { passageAt = it },
                 onEdit = { editingPassage = it },
                 prefs = prefs,
-                onStyle = { a, color, opacity ->
+                onStyle = { a, color, opacity, type ->
                     scope.launch {
-                        notes.style(a.id, color, opacity).onFailure { e ->
+                        notes.style(a.id, color, opacity, type).onFailure { e ->
                             Toast.makeText(context, "Could not change the mark: ${e.message}", Toast.LENGTH_LONG).show()
                         }
                     }
