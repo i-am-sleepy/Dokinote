@@ -72,8 +72,11 @@ class Prefs(context: Context) {
     var recentColors: String by Pref(sp.getString("recentColors", "") ?: "", sp) { putString("recentColors", it) }
     var favoriteColors: String by Pref(sp.getString("favoriteColors", "") ?: "", sp) { putString("favoriteColors", it) }
 
-    /** The note the last extract went into: a topic note id, or empty for the PDF's own note. */
-    var lastTopic: String by Pref(sp.getString("lastTopic", "") ?: "", sp) { putString("lastTopic", it) }
+    /** The note the last extract of one PDF went into (kept per PDF, [key] is its path): a topic note id, or empty for the PDF's own note. */
+    fun lastTopicOf(key: String): String = sp.getString("lastTopic:$key", "") ?: ""
+    fun setLastTopic(key: String, id: String) {
+        sp.edit().putString("lastTopic:$key", id).apply()
+    }
     /** Mirrors the page, selection and extracted passages into the vault for the Obsidian plugin (see LiveMirror). */
     var liveObsidian: Boolean by bool("liveObsidian", false)
     var vaultPath: String by Pref(sp.getString("vaultPath", "") ?: "", sp) { putString("vaultPath", it) }

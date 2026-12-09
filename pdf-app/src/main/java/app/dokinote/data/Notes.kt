@@ -88,7 +88,26 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         private set
 
     private val lock = Mutex()
+    /** Writing marks into the PDF can take a while; it must not hold up saving the next mark (only [lock] does that). */
+    private val pdfLock = Mutex()
     @Volatile private var doc: DocRecord? = null
+
+    /** Marks and extracts being saved: shown at once, dropped when the saved record arrives (or the save fails). */
+    private val previews = LinkedHashMap<String, Annotation>()
+    private fun withPreviews(live: List<Annotation>): List<Annotation> {
+        val extra = synchronized(previews) { previews.values.filter { p -> live.none { it.id == p.id } } }
+        return if (extra.isEmpty()) live else live + extra
+    }
+
+    /** Where this PDF's own history is kept: the note its last extract went into is remembered per PDF, not for all of them. */
+    private val historyKey = path ?: name
+    var lastTopic by mutableStateOf(prefs.lastTopicOf(historyKey))
+        private set
+    fun rememberTopic(id: String) {
+        if (id == lastTopic) return
+        lastTopic = id
+        prefs.setLastTopic(historyKey, id)
+    }
 
     /** Id of this PDF's record in the vault, null until it has one. */
     val docId: String? get() = doc?.id
@@ -131,7 +150,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
 
     private fun publish(all: List<Annotation>, d: DocRecord? = doc) {
         val live = all.filter { !it.deleted }
-        extracts = live.filter { it.kind == "extract" && it.anchor != null }
+        extracts = withPreviews(live.filter { it.kind == "extract" && it.anchor != null })
         lists = live.filter { it.kind == "list" }.sortedBy { it.rev.at }
         noteTitle = d?.note?.takeIf { it.isNotEmpty() }?.substringAfterLast('/')?.removeSuffix(".md")
         enabled = d?.noNotes != true
@@ -149,8 +168,10 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     /** Saves the selection as an extract (and list item) and writes the note. Returns the note's file name. */
     suspend fun add(
         sel: SelectionData, role: String, note: String, list: ListChoice?, target: NoteTarget = NoteTarget(),
-        mark: String = "", color: String = "", opacity: Int = 0,
-    ): Result<String> = lock.withLock {
+        mark: String = "", color: String = "", opacity: Int = 0, newId: String = Ids.newId(),
+    ): Result<String> {
+        preview(newId, sel, role, note, list, target, mark, color, opacity)
+        val result = lock.withLock {
         withContext(Dispatchers.IO) {
             try {
                 val s = store() ?: return@withContext Result.failure(IllegalStateException("No vault folder is set"))
@@ -168,7 +189,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     else -> ""
                 }
                 val extract = Annotation(
-                    id = Ids.newId(), doc = d.id, kind = "extract", topic = topicId,
+                    id = newId, doc = d.id, kind = "extract", topic = topicId,
                     anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix), sel.start, sel.end),
                     role = if (list != null) "item" else role,
                     note = if (list != null) "" else note,
@@ -196,8 +217,8 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                 val saved = s.save(d, name, changed)
                 doc = saved.doc
                 topics = s.listTopics()
-                publish(s.readAnnotations(saved.doc.id), saved.doc)
-                prefs.lastTopic = topicId
+                publish(saved.all.ifEmpty { s.readAnnotations(saved.doc.id) }, saved.doc)
+                rememberTopic(topicId)
                 val where = topicId.takeIf { it.isNotEmpty() }?.let { id -> topics.firstOrNull { it.id == id }?.title } ?: noteTitle ?: "note"
                 if (saved.outcomes.values.any { it == Outcome.CONFLICT }) {
                     Result.success("$where (a block you edited was left as it is)")
@@ -210,6 +231,31 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                 Result.failure(e)
             }
         }
+        }
+        synchronized(previews) { previews.remove(newId) }
+        if (result.isFailure) extracts = extracts.filter { it.id != newId }
+        return result
+    }
+
+    /** Shows what is being saved at once, with its final look; the saved record replaces it a moment later. */
+    private fun preview(
+        newId: String, sel: SelectionData, role: String, note: String, list: ListChoice?, target: NoteTarget,
+        mark: String, color: String, opacity: Int,
+    ) {
+        if (list != null || !enabled || target.newTopicTitle.isNotBlank()) return
+        val isMark = mark in Marks.types
+        val p = Annotation(
+            id = newId, doc = doc?.id ?: "", kind = "extract", topic = target.topicId,
+            anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix), sel.start, sel.end),
+            role = role, note = note, rev = Rev(1, Ids.now(), prefs.deviceId),
+            mark = if (isMark) mark else "",
+            color = if (isMark) color.ifBlank { Marks.defaultColor(mark) } else "",
+            pdf = if (isMark) "pending" else "",
+            inNote = !isMark || Marks.inNoteByDefault(mark) || prefs.strikeInNotes,
+            opacity = if (isMark) opacity else 0,
+        )
+        synchronized(previews) { previews[newId] = p }
+        extracts = extracts + p
     }
 
     /**
@@ -217,12 +263,15 @@ class DocNotes(private val session: DocSession, private val name: String, privat
      * safety rules). Cheap when there is nothing to do; call it any time. Returns how many marks were written or removed.
      * A PDF that cannot be changed leaves its marks in the vault (they are still painted by the viewer): [pdfNote] says why.
      */
-    suspend fun syncPdf(): Result<Int> = lock.withLock {
+    suspend fun syncPdf(): Result<Int> = pdfLock.withLock {
         withContext(Dispatchers.IO) {
             try {
-                val s = store() ?: return@withContext Result.success(0)
-                val d = doc ?: return@withContext Result.success(0)
-                val marks = s.readAnnotations(d.id).filter { it.mark in Marks.types && it.anchor != null }
+                // 1. What is to be written. The vault lock is held for this look only, so saving marks goes on meanwhile.
+                val (s, d, marks) = lock.withLock {
+                    val st = store() ?: return@withLock null
+                    val dr = doc ?: return@withLock null
+                    Triple(st, dr, st.readAnnotations(dr.id).filter { it.mark in Marks.types && it.anchor != null })
+                } ?: return@withContext Result.success(0)
                 val add = marks.filter { !it.deleted && it.pdf != "written" }
                 val gone = marks.filter { it.deleted && it.pdf == "written" }
                 if (add.isEmpty() && gone.isEmpty()) return@withContext Result.success(0)
@@ -231,6 +280,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     pdfNote = "This PDF was opened from another app, so its marks stay in the vault only. Open it from the file list to write them into it."
                     return@withContext Result.success(0)
                 }
+                // 2. The slow part, without the vault lock.
                 val r = PdfMarks.apply(
                     file,
                     add.map { a ->
@@ -241,11 +291,15 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                 )
                 when (r) {
                     is PdfMarks.Result.Done -> {
-                        // The write state is not a change the user made, so the revision stays.
-                        for (a in add) s.writeAnnotation(a.copy(pdf = "written"))
-                        for (a in gone) s.writeAnnotation(a.copy(pdf = "removed"))
-                        pdfNote = null
-                        publish(s.readAnnotations(d.id), d)
+                        // 3. Record that it is done. The write state is not a change the user made, so the revision stays.
+                        // A mark that was changed meanwhile stays pending and is written again next time.
+                        lock.withLock {
+                            val now = s.readAnnotations(d.id).associateBy { it.id }
+                            for (a in add) now[a.id]?.takeIf { it.rev == a.rev }?.let { s.writeAnnotation(it.copy(pdf = "written")) }
+                            for (a in gone) now[a.id]?.takeIf { it.rev == a.rev }?.let { s.writeAnnotation(it.copy(pdf = "removed")) }
+                            pdfNote = null
+                            publish(s.readAnnotations(d.id))
+                        }
                         Result.success(add.size + gone.size)
                     }
                     is PdfMarks.Result.Skipped -> {
@@ -386,7 +440,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                 if (changed.isEmpty()) return@withContext Result.success("Nothing to change")
                 val saved = s.save(d, name, changed)
                 doc = saved.doc
-                publish(s.readAnnotations(saved.doc.id), saved.doc)
+                publish(saved.all.ifEmpty { s.readAnnotations(saved.doc.id) }, saved.doc)
                 val msg = when {
                     saved.outcomes.values.any { it == Outcome.CONFLICT } -> "Done (a part of the note you edited was left as it is)"
                     saved.keptEdits.isNotEmpty() -> "Done (your edits to it are kept in the vault history)"

@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import app.dokinote.annot.Annotation
+import app.dokinote.annot.Ids
 import app.dokinote.annot.Marks
 import app.dokinote.annot.Merge
 import app.dokinote.data.LiveMark
@@ -217,7 +218,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         } else if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
             pickingVault = true
         } else {
-            if (!brush.on) brush.target = prefs.lastTopic.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
+            if (!brush.on) brush.target = notes.lastTopic.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
             brush.open(family)
         }
     }
@@ -237,12 +238,17 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         for (s in splashes) {
             val target = s.target.takeIf { id -> id.isEmpty() || notes.topics.any { it.id == id } } ?: ""
             val (role, list) = s.plan(notes.lists, target)
-            val before = notes.extracts.mapTo(HashSet()) { it.id }
-            val result = notes.add(s.sel, role, "", list, NoteTarget(topicId = target), s.mark, s.color, s.opacity)
-            view?.brushDone(s.sel)
-            result
-                .onSuccess { notes.extracts.firstOrNull { it.id !in before }?.let { made -> brush.done.add(made.id) } }
-                .onFailure { e -> Toast.makeText(context, "Could not save: ${e.message}", Toast.LENGTH_LONG).show() }
+            val made = Ids.newId()
+            val save: suspend () -> Unit = {
+                val result = notes.add(s.sel, role, "", list, NoteTarget(topicId = target), s.mark, s.color, s.opacity, made)
+                view?.brushDone(s.sel)
+                result
+                    .onSuccess { brush.done.add(made) }
+                    .onFailure { e -> Toast.makeText(context, "Could not save: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+            // A mark or extract on its own does not wait for the one before it (they are saved in the order they were made);
+            // an item of a list does, because it may join the list the previous one just made.
+            if (list == null) launch { save() } else save()
         }
     }
 
@@ -256,13 +262,16 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         } else if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
             pickingVault = true
         } else {
-            val wanted = if (brush.on) brush.target else prefs.lastTopic
+            val wanted = if (brush.on) brush.target else notes.lastTopic
             noteTarget = wanted.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
             noteOpen = true
         }
     }
     // While brushing, the note view follows the note the brush paints into.
-    LaunchedEffect(brush.target, brush.on) { if (noteOpen && brush.on) noteTarget = brush.target }
+    LaunchedEffect(brush.target, brush.on) {
+        if (brush.on) notes.rememberTopic(brush.target)
+        if (noteOpen && brush.on) noteTarget = brush.target
+    }
     fun openNote(rel: String) {
         val vault = File(prefs.vaultPath).name
         val uri = Uri.parse("obsidian://open?vault=" + Uri.encode(vault) + "&file=" + Uri.encode(rel.removeSuffix(".md")))
@@ -365,7 +374,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             pickingVault = true
             return
         }
-        val wanted = if (brush.on) brush.target else prefs.lastTopic
+        val wanted = if (brush.on) brush.target else notes.lastTopic
         val target = wanted.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
         view?.markPending(data)
         splashes.trySend(Splash(data, kind, 0, 0, false, false, false, target, type, brush.colorFor(type), brush.opacityFor(type)))
@@ -794,7 +803,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             quote = sel.text,
             noteTitle = notes.noteTitle,
             topics = notes.topics,
-            defaultTopic = prefs.lastTopic,
+            defaultTopic = notes.lastTopic,
             lists = notes.lists,
             onDismiss = { extractSel = null },
             onAdd = { role, note, list, target ->

@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,11 +39,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -66,7 +70,7 @@ const val ALL_EXTRACTS = "*"
  * (an edit made in Obsidian shows up within a second). The row menu edits or deletes an extract of this PDF; the target
  * [ALL_EXTRACTS] lists everything extracted from this PDF (with its lists), the header menu holds the switches.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun NotePanel(
     notes: DocNotes,
@@ -201,18 +205,24 @@ fun NotePanel(
         commit(items.map { it.id })
     }
 
-    // While a row is held near the top or bottom edge, the list scrolls.
+    // While a row is held near the top or bottom edge (or beyond it), the list scrolls: faster the closer to the edge.
     LaunchedEffect(dragId) {
         val id = dragId ?: return@LaunchedEffect
+        var size = 0f
         while (true) {
-            val me = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }
-            if (me != null) {
-                val c = dragStart + dragTotal + me.size / 2f
-                if (c < listState.layoutInfo.viewportStartOffset + edge) listState.scrollBy(-14f)
-                else if (c > listState.layoutInfo.viewportEndOffset - edge) listState.scrollBy(14f)
+            val info = listState.layoutInfo
+            info.visibleItemsInfo.firstOrNull { it.key == id }?.let { size = it.size.toFloat() }
+            val c = dragStart + dragTotal + size / 2f
+            val top = info.viewportStartOffset + edge
+            val bottom = info.viewportEndOffset - edge
+            val dy = when {
+                c < top -> -28f * ((top - c) / edge).coerceIn(0.2f, 1f)
+                c > bottom -> 28f * ((c - bottom) / edge).coerceIn(0.2f, 1f)
+                else -> 0f
             }
+            if (dy != 0f) listState.scrollBy(dy)
             swapIfNeeded()
-            delay(16)
+            withFrameNanos { }
         }
     }
 
@@ -225,13 +235,17 @@ fun NotePanel(
     ) {
         Column(Modifier.navigationBarsPadding()) {
             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TargetChip(if (every) "Everything from this PDF" else view?.title ?: "Note", topics, target, onTarget)
                 val n = if (every) all.size else items.size
-                Text(
-                    (if (n == 1) "1 " else "$n ") + (if (every) (if (n == 1) "extract" else "extracts") else (if (n == 1) "block" else "blocks")),
-                    modifier = Modifier.padding(start = 10.dp).weight(1f),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // The chip takes what the count and the buttons leave (its title is cut with "…"); the count stays on one line.
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    TargetChip(if (every) "Everything from this PDF" else view?.title ?: "Note", topics, target, onTarget, Modifier.weight(1f, fill = false))
+                    Text(
+                        (if (n == 1) "1 " else "$n ") + (if (every) (if (n == 1) "extract" else "extracts") else (if (n == 1) "block" else "blocks")),
+                        modifier = Modifier.padding(start = 10.dp, end = 2.dp),
+                        maxLines = 1, softWrap = false,
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 IconButton(onClick = onTall) { Icon(if (tall) Icons.KeyboardArrowDown else Icons.KeyboardArrowUp, if (tall) "Smaller" else "Taller") }
                 var more by remember { mutableStateOf(false) }
                 Box {
@@ -293,6 +307,13 @@ fun NotePanel(
                 ) {
                     itemsIndexed(items, key = { _, b -> b.id }) { index, block ->
                         val dragging = dragId == block.id
+                        if (dragging) {
+                            val pin = LocalPinnableContainer.current
+                            DisposableEffect(pin) {
+                                val held = pin?.pin()
+                                onDispose { held?.release() }
+                            }
+                        }
                         val rowModifier = if (dragging) {
                             Modifier.zIndex(1f).graphicsLayer {
                                 val now = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == block.id }?.offset?.toFloat() ?: dragStart
@@ -350,12 +371,12 @@ fun NotePanel(
 }
 
 @Composable
-private fun TargetChip(title: String, topics: List<TopicRecord>, target: String, onTarget: (String) -> Unit) {
+private fun TargetChip(title: String, topics: List<TopicRecord>, target: String, onTarget: (String) -> Unit, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier) {
         AssistChip(
             onClick = { menu = true },
-            label = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 190.dp)) },
+            label = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             trailingIcon = { Icon(Icons.KeyboardArrowDown, null, Modifier.size(18.dp)) },
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

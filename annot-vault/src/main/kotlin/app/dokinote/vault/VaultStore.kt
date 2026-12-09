@@ -17,7 +17,11 @@ import java.nio.file.StandardCopyOption
  * Result of writing records and their Markdown projection. [outcomes] is per annotation id; [keptEdits] lists the ids
  * whose note block was removed although the user had edited it (a copy of the edited text is in the vault history).
  */
-class Saved(val note: File?, val outcomes: Map<String, Outcome>, val doc: DocRecord, val keptEdits: List<String> = emptyList())
+/** [all] are the annotations of the PDF as they are after the save (so the caller need not read them again). */
+class Saved(
+    val note: File?, val outcomes: Map<String, Outcome>, val doc: DocRecord, val keptEdits: List<String> = emptyList(),
+    val all: List<Annotation> = emptyList(),
+)
 
 /**
  * Reads and writes the vault files (design section 3): the sidecar under `.dokinote/` is canonical, the companion note
@@ -181,7 +185,7 @@ class VaultStore(val root: File) {
                 else project(file, { NoteMarkdown.newTopicNote(topic.title, topic.id) }, group, all, true, outcomes, keptEdits, quiet)
             }
         }
-        return Saved(noteFile(withNote), outcomes, withNote, keptEdits.toList())
+        return Saved(noteFile(withNote), outcomes, withNote, keptEdits.toList(), all.values.toList())
     }
 
     /**
