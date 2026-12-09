@@ -26,6 +26,8 @@ class LokEngineService : Service() {
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { m -> onMsg(m); true })
 
     private var doc: Document? = null
+    private var loadedPath: String? = null // the file the user opened (never modified)
+    private var baseline: File? = null // LibreOffice export of the unedited document, for DocxMerge
     private var slots: Array<ByteBuffer>? = null
     private var big: ByteBuffer? = null
     private var currentPart = -1
@@ -77,6 +79,10 @@ class LokEngineService : Service() {
                 val reply = m.replyTo
                 worker.execute { save(d, reply) }
             }
+            EngProto.BASELINE -> {
+                val reply = m.replyTo
+                worker.execute { exportBaseline(reply) }
+            }
             EngProto.RENDER -> {
                 val d = Bundle(m.data)
                 val reply = m.replyTo
@@ -110,6 +116,8 @@ class LokEngineService : Service() {
         }
         doc = null
         currentPart = -1
+        baseline?.delete()
+        baseline = null
     }
 
     private fun open(d: Bundle, reply: Messenger?) {
@@ -117,6 +125,7 @@ class LokEngineService : Service() {
         try {
             closeDoc()
             val path = d.getString("path") ?: throw IllegalArgumentException("no path")
+            loadedPath = path
             val shmA = shmFrom(d, "shm") ?: throw IllegalArgumentException("no tile memory")
             val shmB = shmFrom(d, "big") ?: throw IllegalArgumentException("no slide memory")
             val slotBytes = d.getInt("slotBytes")
@@ -198,17 +207,73 @@ class LokEngineService : Service() {
         }
     }
 
-    /** Writes the document (including edits) to a file in the given format; the UI then lets the user pick where to keep it. */
+    /**
+     * Exports the document as it was loaded (before any edit) with the same exporter that Save uses. The UI waits for
+     * the reply before it allows editing, and this runs on the same single worker as Save.
+     */
+    private fun exportBaseline(reply: Messenger?) {
+        val out = Bundle()
+        val t0 = System.nanoTime()
+        try {
+            val dc = doc ?: throw IllegalStateException("no document")
+            val src = loadedPath?.let { File(it) } ?: throw IllegalStateException("no source file")
+            if (dc.getDocumentType() != Document.DOCTYPE_TEXT) throw IllegalStateException("not a text document")
+            val isDocx = try { java.util.zip.ZipFile(src).use { it.getEntry("word/document.xml") != null } } catch (t: Throwable) { false }
+            if (!isDocx) throw IllegalStateException("not a .docx file")
+            val f = File(cacheDir, "baseline/b0.docx")
+            f.parentFile?.mkdirs()
+            f.delete()
+            dc.saveAs("file://" + f.absolutePath, "docx", "")
+            if (!f.exists() || f.length() == 0L) throw IllegalStateException("the baseline export is empty")
+            baseline = f
+            out.putBoolean("ok", true)
+        } catch (t: Throwable) {
+            baseline = null
+            out.putBoolean("ok", false)
+            out.putString("error", t.message ?: t.toString())
+        }
+        out.putDouble("ms", (System.nanoTime() - t0) / 1_000_000.0)
+        send(reply, EngProto.BASELINED, out)
+    }
+
+    /**
+     * Writes the document (including edits) to a file in the given format; the UI then lets the user pick where to keep it.
+     * For .docx the user's own edits are merged into the original package (DocxMerge) so that everything the editor does not
+     * model survives; when that is not possible the plain LibreOffice export is written and the reason is reported.
+     */
     private fun save(d: Bundle, reply: Messenger?) {
         val out = Bundle()
         val t0 = System.nanoTime()
         try {
             val dc = doc ?: throw IllegalStateException("no document")
             val path = d.getString("path") ?: throw IllegalArgumentException("no path")
+            val fmt = d.getString("fmt") ?: "docx"
             val f = File(path)
             f.parentFile?.mkdirs()
             f.delete()
-            dc.saveAs("file://" + path, d.getString("fmt") ?: "docx", "")
+            val b0 = baseline
+            val orig = loadedPath?.let { File(it) }
+            if (fmt == "docx" && b0 != null && b0.exists() && orig != null && orig.exists()) {
+                val b1 = File(cacheDir, "saved/b1.docx")
+                b1.parentFile?.mkdirs()
+                b1.delete()
+                dc.saveAs("file://" + b1.absolutePath, fmt, "")
+                val r = DocxMerge.merge(orig, b0, b1, f)
+                if (!r.ok || !f.exists() || f.length() == 0L) {
+                    f.delete()
+                    b1.copyTo(f, overwrite = true)
+                    out.putBoolean("merged", false)
+                    out.putString("mergeNote", if (r.ok) "merged file was empty" else r.note)
+                } else {
+                    out.putBoolean("merged", true)
+                    out.putString("mergeNote", r.note)
+                }
+                b1.delete()
+            } else {
+                dc.saveAs("file://" + path, fmt, "")
+                out.putBoolean("merged", false)
+                out.putString("mergeNote", if (fmt != "docx") "not a .docx save" else "no baseline of the original")
+            }
             out.putBoolean("ok", f.exists() && f.length() > 0)
             out.putLong("bytes", f.length())
             val err = LokInit.ensure(this).getError()

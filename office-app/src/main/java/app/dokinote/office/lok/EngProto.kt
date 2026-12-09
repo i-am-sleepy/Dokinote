@@ -7,7 +7,7 @@ object EngProto {
     const val CLOSE = 13   // UI -> engine: destroy the document
     const val OPENED = 21  // engine -> UI: ok, error, type, parts, w, h, loadMs, repaired
     const val TILE = 22    // engine -> UI: id, slot, ok, ms10, error
-    const val SAVED = 23   // engine -> UI: ok, ms, bytes, error
+    const val SAVED = 23   // engine -> UI: ok, ms, bytes, error, merged, mergeNote
     const val CB = 24      // engine -> UI: signal, payload (cursor, selection, invalidation, size)
     const val TEXT = 14    // UI -> engine: text typed
     const val KEY = 15     // UI -> engine: key, mod (special key press + release)
@@ -15,6 +15,8 @@ object EngProto {
     const val UNO = 17     // UI -> engine: cmd, args
     const val ZOOM = 18    // UI -> engine: tw (tile width in twips for a 256 px tile)
     const val SAVE = 19    // UI -> engine: path, fmt
+    const val BASELINE = 25  // UI -> engine: export the unedited document (baseline for the non-destructive save)
+    const val BASELINED = 26 // engine -> UI: ok, ms, error
 
     // com.sun.star.awt.Key values LibreOffice expects for special keys
     const val KEY_DOWN = 1024

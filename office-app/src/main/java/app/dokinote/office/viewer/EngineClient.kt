@@ -29,7 +29,8 @@ class EngineClient(private val app: Context, private val l: Listener) {
         fun onTile(id: Int, slot: Int, ok: Boolean, ms: Double)
         fun onEngineDied()
         fun onCallback(signal: Int, payload: String)
-        fun onSaved(ok: Boolean, ms: Double, bytes: Long, error: String?)
+        fun onSaved(ok: Boolean, ms: Double, bytes: Long, error: String?, merged: Boolean, mergeNote: String?)
+        fun onBaseline(ok: Boolean, ms: Double, error: String?)
     }
 
     class DocInfo(val type: Int, val parts: Int, val wTwip: Long, val hTwip: Long, val loadMs: Double, val repaired: Boolean)
@@ -144,6 +145,7 @@ class EngineClient(private val app: Context, private val l: Listener) {
     fun uno(cmd: String, args: String = "") = post(EngProto.UNO) { it.putString("cmd", cmd); it.putString("args", args) }
     fun zoom(tw: Int) = post(EngProto.ZOOM) { it.putInt("tw", tw) }
     fun save(path: String, fmt: String) = post(EngProto.SAVE) { it.putString("path", path); it.putString("fmt", fmt) }
+    fun baseline() = post(EngProto.BASELINE) { }
 
     fun readSlot(slot: Int, bmp: Bitmap) {
         val m = shmMap ?: return
@@ -214,7 +216,8 @@ class EngineClient(private val app: Context, private val l: Listener) {
             }
             EngProto.TILE -> l.onTile(d.getInt("id"), d.getInt("slot"), d.getBoolean("ok"), d.getLong("ms10") / 100.0)
             EngProto.CB -> l.onCallback(d.getInt("signal"), d.getString("payload") ?: "")
-            EngProto.SAVED -> l.onSaved(d.getBoolean("ok"), d.getDouble("ms"), d.getLong("bytes"), d.getString("error"))
+            EngProto.SAVED -> l.onSaved(d.getBoolean("ok"), d.getDouble("ms"), d.getLong("bytes"), d.getString("error"), d.getBoolean("merged"), d.getString("mergeNote"))
+            EngProto.BASELINED -> l.onBaseline(d.getBoolean("ok"), d.getDouble("ms"), d.getString("error"))
         }
     }
 }

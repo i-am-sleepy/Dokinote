@@ -1,0 +1,665 @@
+package app.dokinote.office.lok
+
+import java.io.File
+import java.io.StringReader
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
+import org.w3c.dom.Node
+import org.xml.sax.InputSource
+
+/**
+ * Non-destructive save (layer L3 of docs/OFFICE_COMPAT_LAYER.md): keep the ORIGINAL package as the source of truth and
+ * merge only what the user changed into it, instead of trusting LibreOffice's own export, which drops what it does not
+ * model (WPS data, paragraph ids, drawing data, settings, theme ...).
+ *
+ *  - B0 = LibreOffice's export of the document right after it was loaded (before any edit)
+ *  - B1 = LibreOffice's export of the edited document
+ *  Both come from the same exporter, so whatever LibreOffice loses is lost in both and cancels in the comparison.
+ *  Paragraphs that are identical in B0 and B1 stay byte-identical from the original. Changed paragraphs are patched
+ *  into the original paragraph (text, tabs, line breaks, bold/italic/underline); paragraphs the user added, split,
+ *  merged or deleted are rebuilt from the neighbouring original paragraph's properties.
+ *
+ *  On any doubt the merge refuses (Result.ok == false) and the caller keeps LibreOffice's export with a warning:
+ *  changed tables/sections/shapes, changed styles, numbering, media or any other part, paragraph property changes,
+ *  paragraphs that cannot be matched to the original, run structures it does not understand.
+ */
+object DocxMerge {
+    class Result(
+        val ok: Boolean,
+        val note: String,
+        val patched: Int = 0,
+        val inserted: Int = 0,
+        val deleted: Int = 0,
+    )
+
+    internal class Outcome(val xml: String?, val note: String, val patched: Int = 0, val inserted: Int = 0, val deleted: Int = 0)
+
+    private const val DOC = "word/document.xml"
+    private const val W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+    private const val T_DRAWING = '\uE000'
+    private const val T_PAGEBREAK = '\uE001'
+    private const val T_OTHER = '\uE002'
+
+    // ---------------------------------------------------------------- package level
+
+    /** Writes the merged package to [out]. The three inputs are only read. */
+    fun merge(original: File, b0: File, b1: File, out: File): Result {
+        try {
+            ZipFile(original).use { zo ->
+                ZipFile(b0).use { z0 ->
+                    ZipFile(b1).use { z1 ->
+                        val n0 = z0.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toSet()
+                        val n1 = z1.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toSet()
+                        if (n0 != n1) return Result(false, "parts differ between before and after")
+                        for (n in n0) {
+                            if (n == DOC || n.startsWith("docProps/")) continue
+                            val a = z0.getInputStream(z0.getEntry(n)).use { it.readBytes() }
+                            val b = z1.getInputStream(z1.getEntry(n)).use { it.readBytes() }
+                            if (!a.contentEquals(b)) return Result(false, "part changed: $n")
+                        }
+                        val eo = zo.getEntry(DOC) ?: return Result(false, "no $DOC in the original")
+                        val xo = zo.getInputStream(eo).use { String(it.readBytes(), Charsets.UTF_8) }
+                        val x0 = z0.getInputStream(z0.getEntry(DOC)).use { String(it.readBytes(), Charsets.UTF_8) }
+                        val x1 = z1.getInputStream(z1.getEntry(DOC)).use { String(it.readBytes(), Charsets.UTF_8) }
+                        val r = mergeXml(xo, x0, x1)
+                        val merged = r.xml ?: return Result(false, r.note)
+                        out.parentFile?.mkdirs()
+                        ZipOutputStream(out.outputStream().buffered()).use { zos ->
+                            val en = zo.entries()
+                            while (en.hasMoreElements()) {
+                                val e = en.nextElement()
+                                val ne = ZipEntry(e.name)
+                                if (e.time != -1L) ne.time = e.time
+                                zos.putNextEntry(ne)
+                                if (!e.isDirectory) {
+                                    if (e.name == DOC) zos.write(merged.toByteArray(Charsets.UTF_8))
+                                    else zo.getInputStream(e).use { it.copyTo(zos) }
+                                }
+                                zos.closeEntry()
+                            }
+                        }
+                        return Result(true, r.note, r.patched, r.inserted, r.deleted)
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            return Result(false, "merge failed: $t")
+        }
+    }
+
+    // ---------------------------------------------------------------- document.xml level
+
+    internal class Para(val start: Int, val end: Int)
+
+    private val TAG = Regex("""<(/?)(w:p|mc:Fallback)(?=[\s>/])([^>]*)>""")
+
+    /** Paragraph spans in document order, without the copies inside mc:Fallback (which LibreOffice never reads). */
+    internal fun scan(xml: String): List<Para> {
+        val res = ArrayList<Para>()
+        val stack = ArrayList<Int>()
+        var fb = 0
+        for (m in TAG.findAll(xml)) {
+            val closing = m.groupValues[1] == "/"
+            if (m.groupValues[2] == "mc:Fallback") {
+                if (closing) fb-- else if (!m.value.endsWith("/>")) fb++
+                continue
+            }
+            if (fb > 0) continue
+            if (closing) {
+                if (stack.isEmpty()) continue
+                val s = stack.removeAt(stack.size - 1)
+                res.add(Para(s, m.range.last + 1))
+            } else if (m.value.endsWith("/>")) {
+                res.add(Para(m.range.first, m.range.last + 1))
+            } else {
+                stack.add(m.range.first)
+            }
+        }
+        res.sortBy { it.start }
+        return res
+    }
+
+    private fun outermost(ps: List<Para>): List<Para> {
+        val res = ArrayList<Para>()
+        var end = -1
+        for (p in ps) if (p.start >= end) { res.add(p); end = p.end }
+        return res
+    }
+
+    private fun skeleton(xml: String, ps: List<Para>): String {
+        val sb = StringBuilder()
+        var pos = 0
+        for (p in outermost(ps)) { sb.append(xml, pos, p.start).append('\u00B6'); pos = p.end }
+        sb.append(xml, pos, xml.length)
+        // adjacent paragraphs form one group, so adding or removing a paragraph is not a structure change
+        return sb.toString().replace(Regex("(?:\u00B6\\s*)+"), "\u00B6")
+    }
+
+    private fun rootDecl(xml: String): String {
+        val i = xml.indexOf("<w:document")
+        val e = if (i >= 0) xml.indexOf('>', i) else -1
+        if (i < 0 || e < 0) return ""
+        return Regex("""xmlns(?::\w+)?="[^"]*"""").findAll(xml.substring(i, e)).joinToString(" ") { it.value }
+    }
+
+    internal fun mergeXml(o: String, b0: String, b1: String): Outcome {
+        val po = scan(o); val p0 = scan(b0); val p1 = scan(b1)
+        if (po.isEmpty() || p0.isEmpty()) return Outcome(null, "no paragraphs found")
+        if (skeleton(b0, p0) != skeleton(b1, p1)) return Outcome(null, "structure changed (tables, sections or shapes)")
+        val nsO = rootDecl(o); val ns0 = rootDecl(b0); val ns1 = rootDecl(b1)
+        val r0 = p0.map { b0.substring(it.start, it.end) }
+        val r1 = p1.map { b1.substring(it.start, it.end) }
+        val pairs01 = align(r0, r1)
+        // hunks between B0 and B1
+        class Hunk(val a: Int, val b: Int, val c: Int, val d: Int) // b0 [a,b) -> b1 [c,d)
+        val hunks = ArrayList<Hunk>()
+        var pi = -1; var pj = -1
+        for ((i, j) in pairs01 + listOf(r0.size to r1.size)) {
+            if (i - pi > 1 || j - pj > 1) hunks.add(Hunk(pi + 1, i, pj + 1, j))
+            pi = i; pj = j
+        }
+        if (hunks.isEmpty()) return Outcome(o, "no changes", 0, 0, 0)
+
+        // align the original with B0 by paragraph text
+        val sigO = po.map { quickSig(o.substring(it.start, it.end)) }
+        val sig0 = p0.map { quickSig(b0.substring(it.start, it.end)) }
+        val pairsO0 = align(sigO, sig0)
+        val b0ToO = IntArray(p0.size) { -1 }
+        for ((io, ib) in pairsO0) b0ToO[ib] = io
+
+        class Rep(val start: Int, val end: Int, val text: String)
+        val reps = ArrayList<Rep>()
+        var patched = 0; var inserted = 0; var deleted = 0
+
+        fun between(a: Para, b: Para): Boolean = o.substring(a.end, b.start).isBlank()
+
+        for (h in hunks) {
+            val n0 = h.b - h.a; val n1 = h.d - h.c
+            if (n0 == n1 && n0 > 0) {
+                for (k in 0 until n0) {
+                    val io = b0ToO[h.a + k]
+                    if (io < 0) return Outcome(null, "a changed paragraph was not found in the original")
+                    val ps = po[io]
+                    val orig = o.substring(ps.start, ps.end)
+                    val before = b0.substring(p0[h.a + k].start, p0[h.a + k].end)
+                    val after = b1.substring(p1[h.c + k].start, p1[h.c + k].end)
+                    val res = patchParagraph(orig, nsO, before, ns0, after, ns1) ?: return Outcome(null, "paragraph not mergeable")
+                    if (res != orig) { reps.add(Rep(ps.start, ps.end, res)); patched++ }
+                }
+            } else if (n0 == 0) {
+                // paragraphs inserted after the one matched to the previous B0 paragraph
+                val anchorB0 = h.a - 1
+                if (anchorB0 < 0) return Outcome(null, "paragraph inserted before the first paragraph")
+                val io = b0ToO[anchorB0]
+                if (io < 0) return Outcome(null, "insert anchor not found in the original")
+                val tpl = po[io]
+                val sb = StringBuilder()
+                for (k in 0 until n1) {
+                    val after = b1.substring(p1[h.c + k].start, p1[h.c + k].end)
+                    sb.append(buildParagraph(o.substring(tpl.start, tpl.end), nsO, after, ns1, false) ?: return Outcome(null, "inserted paragraph not buildable"))
+                }
+                reps.add(Rep(tpl.end, tpl.end, sb.toString())); inserted += n1
+            } else {
+                // n0 != n1: delete the matched original paragraphs and rebuild the new ones from the first one
+                val ios = (h.a until h.b).map { b0ToO[it] }
+                if (ios.any { it < 0 }) return Outcome(null, "a changed paragraph was not found in the original")
+                for (x in 1 until ios.size) if (ios[x] != ios[x - 1] + 1 || !between(po[ios[x - 1]], po[ios[x]])) return Outcome(null, "changed paragraphs are not adjacent in the original")
+                val first = po[ios.first()]; val last = po[ios.last()]
+                val tplXml = o.substring(first.start, first.end)
+                val sb = StringBuilder()
+                for (k in 0 until n1) {
+                    val after = b1.substring(p1[h.c + k].start, p1[h.c + k].end)
+                    sb.append(buildParagraph(tplXml, nsO, after, ns1, k == 0) ?: return Outcome(null, "rebuilt paragraph not buildable"))
+                }
+                reps.add(Rep(first.start, last.end, sb.toString()))
+                if (n1 > n0) inserted += n1 - n0 else deleted += n0 - n1
+                patched += minOf(n0, n1)
+            }
+        }
+        // apply from the end so offsets stay valid; refuse overlapping replacements
+        reps.sortBy { it.start }
+        for (x in 1 until reps.size) if (reps[x].start < reps[x - 1].end) return Outcome(null, "overlapping changes")
+        val sb = StringBuilder(o)
+        for (r in reps.asReversed()) sb.replace(r.start, r.end, r.text)
+        return Outcome(sb.toString(), "merged: $patched paragraph(s) patched, $inserted added, $deleted removed", patched, inserted, deleted)
+    }
+
+    // ---------------------------------------------------------------- alignment (patience diff with LCS fallback)
+
+    internal fun align(a: List<String>, b: List<String>): List<Pair<Int, Int>> {
+        val out = ArrayList<Pair<Int, Int>>()
+        alignRange(a, 0, a.size, b, 0, b.size, out)
+        return out
+    }
+
+    private fun alignRange(a: List<String>, a0: Int, a1: Int, b: List<String>, b0: Int, b1: Int, out: MutableList<Pair<Int, Int>>) {
+        var i0 = a0; var j0 = b0; var i1 = a1; var j1 = b1
+        val head = ArrayList<Pair<Int, Int>>()
+        while (i0 < i1 && j0 < j1 && a[i0] == b[j0]) { head.add(i0 to j0); i0++; j0++ }
+        val tail = ArrayList<Pair<Int, Int>>()
+        while (i1 > i0 && j1 > j0 && a[i1 - 1] == b[j1 - 1]) { i1--; j1--; tail.add(i1 to j1) }
+        out.addAll(head)
+        if (i0 < i1 && j0 < j1) {
+            val ca = HashMap<String, Int>(); for (i in i0 until i1) ca[a[i]] = (ca[a[i]] ?: 0) + 1
+            val cb = HashMap<String, Int>(); for (j in j0 until j1) cb[b[j]] = (cb[b[j]] ?: 0) + 1
+            val posB = HashMap<String, Int>(); for (j in j0 until j1) if (cb[b[j]] == 1) posB[b[j]] = j
+            val cand = ArrayList<IntArray>()
+            for (i in i0 until i1) if (ca[a[i]] == 1) posB[a[i]]?.let { cand.add(intArrayOf(i, it)) }
+            val lis = increasing(cand)
+            if (lis.isEmpty()) {
+                if ((i1 - i0).toLong() * (j1 - j0) <= 4_000_000L) lcs(a, i0, i1, b, j0, j1, out)
+            } else {
+                var pi = i0; var pj = j0
+                for (c in lis) {
+                    alignRange(a, pi, c[0], b, pj, c[1], out)
+                    out.add(c[0] to c[1]); pi = c[0] + 1; pj = c[1] + 1
+                }
+                alignRange(a, pi, i1, b, pj, j1, out)
+            }
+        }
+        out.addAll(tail.asReversed())
+    }
+
+    /** Longest subsequence of [cand] (sorted by a) whose second values increase. */
+    private fun increasing(cand: List<IntArray>): List<IntArray> {
+        if (cand.isEmpty()) return cand
+        val tails = ArrayList<Int>(); val prev = IntArray(cand.size) { -1 }
+        for (k in cand.indices) {
+            var lo = 0; var hi = tails.size
+            while (lo < hi) { val mid = (lo + hi) / 2; if (cand[tails[mid]][1] < cand[k][1]) lo = mid + 1 else hi = mid }
+            if (lo > 0) prev[k] = tails[lo - 1]
+            if (lo == tails.size) tails.add(k) else tails[lo] = k
+        }
+        val res = ArrayList<IntArray>()
+        var k = tails.last()
+        while (k >= 0) { res.add(cand[k]); k = prev[k] }
+        res.reverse()
+        return res
+    }
+
+    private fun lcs(a: List<String>, a0: Int, a1: Int, b: List<String>, b0: Int, b1: Int, out: MutableList<Pair<Int, Int>>) {
+        val n = a1 - a0; val m = b1 - b0
+        val dp = IntArray((n + 1) * (m + 1))
+        for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) {
+            dp[i * (m + 1) + j] = if (a[a0 + i] == b[b0 + j]) dp[(i + 1) * (m + 1) + j + 1] + 1
+            else maxOf(dp[(i + 1) * (m + 1) + j], dp[i * (m + 1) + j + 1])
+        }
+        var i = 0; var j = 0
+        while (i < n && j < m) {
+            if (a[a0 + i] == b[b0 + j]) { out.add((a0 + i) to (b0 + j)); i++; j++ }
+            else if (dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + j + 1]) i++ else j++
+        }
+    }
+
+    // ---------------------------------------------------------------- paragraph text signature (regex, no DOM)
+
+    private val HEAVY = Regex("""<(/?)(mc:AlternateContent|w:drawing|w:pict|w:object)(?=[\s>/])([^>]*?)(/?)>""")
+    private val SIG_TOKEN = Regex(
+        """<w:t(?:\s[^>]*)?>([^<]*)</w:t>|<w:t(?:\s[^>]*)?/>|<w:tab\s*/>|<w:br(?:\s[^>]*)?/>|<w:cr\s*/>|<w:noBreakHyphen\s*/>|<w:softHyphen\s*/>|<w:drawing/>|<w:(?:fldChar|instrText|delText|footnoteReference|endnoteReference|sym|ptab|pgNum|annotationRef|fldSimple)\b""",
+    )
+
+    /** Replaces every outermost drawing/pict/object/AlternateContent block by an empty `<w:drawing/>`. */
+    internal fun stripHeavy(s: String): String {
+        if (!s.contains("<w:drawing") && !s.contains("<w:pict") && !s.contains("<w:object") && !s.contains("<mc:Alt")) return s
+        val sb = StringBuilder()
+        var depth = 0; var pos = 0; var start = 0
+        for (m in HEAVY.findAll(s)) {
+            val closing = m.groupValues[1] == "/"; val selfClosing = m.groupValues[4] == "/"
+            if (depth == 0) {
+                if (closing) continue
+                sb.append(s, pos, m.range.first); start = m.range.first
+                if (selfClosing) { sb.append("<w:drawing/>"); pos = m.range.last + 1; continue }
+                depth = 1
+            } else if (closing) {
+                depth--
+                if (depth == 0) { sb.append("<w:drawing/>"); pos = m.range.last + 1 }
+            } else if (!selfClosing) depth++
+        }
+        if (depth != 0) return s // unbalanced: leave untouched, the DOM check will refuse it
+        sb.append(s, pos, s.length)
+        return sb.toString()
+    }
+
+    private fun unescape(t: String): String {
+        if (t.indexOf('&') < 0) return t
+        return Regex("""&(#x[0-9A-Fa-f]+|#\d+|amp|lt|gt|quot|apos);""").replace(t) { m ->
+            val g = m.groupValues[1]
+            when {
+                g == "amp" -> "&"; g == "lt" -> "<"; g == "gt" -> ">"; g == "quot" -> "\""; g == "apos" -> "'"
+                g.startsWith("#x") -> String(Character.toChars(g.substring(2).toInt(16)))
+                else -> String(Character.toChars(g.substring(1).toInt()))
+            }
+        }
+    }
+
+    /** The paragraph's visible sequence as characters: text, tab, line break, and private-use characters for objects. */
+    internal fun quickSig(paraXml: String): String {
+        val s = stripHeavy(paraXml).replace(Regex("""<w:pPr>.*?</w:pPr>""", RegexOption.DOT_MATCHES_ALL), "")
+        val sb = StringBuilder()
+        for (m in SIG_TOKEN.findAll(s)) {
+            val v = m.value
+            when {
+                v.startsWith("<w:t>") || (v.startsWith("<w:t ") && !v.endsWith("/>")) -> sb.append(unescape(m.groupValues[1]))
+                v.startsWith("<w:t") && v.endsWith("/>") && !v.startsWith("<w:tab") -> {}
+                v.startsWith("<w:tab") -> sb.append('\t')
+                v.startsWith("<w:br") -> sb.append(if (v.contains("w:type=\"page\"") || v.contains("w:type=\"column\"")) T_PAGEBREAK else '\n')
+                v.startsWith("<w:cr") -> sb.append('\n')
+                v.startsWith("<w:noBreakHyphen") -> sb.append('\u2011')
+                v.startsWith("<w:softHyphen") -> sb.append('\u00AD')
+                v.startsWith("<w:drawing/>") -> sb.append(T_DRAWING)
+                else -> sb.append(T_OTHER)
+            }
+        }
+        return sb.toString()
+    }
+
+    // ---------------------------------------------------------------- DOM helpers
+
+    private fun parse(paraXml: String, ns: String): Element? = try {
+        val f = DocumentBuilderFactory.newInstance()
+        f.isNamespaceAware = true
+        try { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) } catch (_: Throwable) {}
+        val doc = f.newDocumentBuilder().parse(InputSource(StringReader("<w:wrap $ns>$paraXml</w:wrap>")))
+        var c = doc.documentElement.firstChild
+        while (c != null && c.nodeType != Node.ELEMENT_NODE) c = c.nextSibling
+        c as? Element
+    } catch (t: Throwable) { null }
+
+    private fun esc(s: String, attr: Boolean): String {
+        val sb = StringBuilder(s.length + 8)
+        for (ch in s) when (ch) {
+            '&' -> sb.append("&amp;"); '<' -> sb.append("&lt;"); '>' -> sb.append("&gt;")
+            '"' -> if (attr) sb.append("&quot;") else sb.append(ch)
+            '\n' -> if (attr) sb.append("&#10;") else sb.append(ch)
+            '\r' -> if (attr) sb.append("&#13;") else sb.append(ch)
+            '\t' -> if (attr) sb.append("&#9;") else sb.append(ch)
+            else -> sb.append(ch)
+        }
+        return sb.toString()
+    }
+
+    private fun ser(n: Node, sb: StringBuilder) {
+        when (n.nodeType) {
+            Node.ELEMENT_NODE -> {
+                sb.append('<').append(n.nodeName)
+                val at = n.attributes
+                for (i in 0 until at.length) { val a = at.item(i); sb.append(' ').append(a.nodeName).append("=\"").append(esc(a.nodeValue, true)).append('"') }
+                if (!n.hasChildNodes()) sb.append("/>")
+                else { sb.append('>'); var c = n.firstChild; while (c != null) { ser(c, sb); c = c.nextSibling }; sb.append("</").append(n.nodeName).append('>') }
+            }
+            Node.TEXT_NODE, Node.CDATA_SECTION_NODE -> sb.append(esc(n.nodeValue, false))
+            else -> {}
+        }
+    }
+
+    private fun serialize(e: Element): String { val sb = StringBuilder(); ser(e, sb); return sb.toString() }
+
+    private fun local(n: Node) = n.localName ?: n.nodeName.substringAfter(':')
+    private fun isW(n: Node, name: String) = n.nodeType == Node.ELEMENT_NODE && n.namespaceURI == W && local(n) == name
+    private fun kids(e: Node): List<Node> { val r = ArrayList<Node>(); var c = e.firstChild; while (c != null) { r.add(c); c = c.nextSibling }; return r }
+    private fun child(e: Node, name: String): Element? = kids(e).firstOrNull { isW(it, name) } as? Element
+
+    // ---------------------------------------------------------------- items
+
+    /** One visible unit of a paragraph. b/i/u are tri-state: null = not written, "T"/"F" for b and i, the value for u. */
+    internal class Item(val ch: Char, val run: Element?, val node: Node?, val b: String?, val i: String?, val u: String?) {
+        fun attrs() = listOf(b, i, u)
+    }
+
+    private val ALLOWED_PARA_CHILDREN = setOf("pPr", "r", "bookmarkStart", "bookmarkEnd", "proofErr", "hyperlink", "permStart", "permEnd", "commentRangeStart", "commentRangeEnd")
+    private val HEAVY_NAMES = setOf("drawing", "pict", "object")
+
+    private fun onOff(rPr: Element?, name: String): String? {
+        val e = rPr?.let { child(it, name) } ?: return null
+        val v = e.getAttributeNS(W, "val")
+        return if (v == "0" || v == "false" || v == "off") "F" else "T"
+    }
+
+    private fun underline(rPr: Element?): String? {
+        val e = rPr?.let { child(it, "u") } ?: return null
+        val v = e.getAttributeNS(W, "val")
+        return if (v.isEmpty()) "single" else v
+    }
+
+    /** Items of a paragraph element, or null when it has a structure this merge does not understand. */
+    internal fun extract(p: Element): List<Item>? {
+        val res = ArrayList<Item>()
+        fun run(r: Element) {
+            val rPr = child(r, "rPr")
+            val b = onOff(rPr, "b"); val i = onOff(rPr, "i"); val u = underline(rPr)
+            for (c in kids(r)) {
+                if (c.nodeType != Node.ELEMENT_NODE) continue
+                val l = local(c)
+                if (c.namespaceURI == W) { when {
+                    l == "rPr" || l == "lastRenderedPageBreak" -> {}
+                    l == "t" -> for (ch in c.textContent) res.add(Item(ch, r, c, b, i, u))
+                    l == "tab" -> res.add(Item('\t', r, c, b, i, u))
+                    l == "br" -> {
+                        val t = (c as Element).getAttributeNS(W, "type")
+                        res.add(Item(if (t == "page" || t == "column") T_PAGEBREAK else '\n', r, c, b, i, u))
+                    }
+                    l == "cr" -> res.add(Item('\n', r, c, b, i, u))
+                    l == "noBreakHyphen" -> res.add(Item('\u2011', r, c, b, i, u))
+                    l == "softHyphen" -> res.add(Item('\u00AD', r, c, b, i, u))
+                    l in HEAVY_NAMES -> res.add(Item(T_DRAWING, r, c, b, i, u))
+                    else -> res.add(Item(T_OTHER, r, c, b, i, u))
+                } } else if (local(c) == "AlternateContent") { res.add(Item(T_DRAWING, r, c, b, i, u)) }
+                else { res.add(Item(T_OTHER, r, c, b, i, u)) }
+            }
+        }
+        for (c in kids(p)) {
+            if (c.nodeType != Node.ELEMENT_NODE) continue
+            if (c.namespaceURI != W || local(c) !in ALLOWED_PARA_CHILDREN) return null
+            when (local(c)) {
+                "r" -> run(c as Element)
+                "hyperlink" -> for (h in kids(c)) {
+                    if (h.nodeType != Node.ELEMENT_NODE) continue
+                    if (isW(h, "r")) run(h as Element) else if (!isW(h, "bookmarkStart") && !isW(h, "bookmarkEnd") && !isW(h, "proofErr")) return null
+                }
+            }
+        }
+        return res
+    }
+
+    // ---------------------------------------------------------------- run building
+
+    private val RPR_ORDER = listOf(
+        "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss",
+        "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz", "szCs",
+        "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath",
+    )
+
+    private fun setRprChild(rPr: Element, name: String, value: String?) {
+        val doc = rPr.ownerDocument
+        child(rPr, name)?.let { rPr.removeChild(it) }
+        if (value == null) return
+        val e = doc.createElementNS(W, (rPr.prefix ?: "w") + ":" + name)
+        if (name == "u") e.setAttributeNS(W, (rPr.prefix ?: "w") + ":val", value)
+        else if (value == "F") e.setAttributeNS(W, (rPr.prefix ?: "w") + ":val", "0")
+        val myIdx = RPR_ORDER.indexOf(name)
+        val before = kids(rPr).firstOrNull { n -> n.nodeType == Node.ELEMENT_NODE && RPR_ORDER.indexOf(local(n)).let { it > myIdx || it < 0 } }
+        if (before != null) rPr.insertBefore(e, before) else rPr.appendChild(e)
+    }
+
+    /** A copy of [run] (attributes and run properties) with no content and the given b/i/u. */
+    private fun emptyRunLike(run: Element?, p: Element, attrs: List<String?>, base: List<String?>?): Element {
+        val doc = p.ownerDocument
+        val pre = p.prefix ?: "w"
+        val r: Element = if (run != null) run.cloneNode(false) as Element else doc.createElementNS(W, "$pre:r")
+        val srcRpr = run?.let { child(it, "rPr") } ?: child(p, "pPr")?.let { child(it, "rPr") }
+        val rPr: Element = if (srcRpr != null) srcRpr.cloneNode(true) as Element else doc.createElementNS(W, "$pre:rPr")
+        // paragraph-mark only properties must not leak into runs
+        for (n in listOf("ins", "del", "moveFrom", "moveTo", "rPrChange")) child(rPr, n)?.let { rPr.removeChild(it) }
+        if (base == null || base != attrs) {
+            setRprChild(rPr, "b", attrs[0]); setRprChild(rPr, "i", attrs[1]); setRprChild(rPr, "u", attrs[2])
+        }
+        if (rPr.hasChildNodes()) r.appendChild(rPr)
+        return r
+    }
+
+    private fun addText(r: Element, sb: StringBuilder) {
+        if (sb.isEmpty()) return
+        val doc = r.ownerDocument
+        val pre = r.prefix ?: "w"
+        val t = doc.createElementNS(W, "$pre:t")
+        val s = sb.toString()
+        if (s.first().isWhitespace() || s.last().isWhitespace() || s.contains("  ")) t.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve")
+        t.appendChild(doc.createTextNode(s))
+        r.appendChild(t)
+        sb.setLength(0)
+    }
+
+    /** Emits runs for a sequence of (item, attrs) entries; consecutive entries with equal attrs share a run. */
+    private fun emit(entries: List<Pair<Item?, Char>>, attrsOf: List<List<String?>>, tplRun: Element?, p: Element, baseAttrs: List<String?>?): List<Element> {
+        val out = ArrayList<Element>()
+        var cur: Element? = null
+        var curAttrs: List<String?>? = null
+        val text = StringBuilder()
+        fun flush() { if (cur != null) { addText(cur!!, text); out.add(cur!!); cur = null } }
+        for (k in entries.indices) {
+            val (item, ch) = entries[k]
+            val a = attrsOf[k]
+            val tokenNode = if (item != null && (ch == T_DRAWING || ch == T_PAGEBREAK || ch == T_OTHER)) item.node else null
+            if (tokenNode != null) {
+                flush()
+                val r = emptyRunLike(tplRun, p, a, baseAttrs)
+                r.appendChild(tokenNode.cloneNode(true))
+                out.add(r); curAttrs = null
+                continue
+            }
+            if (cur == null || curAttrs != a) { flush(); cur = emptyRunLike(tplRun, p, a, baseAttrs); curAttrs = a }
+            val doc = p.ownerDocument; val pre = p.prefix ?: "w"
+            when (ch) {
+                '\t' -> { addText(cur!!, text); cur!!.appendChild(doc.createElementNS(W, "$pre:tab")) }
+                '\n' -> { addText(cur!!, text); cur!!.appendChild(doc.createElementNS(W, "$pre:br")) }
+                '\u2011' -> { addText(cur!!, text); cur!!.appendChild(doc.createElementNS(W, "$pre:noBreakHyphen")) }
+                '\u00AD' -> { addText(cur!!, text); cur!!.appendChild(doc.createElementNS(W, "$pre:softHyphen")) }
+                else -> text.append(ch)
+            }
+        }
+        flush()
+        return out
+    }
+
+    // ---------------------------------------------------------------- patching one paragraph
+
+    private fun charLcs(a: CharArray, b: CharArray): List<Pair<Int, Int>>? {
+        var s = 0
+        while (s < a.size && s < b.size && a[s] == b[s]) s++
+        var ea = a.size; var eb = b.size
+        while (ea > s && eb > s && a[ea - 1] == b[eb - 1]) { ea--; eb-- }
+        val n = ea - s; val m = eb - s
+        if (n.toLong() * m > 25_000_000L) return null
+        val res = ArrayList<Pair<Int, Int>>()
+        for (i in 0 until s) res.add(i to i)
+        if (n > 0 && m > 0) {
+            val dp = IntArray((n + 1) * (m + 1))
+            for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) {
+                dp[i * (m + 1) + j] = if (a[s + i] == b[s + j]) dp[(i + 1) * (m + 1) + j + 1] + 1 else maxOf(dp[(i + 1) * (m + 1) + j], dp[i * (m + 1) + j + 1])
+            }
+            var i = 0; var j = 0
+            while (i < n && j < m) {
+                if (a[s + i] == b[s + j]) { res.add((s + i) to (s + j)); i++; j++ }
+                else if (dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + j + 1]) i++ else j++
+            }
+        }
+        for (k in 0 until a.size - ea) res.add((ea + k) to (eb + k))
+        return res
+    }
+
+    private fun pPrText(p: Element): String = child(p, "pPr")?.let { serialize(it) } ?: ""
+
+    /** Returns the patched original paragraph, or null when it cannot be merged safely. */
+    internal fun patchParagraph(orig: String, nsO: String, before: String, ns0: String, after: String, ns1: String): String? {
+        if (stripHeavy(before) == stripHeavy(after)) return orig
+        val oP = parse(orig, nsO) ?: return null
+        val bP = parse(stripHeavy(before), ns0) ?: return null
+        val aP = parse(stripHeavy(after), ns1) ?: return null
+        if (pPrText(bP) != pPrText(aP)) return null // paragraph properties changed: not something the editor can do, refuse
+        val io = extract(oP) ?: return null
+        val ib = extract(bP) ?: return null
+        val ia = extract(aP) ?: return null
+        if (io.size != ib.size || io.indices.any { io[it].ch != ib[it].ch }) return null
+        val pairs = charLcs(CharArray(ib.size) { ib[it].ch }, CharArray(ia.size) { ia[it].ch }) ?: return null
+        // tokens (objects, fields) must survive unchanged
+        val keptB = BooleanArray(ib.size); val matchOf = IntArray(ib.size) { -1 }
+        for ((x, y) in pairs) { keptB[x] = true; matchOf[x] = y }
+        for (x in ib.indices) if (!keptB[x] && ib[x].ch >= T_DRAWING && ib[x].ch <= T_OTHER) return null
+        val matchedA = BooleanArray(ia.size); for ((_, y) in pairs) matchedA[y] = true
+        for (y in ia.indices) if (!matchedA[y] && ia[y].ch >= T_DRAWING && ia[y].ch <= T_OTHER) return null
+        // newAttrs for kept items; inserted items after each original item (index -1 = at the start)
+        val newAttrs = Array(io.size) { io[it].attrs() }
+        val changed = BooleanArray(io.size)
+        for (x in ib.indices) if (keptB[x] && ib[x].attrs() != ia[matchOf[x]].attrs()) { newAttrs[x] = ia[matchOf[x]].attrs(); changed[x] = true }
+        val inserts = HashMap<Int, MutableList<Item>>()
+        run {
+            var p0 = 0; var p1 = 0
+            for ((x, y) in pairs + listOf(ib.size to ia.size)) {
+                // B1 items p1 until y are inserted after B0 item (x - 1)
+                for (k in p1 until y) inserts.getOrPut(x - 1) { ArrayList() }.add(ia[k])
+                p0 = x + 1; p1 = y + 1
+            }
+        }
+        if (changed.none { it } && keptB.all { it } && inserts.isEmpty()) return orig
+        // paragraphs with no items at all: insert a fresh run at the end
+        if (io.isEmpty()) {
+            val add = inserts[-1] ?: return orig
+            val entries = add.map { Pair<Item?, Char>(it, it.ch) }
+            val runs = emit(entries, add.map { it.attrs() }, null, oP, null)
+            for (r in runs) oP.appendChild(r)
+            return serialize(oP)
+        }
+        // group items per run
+        val order = ArrayList<Element>(); val byRun = HashMap<Element, MutableList<Int>>()
+        for (k in io.indices) { val r = io[k].run!!; if (r !in byRun) { order.add(r); byRun[r] = ArrayList() }; byRun[r]!!.add(k) }
+        for ((ri, r) in order.withIndex()) {
+            val idx = byRun[r]!!
+            val touched = idx.any { !keptB[it] || changed[it] || inserts.containsKey(it) } || (ri == 0 && inserts.containsKey(-1))
+            if (!touched) continue
+            val entries = ArrayList<Pair<Item?, Char>>(); val attrs = ArrayList<List<String?>>()
+            if (ri == 0) inserts[-1]?.forEach { entries.add(Pair(it, it.ch)); attrs.add(it.attrs()) }
+            for (k in idx) {
+                if (keptB[k]) { entries.add(Pair(io[k], io[k].ch)); attrs.add(newAttrs[k].toList()) }
+                inserts[k]?.forEach { entries.add(Pair(it, it.ch)); attrs.add(it.attrs()) }
+            }
+            // objects/fields must not be re-created from B1 items (they have no node in the original)
+            val first = io[idx.first()]
+            val base = first.attrs()
+            val newRuns = emit(entries.map { e -> if (e.first != null && e.first!!.run == r) e else Pair<Item?, Char>(null, e.second) }, attrs, r, oP, base)
+            val parent = r.parentNode
+            for (nr in newRuns) parent.insertBefore(nr, r)
+            parent.removeChild(r)
+        }
+        return serialize(oP)
+    }
+
+    /** A new paragraph with the properties of [tplXml] and the text of [afterXml] (a LibreOffice paragraph). */
+    internal fun buildParagraph(tplXml: String, nsT: String, afterXml: String, nsA: String, keepIds: Boolean): String? {
+        val t = parse(tplXml, nsT) ?: return null
+        val a = parse(stripHeavy(afterXml), nsA) ?: return null
+        val ia = extract(a) ?: return null
+        if (ia.any { it.ch >= T_DRAWING && it.ch <= T_OTHER }) return null
+        val np = t.cloneNode(false) as Element
+        if (!keepIds) {
+            val at = np.attributes
+            val drop = ArrayList<String>()
+            for (i in 0 until at.length) { val n = at.item(i).nodeName; if (n.endsWith(":paraId") || n.endsWith(":textId")) drop.add(n) }
+            for (n in drop) np.removeAttribute(n)
+        }
+        child(t, "pPr")?.let {
+            val c = it.cloneNode(true) as Element
+            child(c, "sectPr")?.let { s -> if (!keepIds) c.removeChild(s) }
+            np.appendChild(c)
+        }
+        // runs: template = first run of the template paragraph
+        val tplRun = kids(t).firstOrNull { isW(it, "r") } as? Element
+        val tplAttrs = tplRun?.let { r -> val rp = child(r, "rPr"); listOf(onOff(rp, "b"), onOff(rp, "i"), underline(rp)) }
+        val runs = emit(ia.map { Pair<Item?, Char>(it, it.ch) }, ia.map { it.attrs() }, tplRun, np, tplAttrs)
+        for (r in runs) np.appendChild(r)
+        return serialize(np)
+    }
+}

@@ -240,6 +240,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
 
     override fun onOpened(info: EngineClient.DocInfo) {
         opening = false
+        baselineAsked = false
         val total = (SystemClock.elapsedRealtime() - openStartedAt) / 1000.0
         docView.setDoc(info)
         val isText = info.type == 0
@@ -260,8 +261,27 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         showStatus("Could not open: $message", true)
     }
 
+    private var baselineAsked = false
+
     private fun toggleEdit() {
         val on = !docView.editMode
+        if (on && !baselineAsked && displayName.endsWith(".docx", ignoreCase = true)) {
+            // Before the first edit the engine exports the document as loaded, so Save can merge only what changed
+            // into the original file. Editing starts when it answers (onBaseline).
+            baselineAsked = true
+            showStatus("Preparing to edit ...", true)
+            client.baseline()
+            return
+        }
+        applyEditMode(on)
+    }
+
+    override fun onBaseline(ok: Boolean, ms: Double, error: String?) {
+        applyEditMode(true)
+        if (!ok) showStatus("Editing is on, but this file cannot be saved non-destructively (${error ?: "unknown"}). Saving will use LibreOffice's own export.", true)
+    }
+
+    private fun applyEditMode(on: Boolean) {
         docView.setEditMode(on)
         editBtn.text = if (on) "Done" else "Edit"
         editBtn.setBackgroundColor(if (on) 0xFF3367D6.toInt() else 0)
@@ -278,12 +298,14 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         client.save(f.absolutePath, "docx")
     }
 
-    override fun onSaved(ok: Boolean, ms: Double, bytes: Long, error: String?) {
+    override fun onSaved(ok: Boolean, ms: Double, bytes: Long, error: String?, merged: Boolean, mergeNote: String?) {
         if (!ok) {
             showStatus("Save failed: ${error ?: "unknown error"}", true)
             return
         }
-        showStatus("Engine wrote %d KB in %.0f ms. Choose where to keep the copy.".format(bytes / 1024, ms), false)
+        val how = if (merged) "Your original file's data is preserved; only edited paragraphs changed."
+        else "Saved with LibreOffice's export (${mergeNote ?: "no reason given"}): data this app does not edit may be dropped."
+        showStatus("Wrote %d KB in %.0f ms. %s Choose where to keep the copy.".format(bytes / 1024, ms, how), !merged)
         val base = displayName.substringBeforeLast('.', displayName).replace(Regex("[^A-Za-z0-9._-]"), "_")
         createDoc.launch("${base}_edited.docx")
     }
