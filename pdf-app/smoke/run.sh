@@ -145,7 +145,8 @@ adb logcat -d > "$OUT/logcat.txt"
 grep -E "app.dokinote|AndroidRuntime|TileRenderer|libc  |DEBUG|FATAL" "$OUT/logcat.txt" | tail -300 > "$OUT/logcat_app.txt"
 PID=$(adb shell pidof $PKG)
 echo "pid at end: '$PID'" | tee -a "$OUT/steps.txt"
-if grep -qE "FATAL EXCEPTION|Fatal signal|ANR in $PKG" "$OUT/logcat.txt"; then
+# Only a crash of the app itself counts: the emulator's own apps (quicksearchbox, when the script ends up on the launcher) crash now and then.
+if grep -A1 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q "Process: $PKG" || grep -qE "Fatal signal.*$PKG|ANR in $PKG" "$OUT/logcat.txt"; then
   echo "SMOKE: CRASH DETECTED" | tee -a "$OUT/steps.txt"
   grep -B2 -A25 -E "FATAL EXCEPTION|Fatal signal" "$OUT/logcat.txt" | head -80 | tee "$OUT/crash.txt"
   exit 1
