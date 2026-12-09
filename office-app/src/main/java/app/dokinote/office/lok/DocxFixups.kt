@@ -29,6 +29,12 @@ class FixupResult(
  * empty and typing goes into the rectangle. Giving such a rectangle an empty text box makes the importer order it
  * like the text boxes, i.e. by relativeHeight. Verified on desktop 26.2: all 9 shapes of MRCP.docx come out in
  * relativeHeight order and the box text shows; desktop 24.2 renders every page identically before and after.
+ *
+ * Fixup 3: table rows stay whole on a page, for documents made by WPS Office only. WPS Writer never splits a table row
+ * across pages, but LibreOffice does unless a row is marked `cantSplit`, so every page break after the first split row
+ * drifts (MRCP.docx: the High Yield box and the pituitary row of the hormone table split; the original moves them to
+ * the next page). Checked against the original WPS PDF with the 26.2 engine: with `cantSplit` the page contents of
+ * pages 3 to 8 match; the row heights already match without any change.
  */
 object DocxFixups {
     private const val DOC_XML = "word/document.xml"
@@ -52,6 +58,9 @@ object DocxFixups {
             var cur = xml
             stripTrailingPageBreaks(cur)?.let { cur = it; notes.add("removed trailing page break") }
             addEmptyTextBoxToPlainShapes(cur)?.let { cur = it; notes.add("ordered plain rectangles under text boxes") }
+            if (isWpsDocument(z)) {
+                makeRowsUnsplittable(cur)?.let { cur = it; notes.add("kept table rows whole on a page (WPS)") }
+            }
             if (notes.isEmpty()) return@use FixupResult(src, false, "nothing to fix")
             val fixed = cur
 
@@ -164,5 +173,40 @@ object DocxFixups {
             }
         }
         return if (changed) out else null
+    }
+
+    private fun isWpsDocument(z: ZipFile): Boolean {
+        val e = z.getEntry("docProps/app.xml") ?: return false
+        if (e.size > 65536) return false
+        val app = z.getInputStream(e).use { String(it.readBytes(), Charsets.UTF_8) }
+        return Regex("""<Application>[^<]*WPS""", RegexOption.IGNORE_CASE).containsMatchIn(app)
+    }
+
+    // A row with no row properties: <w:tr ...>, an optional <w:tblPrEx>, and then straight into the first cell.
+    private val ROW_WITHOUT_PROPS =
+        Regex("""(<w:tr(?:\s[^>]*)?>(?:<w:tblPrEx>(?:(?!</w:tblPrEx>).)*</w:tblPrEx>)?)(?=<w:tc[\s>/])""", RegexOption.DOT_MATCHES_ALL)
+    private val ROW_PROPS = Regex("""<w:trPr>(.*?)</w:trPr>""", RegexOption.DOT_MATCHES_ALL)
+
+    /** Marks every table row `cantSplit`. Returns null when nothing changed. Pure function, no Android dependencies. */
+    internal fun makeRowsUnsplittable(xml: String): String? {
+        if (!xml.contains("<w:tr")) return null
+        var changed = false
+        var cur = ROW_WITHOUT_PROPS.replace(xml) { m ->
+            changed = true
+            m.groupValues[1] + "<w:trPr><w:cantSplit/></w:trPr>"
+        }
+        cur = ROW_PROPS.replace(cur) { m ->
+            if (m.groupValues[1].contains("<w:cantSplit")) {
+                m.value
+            } else {
+                changed = true
+                "<w:trPr><w:cantSplit/>" + m.groupValues[1] + "</w:trPr>"
+            }
+        }
+        if (cur.contains("<w:trPr/>")) {
+            changed = true
+            cur = cur.replace("<w:trPr/>", "<w:trPr><w:cantSplit/></w:trPr>")
+        }
+        return if (changed) cur else null
     }
 }

@@ -119,6 +119,13 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 ## 2026-12-08 (later still): screenshots blocked after editing
 - Likely cause (code reading, untested): `DocView.onCreateInputConnection` asked the keyboard for `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD`; keyboards and some phone makers treat that as a secure field and block screenshots while the keyboard is up. No FLAG_SECURE anywhere in the app. 0.3.7 drops the password variation (suggestions stay off through NO_SUGGESTIONS; composing text is handled by `EditConnection`). Risk: some keyboards may now show suggestions or compose differently; if typing misbehaves, report which keyboard.
 
+## 2026-12-08 (evening): page breaks vs the original WPS PDF
+- The user sent the original (MRCP.pdf, creator WPS Writer; the docx is also WPS Office). Compared page by page against LibreOffice.
+- Desktop 24.2: first divergence on page 2; table rows were about 2.5-6.5 pt shorter than WPS, and rows split across pages where WPS moves them. On 24.2 the combination "min row height + cell margins", +0.5 pt border per row and cantSplit reproduces all 9 page starts/ends of the original.
+- Engine 26.2 (the app's): measured on cut pages (cut at the original's page starts, PNG of page 1): row border pitch is IDENTICAL to the original without any row-height change (60, 80, 60, 114, 80, 60 ... px), so the 24.2 height tweaks are NOT needed and would make rows too tall. What is missing in 26.2 is only that WPS never splits a row: with cantSplit the page contents of pages 3, 5, 6, 7 and 8 match the original (row counts and pitches), and page 4 ends after the Hypothalamus row like the original (the pituitary row no longer splits).
+- 0.3.8 (untested on the phone): `DocxFixups.makeRowsUnsplittable` marks every table row cantSplit, only for documents whose docProps/app.xml Application contains WPS. All 92 rows of MRCP.docx marked, XML valid, 26 sandbox checks pass.
+- Remaining known difference: list numbering across the one-cell High Yield boxes (reference 8-12, 13-16; LO 4-8, 5-8), not fixed.
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 
