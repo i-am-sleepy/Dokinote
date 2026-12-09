@@ -193,6 +193,25 @@ class PageText internal constructor(
         }
     }
 
+    /** The right edge of the widest line of the page (page-normalised): about where the text column ends. */
+    fun textRight(): Float {
+        var r = 0f
+        for (i in 0 until lineCount) r = max(r, lineBox[i * 4 + 2])
+        return r
+    }
+
+    /** One line (or the part of it inside a span): its text range, left and right edge and height (page-normalised). */
+    class Segment(val start: Int, val end: Int, val left: Float, val right: Float, val height: Float, val block: Int)
+
+    /** The lines [span] touches, trimmed to it, in reading order. */
+    fun segmentsOf(span: TextSpan): List<Segment> {
+        val out = ArrayList<Segment>()
+        forEachSegment(span) { ln, s, e ->
+            out.add(Segment(s, e, charLeft(s), charRight(e - 1), lineBox[ln * 4 + 3] - lineBox[ln * 4 + 1], lineBlock[ln]))
+        }
+        return out
+    }
+
     /** Highlight shapes: 8 floats (ul, ur, ll, lr) for each line the span touches. */
     fun quadsOf(span: TextSpan): FloatArray {
         val out = ArrayList<Float>()

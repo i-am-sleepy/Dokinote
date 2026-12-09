@@ -66,6 +66,7 @@ object NoteMarkdown {
                 n == 0 && !atLineStart -> line
                 t.startsWith(">") -> "\\$t"
                 t.startsWith("-") || t.startsWith("+") -> "\\$t"
+                t.startsWith("#") && t.dropWhile { it == '#' }.let { it.isEmpty() || it[0].isWhitespace() } -> "\\$t" // a heading
                 else -> {
                     val digits = t.takeWhile { it in '0'..'9' }
                     if (digits.isNotEmpty() && digits.length < t.length && (t[digits.length] == '.' || t[digits.length] == ')'))
@@ -210,6 +211,53 @@ object NoteMarkdown {
 
     private fun blockId(a: Annotation) = "^dk-" + Ids.short(a.id)
 
+    /**
+     * The Markdown of an extract that is a list as printed ([Quote.layout], see [ListShape]): a list line for each item, nested by
+     * level, with the marks that lie in it shown in the item they touch (never over the marker). Null when there is no layout or it
+     * does not fit the text.
+     */
+    private fun listLines(a: Annotation, all: Collection<Annotation>): String? {
+        val q = a.anchor?.quote ?: return null
+        if (q.layout.isBlank()) return null
+        val rows = q.layout.split('\n')
+        val levels = rows.map { r -> r.takeWhile { it == '\t' }.length }
+        val texts = rows.mapIndexed { i, r -> r.substring(levels[i]) }
+        if (texts.joinToString(" ") != q.exact) return null
+        val pieces = if (a.mark in Marks.types) listOf(Merge.Piece(a.id, 0, q.exact.length, a.mark)) else Merge.pieces(a, all)
+        val out = StringBuilder()
+        var pos = 0
+        var previous = -1 // level of the item above, -1 after a plain line
+        for ((i, t) in texts.withIndex()) {
+            val start = pos
+            pos += t.length + 1
+            val m = ListShape.markerOf(t)
+            val skip = m?.length?.coerceAtMost(t.length) ?: 0
+            val local = pieces.mapNotNull { p ->
+                val from = maxOf(p.from, start + skip)
+                val to = minOf(p.to, start + t.length)
+                if (to > from) Merge.Piece(p.id, from - start - skip, to - start - skip, p.type) else null
+            }
+            val shown = inline(t.substring(skip), local, Fit.FLAT)
+            if (m == null) { // a line that is no item: a paragraph of its own
+                if (out.isNotEmpty()) out.append("\n\n")
+                out.append(shown)
+                previous = -1
+            } else {
+                // Never jump two levels at once: Markdown would turn the item into a code block.
+                val level = levels[i].coerceIn(0, previous + 1)
+                if (out.isNotEmpty()) out.append(if (previous < 0) "\n\n" else "\n") // a list needs a blank line after a paragraph
+                previous = level
+                val marker = when (m.kind) {
+                    ListShape.Kind.ORDERED -> "${m.number}. "
+                    ListShape.Kind.BULLET -> "- "
+                    ListShape.Kind.OTHER -> "- ${escape(m.text)} "
+                }
+                out.append("    ".repeat(level)).append(marker).append(shown)
+            }
+        }
+        return out.toString()
+    }
+
     /** [all] are the document's records: marks inside this extract are shown in its text (see [Merge]). */
     fun renderExtract(a: Annotation, all: Collection<Annotation> = emptyList()): Rendered {
         val anchor = a.anchor
@@ -243,8 +291,13 @@ object NoteMarkdown {
                 sb.toString()
             }
             else -> { // paragraph (and an item shown on its own); a mark carries the Markdown twin of its PDF mark
-                val shown = if (a.mark in Marks.types) Marks.markdown(a.mark, oneLine(text), ::escape) else textOf(a, all, Fit.TRIMMED)
-                val sb = StringBuilder(shown).append(' ').append(link)
+                val lines = if (role == "paragraph") listLines(a, all) else null
+                val shown = when {
+                    lines != null -> lines + "\n"
+                    a.mark in Marks.types -> Marks.markdown(a.mark, oneLine(text), ::escape)
+                    else -> textOf(a, all, Fit.TRIMMED)
+                }
+                val sb = StringBuilder(shown).append(if (lines != null) "\n" else " ").append(link)
                 if (a.note.isBlank()) sb.append(' ').append(blockId(a))
                 else sb.append("\n\n").append(a.note.trim()).append(' ').append(blockId(a))
                 sb.toString()

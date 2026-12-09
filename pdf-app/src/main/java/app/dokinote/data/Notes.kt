@@ -28,6 +28,16 @@ import java.io.File
 class SelectionData(
     val page: Int, val start: Int, val end: Int, val quads: FloatArray,
     val text: String, val prefix: String, val suffix: String,
+    /** Set when the selection is a list as printed: its items, one per line, a tab for each level (see Quote.layout). */
+    val layout: String = "",
+    /** The items of such a list, each with its own place on the page, for extracting them as the items of a list. */
+    val parts: List<SelectionPart> = emptyList(),
+)
+
+/** One item of a list in a selection. [marker] is "" for a line without one; [ordered] is true for "1." style markers. */
+class SelectionPart(
+    val level: Int, val marker: String, val ordered: Boolean, val start: Int, val end: Int, val quads: FloatArray,
+    val text: String, val prefix: String, val suffix: String,
 )
 
 /**
@@ -188,9 +198,12 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                         s.readTopic(target.topicId)?.id ?: return@withContext Result.failure(IllegalStateException("That topic note no longer exists"))
                     else -> ""
                 }
+                // A list as printed, extracted as the items of a list: one item per printed item, nested as printed.
+                val split = list != null && list.style == "" && prefs.splitLists && sel.parts.count { it.marker.isNotEmpty() } >= 2
+                if (split && list != null) return@withContext addSplit(s, d, sel, list, existingList, topicId, newId, note)
                 val extract = Annotation(
                     id = newId, doc = d.id, kind = "extract", topic = topicId,
-                    anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix), sel.start, sel.end),
+                    anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix, if (list == null) sel.layout else ""), sel.start, sel.end),
                     role = if (list != null) "item" else role,
                     note = if (list != null) "" else note,
                     rev = Rev(1, now, by),
@@ -214,17 +227,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                         )
                     )
                 }
-                val saved = s.save(d, name, changed)
-                doc = saved.doc
-                topics = s.listTopics()
-                publish(saved.all.ifEmpty { s.readAnnotations(saved.doc.id) }, saved.doc)
-                rememberTopic(topicId)
-                val where = topicId.takeIf { it.isNotEmpty() }?.let { id -> topics.firstOrNull { it.id == id }?.title } ?: noteTitle ?: "note"
-                if (saved.outcomes.values.any { it == Outcome.CONFLICT }) {
-                    Result.success("$where (a block you edited was left as it is)")
-                } else {
-                    Result.success(where)
-                }
+                persist(s, d, changed, topicId)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -237,6 +240,55 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         return result
     }
 
+    /** Writes [changed] and the note; returns where it went (and says so when a block the user edited was left alone). */
+    private suspend fun persist(s: VaultStore, d: DocRecord, changed: List<Annotation>, topicId: String): Result<String> {
+        val saved = s.save(d, name, changed)
+        doc = saved.doc
+        topics = s.listTopics()
+        publish(saved.all.ifEmpty { s.readAnnotations(saved.doc.id) }, saved.doc)
+        rememberTopic(topicId)
+        val where = topicId.takeIf { it.isNotEmpty() }?.let { id -> topics.firstOrNull { it.id == id }?.title } ?: noteTitle ?: "note"
+        return if (saved.outcomes.values.any { it == Outcome.CONFLICT }) {
+            Result.success("$where (a block you edited was left as it is)")
+        } else {
+            Result.success(where)
+        }
+    }
+
+    /**
+     * A list as printed (see ListShape) becomes the items of a list, one extract per printed item, nested as printed.
+     * A new list is ordered when most of its top-level items carry numbers. The first item takes [firstId] and the user's note.
+     */
+    private suspend fun addSplit(
+        s: VaultStore, d: DocRecord, sel: SelectionData, list: ListChoice, existing: Annotation?, topicId: String, firstId: String, note: String,
+    ): Result<String> {
+        val by = prefs.deviceId
+        val now = Ids.now()
+        val changed = ArrayList<Annotation>()
+        val items = ArrayList<ListItem>()
+        for ((i, p) in sel.parts.withIndex()) {
+            val id = if (i == 0) firstId else Ids.newId()
+            changed.add(
+                Annotation(
+                    id = id, doc = d.id, kind = "extract", topic = topicId,
+                    anchor = Anchor(sel.page + 1, p.quads, Quote(p.text, p.prefix, p.suffix), p.start, p.end),
+                    role = "item", rev = Rev(1, now, by),
+                )
+            )
+            items.add(ListItem(id, list.level + p.level, if (i == 0) note else ""))
+        }
+        val tops = sel.parts.filter { it.level == 0 && it.marker.isNotEmpty() }
+        val ordered = tops.isNotEmpty() && tops.count { it.ordered } * 2 > tops.size
+        changed.add(
+            if (existing != null) existing.copy(items = existing.items + items, rev = existing.next(by, now))
+            else Annotation(
+                id = Ids.newId(), doc = d.id, kind = "list", topic = topicId, title = list.newTitle.trim(),
+                ordered = ordered, style = list.style, items = items, rev = Rev(1, now, by),
+            )
+        )
+        return persist(s, d, changed, topicId)
+    }
+
     /** Shows what is being saved at once, with its final look; the saved record replaces it a moment later. */
     private fun preview(
         newId: String, sel: SelectionData, role: String, note: String, list: ListChoice?, target: NoteTarget,
@@ -246,7 +298,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         val isMark = mark in Marks.types
         val p = Annotation(
             id = newId, doc = doc?.id ?: "", kind = "extract", topic = target.topicId,
-            anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix), sel.start, sel.end),
+            anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix, sel.layout), sel.start, sel.end),
             role = role, note = note, rev = Rev(1, Ids.now(), prefs.deviceId),
             mark = if (isMark) mark else "",
             color = if (isMark) color.ifBlank { Marks.defaultColor(mark) } else "",
@@ -424,7 +476,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     /** Moves the ends of a mark (its handles were dragged on the page): [sel] is the new extent. */
     suspend fun resize(id: String, sel: SelectionData): Result<String> =
         change { all, by ->
-            Edits.resize(all, id, by, anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix), sel.start, sel.end))
+            Edits.resize(all, id, by, anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix, sel.layout), sel.start, sel.end))
         }
 
     /** Changes the comment, and the role of a plain extract or the nesting level of a list item. Null keeps a field. */

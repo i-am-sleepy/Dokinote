@@ -25,11 +25,13 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
+import app.dokinote.annot.ListShape
 import app.dokinote.annot.Marks
 import app.dokinote.annot.PageText
 import app.dokinote.annot.TextSpan
 import app.dokinote.data.PageTheme
 import app.dokinote.data.SelectionData
+import app.dokinote.data.SelectionPart
 import app.dokinote.data.ScrollMode
 import app.dokinote.engine.DocSession
 import app.dokinote.engine.RenderJob
@@ -1596,6 +1598,21 @@ class DocumentView(context: Context) : View(context) {
         val span = TextSpan(s.start, s.end)
         val text = s.text.proseOf(span).ifBlank { return null }
         val (prefix, suffix) = s.text.contextOf(span)
+        // A list as printed keeps its lines, numbers and levels (Quote.layout); its items can be extracted one by one.
+        val shape = ListShape.detect(s.text, span)
+        if (shape != null) {
+            val parts = shape.items.mapNotNull { item ->
+                val from = if (item.marker != null) item.contentStart else item.start
+                if (from >= item.end || item.content.isBlank()) return@mapNotNull null
+                val part = TextSpan(from, item.end)
+                val (pre, post) = s.text.contextOf(part)
+                SelectionPart(
+                    item.level, item.marker?.text.orEmpty(), item.marker?.kind == ListShape.Kind.ORDERED, from, item.end,
+                    s.text.quadsOf(part), item.content, pre, post,
+                )
+            }
+            return SelectionData(s.page, s.start, s.end, s.quads.copyOf(), shape.prose, prefix, suffix, shape.layout, parts)
+        }
         return SelectionData(s.page, s.start, s.end, s.quads.copyOf(), text, prefix, suffix)
     }
 

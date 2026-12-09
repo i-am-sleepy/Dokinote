@@ -61,6 +61,8 @@ class Prefs(context: Context) {
     var showMarks: Boolean by bool("showMarks", true)
     /** Strikethrough marks also get a ~~block~~ in the note (off: they live in the PDF and the vault only). */
     var strikeInNotes: Boolean by bool("strikeInNotes", false)
+    /** A list as printed ("1. … 2. …", bullets) extracted as a list becomes one item per printed item. */
+    var splitLists: Boolean by bool("splitLists", true)
     /** Colour and strength the annotate brushes were last used with, per mark type (see [Marks]). */
     fun markColor(type: String): String = sp.getString("markColor.$type", null) ?: Marks.defaultColor(type)
     fun markOpacity(type: String): Int = sp.getInt("markOpacity.$type", Marks.defaultOpacity(type))

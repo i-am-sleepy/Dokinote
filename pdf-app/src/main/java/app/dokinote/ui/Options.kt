@@ -80,6 +80,9 @@ fun ViewerOptions(prefs: Prefs) {
     SwitchRow("Mark extracted text", "Dotted underline under text already extracted to notes", prefs.showMarks) {
         prefs.showMarks = it
     }
+    SwitchRow("Split printed lists into items", "On: extracting a numbered or bulleted list as a list makes one item per printed item, nested as printed", prefs.splitLists) {
+        prefs.splitLists = it
+    }
     SwitchRow("Strikethroughs in notes", "Off: a strikethrough stays in the PDF only, not in the note", prefs.strikeInNotes) {
         prefs.strikeInNotes = it
     }

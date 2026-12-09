@@ -21,8 +21,12 @@ object Ids {
     fun now(): String = Instant.now().toString()
 }
 
-/** The selected passage with its surroundings, to find it again when the page text changes. */
-data class Quote(val exact: String, val prefix: String = "", val suffix: String = "")
+/**
+ * The selected passage with its surroundings, to find it again when the page text changes. [layout] is set only when the
+ * passage is a list as printed (see [ListShape]): its items one per line, each indented by a tab per nesting level; the
+ * items joined by a space are [exact].
+ */
+data class Quote(val exact: String, val prefix: String = "", val suffix: String = "", val layout: String = "")
 
 /**
  * Where an annotation sits. [page] is 1-based (as people and Obsidian count). [quads] holds 8 page-normalised floats per
@@ -92,6 +96,7 @@ data class Annotation(
         sb.append('|').append(title).append('|').append(ordered).append('|').append(style).append('|').append(topic).append('|').append(deleted)
         for (i in items) sb.append('|').append(i.ref).append(':').append(i.level).append(':').append(i.note)
         anchor?.let { sb.append('|').append(it.page).append(':').append(it.start).append(':').append(it.end).append(':').append(it.quote.exact) }
+        anchor?.quote?.layout?.takeIf { it.isNotEmpty() }?.let { sb.append("|layout:").append(it) }
         if (mark.isNotEmpty()) sb.append("|mark:").append(mark).append(':').append(color).append(':').append(opacity)
         return Ids.sha1Hex(sb.toString())
     }
@@ -112,7 +117,8 @@ data class Annotation(
             m["anchor"] = linkedMapOf(
                 "page" to a.page,
                 "quads" to q,
-                "quote" to linkedMapOf("exact" to a.quote.exact, "prefix" to a.quote.prefix, "suffix" to a.quote.suffix),
+                "quote" to linkedMapOf<String, Any?>("exact" to a.quote.exact, "prefix" to a.quote.prefix, "suffix" to a.quote.suffix)
+                    .also { if (a.quote.layout.isNotEmpty()) it["layout"] = a.quote.layout },
                 "position" to linkedMapOf("start" to a.start, "end" to a.end),
                 "bbox" to a.bbox().map { round5(it) },
             )
@@ -163,7 +169,7 @@ data class Annotation(
                 val pos = am["position"] as? Map<String, Any?>
                 Anchor(
                     int(am["page"], 1), quads.toFloatArray(),
-                    Quote(str(q?.get("exact")), str(q?.get("prefix")), str(q?.get("suffix"))),
+                    Quote(str(q?.get("exact")), str(q?.get("prefix")), str(q?.get("suffix")), str(q?.get("layout"))),
                     int(pos?.get("start")), int(pos?.get("end")),
                 )
             }
