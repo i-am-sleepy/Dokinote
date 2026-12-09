@@ -1,5 +1,6 @@
 package app.dokinote.ui.viewer
 
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -57,8 +58,15 @@ import app.dokinote.data.NoteBlock
 import app.dokinote.data.NoteView
 import app.dokinote.data.Prefs
 import app.dokinote.ui.Icons
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** Moves being written: [pending] while one is under way, [epoch] changes with every move so a read begun before it is thrown away. */
+private class Sync {
+    var pending = 0
+    var epoch = 0
+}
 
 /** The [NotePanel] target that lists everything extracted from this PDF instead of one note. */
 const val ALL_EXTRACTS = "*"
@@ -106,20 +114,29 @@ fun NotePanel(
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragStart by remember { mutableFloatStateOf(0f) } // layout offset of the dragged row when the drag began
     var dragTotal by remember { mutableFloatStateOf(0f) } // finger movement since then
+    var grab by remember { mutableFloatStateOf(0f) } // how far below the row's top the finger holds it
+    val shown = remember { FloatArray(1) } // last known layout offset of the dragged row (a plain value: it is written while drawing)
+    var settleId by remember { mutableStateOf<String?>(null) } // the row that was just dropped and glides into its place
+    var settleY by remember { mutableFloatStateOf(0f) }
+    val settleJob = remember { arrayOfNulls<Job>(1) }
+    val sync = remember { Sync() }
     val listState = rememberLazyListState()
     var lit by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val gap = 6.dp
-    val edge = with(density) { 48.dp.toPx() }
+    val edge = with(density) { 72.dp.toPx() } // the finger this close to the top or bottom edge scrolls the list
+    val handleSize = with(density) { 44.dp.toPx() }
+    val topSpeed = with(density) { 420.dp.toPx() } // px per second at the very edge, once held there for a while
 
     suspend fun reload() {
         if (every) return
+        val seen = sync.epoch
         val v = notes.readNoteView(target)
+        // While a row is held or its move is still being written, what was read is the old order: the move decides.
+        if (dragId != null || sync.pending > 0 || sync.epoch != seen) return
         view = v
-        if (dragId == null) {
-            items.clear()
-            items.addAll(v.blocks)
-        }
+        items.clear()
+        items.addAll(v.blocks)
     }
 
     LaunchedEffect(target) {
@@ -168,31 +185,65 @@ fun NotePanel(
         return info.withIndex().all { (k, row) -> items.getOrNull(first + k)?.id == row.key }
     }
 
+    fun rowOffset(id: String): Float {
+        val now = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.offset?.toFloat()
+        if (now != null) shown[0] = now
+        return shown[0]
+    }
+
+    /**
+     * Moves the held row one place when its leading edge passes the middle of its neighbour. Comparing edge with middle (not
+     * middle with the whole neighbour) means a short row and a tall one cannot trade places back and forth under the finger.
+     */
     fun swapIfNeeded() {
         val id = dragId ?: return
         if (!layoutInSync()) return
         val info = listState.layoutInfo.visibleItemsInfo
-        val me = info.firstOrNull { it.key == id } ?: return
-        val centre = dragStart + dragTotal + me.size / 2f
-        val other = info.firstOrNull { it.key != id && centre >= it.offset && centre <= it.offset + it.size } ?: return
+        val k = info.indexOfFirst { it.key == id }
+        if (k < 0) return
+        val me = info[k]
+        val top = dragStart + dragTotal
+        val bottom = top + me.size
         val from = items.indexOfFirst { it.id == id }
-        val to = items.indexOfFirst { it.id == other.key }
-        if (from < 0 || to < 0 || from == to) return
-        items.add(to, items.removeAt(from))
+        if (from < 0) return
+        val below = info.getOrNull(k + 1)
+        val above = info.getOrNull(k - 1)
+        if (below != null && from + 1 < items.size && bottom >= below.offset + below.size / 2f) {
+            items.add(from + 1, items.removeAt(from))
+        } else if (above != null && from > 0 && top <= above.offset + above.size / 2f) {
+            items.add(from - 1, items.removeAt(from))
+        }
     }
 
     fun commit(ids: List<String>) {
+        sync.pending++
+        sync.epoch++
         scope.launch {
-            notes.arrange(target, ids).onFailure { e -> onMessage("Could not move: ${e.message}") }
+            try {
+                notes.arrange(target, ids).onFailure { e -> onMessage("Could not move: ${e.message}") }
+            } finally {
+                sync.pending--
+                sync.epoch++
+            }
             reload()
         }
     }
 
     fun finishDrag() {
+        val id = dragId ?: return
         val before = view?.blocks?.map { it.id }
         val ids = items.map { it.id }
+        // The row glides from where the finger left it into its place instead of jumping.
+        val from = dragStart + dragTotal - rowOffset(id)
+        settleY = from
+        settleId = id
         dragId = null
         dragTotal = 0f
+        settleJob[0]?.cancel()
+        settleJob[0] = scope.launch {
+            animate(from, 0f, animationSpec = tween(150)) { v, _ -> settleY = v }
+            if (settleId == id) settleId = null
+        }
         if (before != null && before != ids) commit(ids) else scope.launch { reload() }
     }
 
@@ -205,24 +256,34 @@ fun NotePanel(
         commit(items.map { it.id })
     }
 
-    // While a row is held near the top or bottom edge (or beyond it), the list scrolls: faster the closer to the edge.
+    // While the finger is near the top or bottom edge of the list (or beyond it) the list scrolls: gently at first, faster the
+    // longer it stays there and the closer to the edge, by time so it feels the same on any screen refresh rate.
     LaunchedEffect(dragId) {
         val id = dragId ?: return@LaunchedEffect
-        var size = 0f
+        var held = 0f
+        var last = withFrameNanos { it }
         while (true) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            last = now
+            rowOffset(id)
             val info = listState.layoutInfo
-            info.visibleItemsInfo.firstOrNull { it.key == id }?.let { size = it.size.toFloat() }
-            val c = dragStart + dragTotal + size / 2f
+            val finger = dragStart + grab + dragTotal
             val top = info.viewportStartOffset + edge
             val bottom = info.viewportEndOffset - edge
-            val dy = when {
-                c < top -> -28f * ((top - c) / edge).coerceIn(0.2f, 1f)
-                c > bottom -> 28f * ((c - bottom) / edge).coerceIn(0.2f, 1f)
+            val depth = when {
+                finger < top -> -((top - finger) / edge).coerceIn(0.3f, 1f)
+                finger > bottom -> ((finger - bottom) / edge).coerceIn(0.3f, 1f)
                 else -> 0f
             }
-            if (dy != 0f) listState.scrollBy(dy)
+            if (depth == 0f) {
+                held = 0f
+            } else {
+                held += dt
+                val ramp = (0.3f + held / 1.5f).coerceAtMost(1f)
+                listState.scrollBy(depth * ramp * topSpeed * dt)
+            }
             swapIfNeeded()
-            withFrameNanos { }
         }
     }
 
@@ -238,9 +299,9 @@ fun NotePanel(
                 val n = if (every) all.size else items.size
                 // The chip takes what the count and the buttons leave (its title is cut with "…"); the count stays on one line.
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    TargetChip(if (every) "Everything from this PDF" else view?.title ?: "Note", topics, target, onTarget, Modifier.weight(1f, fill = false))
+                    TargetChip(if (every) "All from this PDF" else view?.title ?: "Note", topics, target, onTarget, Modifier.weight(1f, fill = false))
                     Text(
-                        (if (n == 1) "1 " else "$n ") + (if (every) (if (n == 1) "extract" else "extracts") else (if (n == 1) "block" else "blocks")),
+                        if (n == 1) "1 item" else "$n items",
                         modifier = Modifier.padding(start = 10.dp, end = 2.dp),
                         maxLines = 1, softWrap = false,
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -314,10 +375,9 @@ fun NotePanel(
                                 onDispose { held?.release() }
                             }
                         }
-                        val rowModifier = if (dragging) {
+                        val rowModifier = if (dragging || settleId == block.id) {
                             Modifier.zIndex(1f).graphicsLayer {
-                                val now = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == block.id }?.offset?.toFloat() ?: dragStart
-                                translationY = dragStart + dragTotal - now
+                                translationY = if (dragging) dragStart + dragTotal - rowOffset(block.id) else settleY
                             }
                         } else {
                             Modifier.animateItem(fadeInSpec = null, placementSpec = tween(160), fadeOutSpec = null)
@@ -343,8 +403,14 @@ fun NotePanel(
                             modifier = rowModifier,
                             handle = Modifier.pointerInput(block.id) {
                                 detectDragGestures(
-                                    onDragStart = {
-                                        dragStart = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == block.id }?.offset?.toFloat() ?: 0f
+                                    onDragStart = { at ->
+                                        val me = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == block.id }
+                                        settleJob[0]?.cancel()
+                                        settleId = null
+                                        dragStart = me?.offset?.toFloat() ?: 0f
+                                        shown[0] = dragStart
+                                        // the handle is centred in the row, so the finger holds the row this far below its top
+                                        grab = ((me?.size ?: 0) - handleSize) / 2f + at.y
                                         dragTotal = 0f
                                         dragId = block.id
                                     },
@@ -384,7 +450,7 @@ private fun TargetChip(title: String, topics: List<TopicRecord>, target: String,
                 menu = false
                 onTarget("")
             })
-            DropdownMenuItem(text = { Text("Everything from this PDF") }, onClick = {
+            DropdownMenuItem(text = { Text("All from this PDF") }, onClick = {
                 menu = false
                 onTarget(ALL_EXTRACTS)
             })

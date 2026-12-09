@@ -80,47 +80,127 @@ object NoteMarkdown {
 
     private enum class Fit { RAW, TRIMMED, FLAT }
 
+    /** Outermost first: a squiggly mark is inline code, which shows its text as it is, so it can only be the innermost. */
+    private val NEST = listOf(Marks.HIGHLIGHT, Marks.STRIKE, Marks.UNDERLINE, Marks.SQUIGGLY)
+
+    private fun opener(type: String) = when (type) { Marks.HIGHLIGHT -> "=="; Marks.STRIKE -> "~~"; else -> "<u>" }
+
+    private fun closer(type: String) = when (type) { Marks.HIGHLIGHT -> "=="; Marks.STRIKE -> "~~"; else -> "</u>" }
+
+    private class Chunk(var text: String, val act: List<String>)
+
+    private fun lineIsBlank(sb: CharSequence): Boolean {
+        var i = sb.length - 1
+        while (i >= 0 && sb[i] != '\n') {
+            if (!sb[i].isWhitespace()) return false
+            i--
+        }
+        return true
+    }
+
+    private fun touchesHighlight(open: List<String>, next: List<String>): Boolean {
+        var k = 0
+        while (k < open.size && k < next.size && open[k] == next[k]) k++
+        return open.drop(k).any { it == Marks.HIGHLIGHT } || next.drop(k).any { it == Marks.HIGHLIGHT }
+    }
+
     /**
      * The text of [a] as Markdown: escaped, with the marks that lie inside it ([Merge.pieces] of [all]) shown as their
      * Obsidian twin. [fit] is how the surrounding block wants it: as it is, trimmed, or on one line.
      */
     private fun textOf(a: Annotation, all: Collection<Annotation>, fit: Fit): String {
-        val text = a.anchor?.quote?.exact.orEmpty()
         val pieces = if (all.isEmpty()) emptyList() else Merge.pieces(a, all)
-        if (pieces.isEmpty()) {
-            return when (fit) {
-                Fit.RAW -> escape(text)
-                Fit.TRIMMED -> escape(text.trim())
-                Fit.FLAT -> escape(oneLine(text))
-            }
-        }
+        return inline(a.anchor?.quote?.exact.orEmpty(), pieces, fit)
+    }
+
+    private fun plain(text: String, fit: Fit) = when (fit) {
+        Fit.RAW -> escape(text)
+        Fit.TRIMMED -> escape(text.trim())
+        Fit.FLAT -> escape(oneLine(text))
+    }
+
+    /**
+     * [text] with [pieces] (marks, in it, possibly overlapping) shown as their Obsidian twins. Overlapping marks nest, marks of
+     * one kind that overlap or touch run together as one, and the spaces at the ends of a marked stretch are put outside it.
+     */
+    private fun inline(text: String, pieces: List<Merge.Piece>, fit: Fit): String {
+        if (pieces.isEmpty()) return plain(text, fit)
         val lead = text.length - text.trimStart().length
         val body = text.trim()
-        val segs = ArrayList<Pair<String, String?>>()
-        var pos = 0
+        // the stretches of each kind (a `%%` in squiggly text would read as an Obsidian comment, so that text takes the underline)
+        val byType = HashMap<String, MutableList<IntArray>>()
         for (p in pieces) {
-            val from = (p.from - lead).coerceIn(pos, body.length)
+            val from = (p.from - lead).coerceIn(0, body.length)
             val to = (p.to - lead).coerceIn(from, body.length)
             if (to <= from) continue
-            if (from > pos) segs.add(body.substring(pos, from) to null)
-            segs.add(body.substring(from, to) to p.type)
-            pos = to
+            val type = if (p.type == Marks.SQUIGGLY && "%%" in body.substring(from, to)) Marks.UNDERLINE else p.type
+            if (type in NEST) byType.getOrPut(type) { ArrayList() }.add(intArrayOf(from, to))
         }
-        if (pos < body.length) segs.add(body.substring(pos) to null)
-        val ws = Regex("\\s+")
-        val sb = StringBuilder()
-        for ((i, seg) in segs.withIndex()) {
-            val type = seg.second
-            val t = if (fit == Fit.FLAT || type != null) seg.first.replace(ws, " ") else seg.first
-            if (type == null) {
-                val before = if (i > 0 && segs[i - 1].second == Marks.HIGHLIGHT) '=' else ' '
-                val after = if (i + 1 < segs.size && segs[i + 1].second == Marks.HIGHLIGHT) '=' else ' '
-                sb.append(escapeAt(t, i == 0 || segs[i - 1].first.endsWith('\n'), before, after))
-            } else {
-                val edge = if (type == Marks.HIGHLIGHT) '=' else ' '
-                sb.append(Marks.markdown(type, t) { escapeAt(it, false, edge, edge) })
+        if (byType.isEmpty()) return plain(text, fit)
+        val runs = HashMap<String, List<IntArray>>()
+        val cuts = sortedSetOf(0, body.length)
+        for ((type, list) in byType) {
+            list.sortBy { it[0] }
+            val merged = ArrayList<IntArray>()
+            for (iv in list) {
+                val last = merged.lastOrNull()
+                if (last != null && iv[0] <= last[1]) last[1] = maxOf(last[1], iv[1]) else merged.add(iv.copyOf())
+            }
+            runs[type] = merged
+            for (iv in merged) {
+                cuts.add(iv[0])
+                cuts.add(iv[1])
             }
         }
+        // pieces of text between two cuts, each with the kinds that cover it
+        val ws = Regex("\\s+")
+        val chunks = ArrayList<Chunk>()
+        var carry = ""
+        val edges = cuts.toList()
+        for (i in 0 until edges.size - 1) {
+            val from = edges[i]
+            val to = edges[i + 1]
+            val act = NEST.filter { t -> runs[t]?.any { it[0] <= from && to <= it[1] } == true }
+            var t = body.substring(from, to)
+            if (fit == Fit.FLAT || act.isNotEmpty()) t = t.replace(ws, " ")
+            if (act.isNotEmpty() && t.isBlank()) { // a mark over only a space: the space joins its neighbour
+                if (chunks.isEmpty()) carry += t else chunks.last().text += t
+                continue
+            }
+            val last = chunks.lastOrNull()
+            if (last != null && last.act == act) last.text += t else chunks.add(Chunk(carry + t, act))
+            carry = ""
+        }
+        if (chunks.isEmpty()) return plain(text, fit)
+        val sb = StringBuilder()
+        val open = ArrayList<String>()
+        var pending = "" // spaces that ended a marked stretch: they go after the marks that close there
+        for ((i, chunk) in chunks.withIndex()) {
+            val act = chunk.act
+            val leaf = act.lastOrNull() == Marks.SQUIGGLY
+            val wrap = if (leaf) act.dropLast(1) else act
+            val core = if (act.isEmpty()) chunk.text else chunk.text.trim()
+            val head = if (act.isEmpty()) "" else chunk.text.substring(0, chunk.text.length - chunk.text.trimStart().length)
+            val tail = if (act.isEmpty()) "" else chunk.text.substring(chunk.text.trimEnd().length)
+            var k = 0
+            while (k < open.size && k < wrap.size && open[k] == wrap[k]) k++
+            while (open.size > k) sb.append(closer(open.removeAt(open.size - 1)))
+            sb.append(pending).append(head)
+            for (j in k until wrap.size) {
+                sb.append(opener(wrap[j]))
+                open.add(wrap[j])
+            }
+            if (leaf) {
+                sb.append(Marks.markdown(Marks.SQUIGGLY, core) { escapeAt(it, false, ' ', ' ') })
+            } else {
+                val before = if (sb.isNotEmpty() && sb[sb.length - 1] == '=') '=' else ' '
+                val after = if (touchesHighlight(open, if (i + 1 < chunks.size) chunks[i + 1].act.filter { it != Marks.SQUIGGLY } else emptyList())) '=' else ' '
+                sb.append(escapeAt(core, lineIsBlank(sb), before, after))
+            }
+            pending = tail
+        }
+        while (open.isNotEmpty()) sb.append(closer(open.removeAt(open.size - 1)))
+        sb.append(pending)
         return sb.toString()
     }
 
@@ -137,6 +217,14 @@ object NoteMarkdown {
         val page = pageOf(a)
         val link = "[p.$page](${link(a.doc, page, a.id)})"
         val role = a.role
+        if (a.mark in Marks.types && all.isNotEmpty()) { // the head of marks that share text: one block for all of them
+            val group = Merge.groupOf(a, all)
+            if (group != null && group.head.id == a.id) {
+                val shown = inline(group.text, group.pieces, Fit.FLAT)
+                val rev = group.members.maxOf { it.rev.n }
+                return Rendered(a.id, rev, page, anchor?.start ?: 0, "$shown $link ${blockId(a)}")
+            }
+        }
         val body = when {
             role == "quote" -> {
                 val sb = StringBuilder("> [!quote] $link")

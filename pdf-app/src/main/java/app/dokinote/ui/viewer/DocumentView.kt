@@ -573,7 +573,7 @@ class DocumentView(context: Context) : View(context) {
             canvas.drawPath(path, if (hit === activeHit) activeHitPaint else hitPaint)
         }
         val s = sel
-        if (s != null && s.page == f.page && !editing) {
+        if (s != null && s.page == f.page && (!editing || editPlain)) {
             quadPath(s.quads, f)
             canvas.drawPath(path, selPaint)
         }
@@ -1171,6 +1171,8 @@ class DocumentView(context: Context) : View(context) {
     /** True while [sel] is the extent of a mark whose ends are being dragged: handles, no selection menu. */
     private var editing = false
     private var editId = ""
+    /** The edited record is a plain extract, not a mark: its extent is tinted while its ends are dragged (a mark shows itself). */
+    private var editPlain = false
     private var editStart = 0
     private var editEnd = 0
     private var press = Press.NONE
@@ -1247,7 +1249,7 @@ class DocumentView(context: Context) : View(context) {
      * Shows the handles of the mark [id] at its recorded extent ([start], [end]: offsets into the text of [page], 0-based), so
      * that its ends can be dragged. Does nothing while a text is selected, while brushing, or while a handle is held.
      */
-    fun editMark(id: String, page: Int, start: Int, end: Int) {
+    fun editMark(id: String, page: Int, start: Int, end: Int, plain: Boolean = false) {
         if (brushing || (sel != null && !editing) || press != Press.NONE) return
         val cur = sel
         if (editing && editId == id && cur != null && cur.page == page && cur.start == start && cur.end == end) return
@@ -1260,6 +1262,7 @@ class DocumentView(context: Context) : View(context) {
             sel = Sel(page, t, start, end)
             editing = true
             editId = id
+            editPlain = plain
             editStart = start
             editEnd = end
             invalidate()

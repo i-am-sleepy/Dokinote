@@ -251,11 +251,14 @@ class MarksTest {
         assertEquals("why", r.note)
         assertEquals("pending", r.pdf) // written into the PDF again
         assertEquals(2, r.rev.n)
-        // nothing to do: same extent, another page, blank text, a deleted or plain record
+        // nothing to do: same extent, another page, blank text, a deleted record
         assertTrue(Edits.resize(listOf(m), m.id, "dev", anchor = Anchor(3, q, Quote("x"), 10, 22)).isEmpty())
         assertTrue(Edits.resize(listOf(m), m.id, "dev", anchor = Anchor(4, q, Quote("x"), 10, 34)).isEmpty())
         assertTrue(Edits.resize(listOf(m), m.id, "dev", anchor = Anchor(3, q, Quote("  "), 10, 34)).isEmpty())
         assertTrue(Edits.resize(listOf(m.copy(deleted = true)), m.id, "dev", anchor = wider).isEmpty())
-        assertTrue(Edits.resize(listOf(m.copy(mark = "")), m.id, "dev", anchor = wider).isEmpty())
+        // a plain extract can be resized too, and is not written into the PDF
+        val plain = Edits.resize(listOf(m.copy(mark = "", pdf = "")), m.id, "dev", anchor = wider).single()
+        assertEquals(34, plain.anchor!!.end)
+        assertEquals("", plain.pdf)
     }
 }

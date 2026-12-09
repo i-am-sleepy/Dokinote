@@ -158,10 +158,11 @@ class VaultStore(val root: File) {
         // A PDF whose first extracts all go to topic notes has no own note, so its record must be written here: without it
         // the PDF is not found again (fingerprint) and links from the notes cannot open it.
         if (!docFile(withNote.id).isFile) writeDoc(withNote)
-        // A mark that was moved (its ends dragged) may have left the extract that showed it: the old place is projected again too.
+        // A mark or extract that was moved (its ends dragged) may have left the extract that showed it, or let go of marks it
+        // showed: the old place is projected again too.
         val moved = changed.mapNotNull { c ->
             val now = c.anchor
-            if (c.mark.isEmpty() || now == null) return@mapNotNull null
+            if (c.kind != "extract" || now == null) return@mapNotNull null
             val old = readJson(annFile(c.doc, c.id))?.let { runCatching { Annotation.fromJson(it) }.getOrNull() } ?: return@mapNotNull null
             val was = old.anchor ?: return@mapNotNull null
             if (was.start == now.start && was.end == now.end && was.page == now.page) null else old
@@ -211,8 +212,8 @@ class VaultStore(val root: File) {
                         if (removed != null) text = removed
                         outcomes[a.id] = if (!has) Outcome.UNCHANGED else if (removed != null) Outcome.REPLACED else Outcome.CONFLICT
                     }
-                    a.mark.isNotEmpty() && !a.deleted && Merge.hostOf(a, all.values) != null -> {
-                        // Shown inside the extract that holds it: a block of its own, if it still has one, goes (unless edited).
+                    a.mark.isNotEmpty() && !a.deleted && Merge.isAbsorbed(a, all.values) -> {
+                        // Shown inside the extract that holds it (or the head of the marks it shares text with): a block of its own, if it still has one, goes (unless edited).
                         val block = NoteMarkdown.parseBlocks(text).firstOrNull { it.id == a.id }
                         val removed = if (block == null) null else NoteMarkdown.remove(text, a.id)
                         if (block == null) {

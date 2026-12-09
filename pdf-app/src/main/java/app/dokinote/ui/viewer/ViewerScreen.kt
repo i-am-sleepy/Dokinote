@@ -252,7 +252,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         }
     }
 
-    // Note view: the note under the PDF, live, with drag reordering.
+    // Notes: the note under the PDF, live, with drag reordering (also the list of everything extracted from this PDF).
     var noteOpen by rememberSaveable { mutableStateOf(false) }
     var noteTall by rememberSaveable { mutableStateOf(false) }
     var noteTarget by rememberSaveable { mutableStateOf("") }
@@ -265,6 +265,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             val wanted = if (brush.on) brush.target else notes.lastTopic
             noteTarget = wanted.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
             noteOpen = true
+            passageIds = emptyList()
         }
     }
     // While brushing, the note view follows the note the brush paints into.
@@ -381,7 +382,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         view?.clearSelection()
     }
 
-    // The handles of a tapped mark were dragged: save its new extent. On failure the handles go back to the recorded one.
+    // The handles of a tapped mark or extract were dragged: save its new extent. On failure the handles go back to the recorded one.
     var resync by remember { mutableIntStateOf(0) }
     fun resizeMark(id: String, sel: SelectionData) {
         scope.launch {
@@ -531,11 +532,6 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                         onPrint = { context.activity()?.let { DocActions.print(it, session.file, model.ref.name) } },
                         onDetails = { panel = Panel.DETAILS },
                         extractCount = notes.extracts.size,
-                        onExtracts = {
-                            noteTarget = ALL_EXTRACTS
-                            noteOpen = true
-                            passageIds = emptyList()
-                        },
                         onNoteView = { toggleNote() },
                         liveOn = prefs.liveObsidian,
                         onLive = { toggleLive() },
@@ -749,13 +745,13 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         view?.pick((a?.page ?: 1) - 1, a?.quads)
     }
     LaunchedEffect(selecting) { if (selecting) passageIds = emptyList() }
-    // A mark whose card is open shows handles at its ends: dragging them changes what it covers.
+    // A mark or extract whose card is open shows handles at its ends: dragging them changes what it covers.
     val shown = passages.getOrNull(passageAt.coerceIn(0, (passages.size - 1).coerceAtLeast(0)))
     val shownAnchor = shown?.anchor
     LaunchedEffect(shown?.id, shownAnchor?.start, shownAnchor?.end, selecting, view, resync) {
         val v = view ?: return@LaunchedEffect
-        if (shown != null && shown.mark in Marks.types && shownAnchor != null && !selecting) {
-            v.editMark(shown.id, shownAnchor.page - 1, shownAnchor.start, shownAnchor.end)
+        if (shown != null && shown.kind == "extract" && shownAnchor != null && !selecting) {
+            v.editMark(shown.id, shownAnchor.page - 1, shownAnchor.start, shownAnchor.end, plain = shown.mark !in Marks.types)
         } else {
             v.endMarkEdit()
         }

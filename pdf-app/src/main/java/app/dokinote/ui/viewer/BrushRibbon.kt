@@ -283,7 +283,7 @@ private fun UndoButton(state: BrushState, onUndo: () -> Unit, hint: HintSide) {
 }
 
 /**
- * The vertical ribbon on the right edge: the options of the open brush, then the note it paints into, the live note and
+ * The vertical ribbon on the right edge: the options of the open brush, then the note it paints into, the Notes view and
  * Undo. It is only as long as its options need; windows for colours, strength and notes open to its left.
  */
 @Composable
@@ -305,7 +305,7 @@ fun BrushSideRibbon(
             if (k.family == BrushFamily.ANNOTATE) AnnotateOptions(state, k) else ExtractOptions(state, k)
             Box(Modifier.padding(vertical = 3.dp)) { RibbonDivider(24.dp, 1.dp) }
             NotePickerButton(state, topics, onNewTopic)
-            RibbonButton("Live note", onClick = onNoteView, selected = noteOpen, hint = HintSide.LEFT) { Icon(Icons.Notes, null) }
+            RibbonButton("Notes", onClick = onNoteView, selected = noteOpen, hint = HintSide.LEFT) { Icon(Icons.Notes, null) }
             UndoButton(state, onUndo, HintSide.LEFT)
         }
     }

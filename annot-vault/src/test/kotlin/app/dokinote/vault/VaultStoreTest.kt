@@ -369,6 +369,34 @@ class VaultStoreTest {
     private fun blocks(root: File) = NoteMarkdown.parseBlocks(noteOf(root)).map { it.id }
 
     @Test
+    fun marksThatShareTextAreOneBlockAndSplitAgainWhenOneIsDeleted() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val hl = mark(doc.id, 3, 104, "quick brown")
+        val s1 = v.save(doc, "my.pdf", listOf(hl))
+        assertEquals(listOf(hl.id), blocks(root))
+        // an underline over part of it: one block with both, the underline has none of its own
+        val ul = mark(doc.id, 3, 110, "brown fox", "underline")
+        val s2 = v.save(s1.doc, "my.pdf", listOf(ul))
+        assertEquals(listOf(hl.id), blocks(root))
+        assertTrue(noteOf(root).contains("==quick <u>brown</u>== <u>fox</u> [p.3]"), noteOf(root))
+        // a highlight on the same text again changes nothing but the wrapping
+        val again = mark(doc.id, 3, 110, "brown fox", "highlight")
+        v.save(s2.doc, "my.pdf", listOf(again))
+        assertEquals(listOf(hl.id), blocks(root))
+        assertTrue(noteOf(root).contains("==quick brown fox== [p.3]") || noteOf(root).contains("==quick <u>brown fox</u>=="), noteOf(root))
+        // deleting the first one: the others are shown together under the next head
+        val all = v.readAnnotations(doc.id)
+        v.save(s2.doc, "my.pdf", Edits.delete(all, hl.id, "dev"))
+        val after = blocks(root)
+        assertEquals(1, after.size)
+        assertFalse(after.contains(hl.id))
+        assertFalse(noteOf(root).contains("quick"), noteOf(root))
+        assertTrue(noteOf(root).contains("brown fox"), noteOf(root))
+    }
+
+    @Test
     fun aHighlightInsideAnExtractedTextIsShownInsideItNotAsABlockOfItsOwn() {
         val root = tmp()
         val v = VaultStore(root)
@@ -511,5 +539,41 @@ class VaultStoreTest {
         assertTrue(noteOf(root).contains("==somewhere else entirely=="), noteOf(root))
         assertFalse(noteOf(root).contains("==somewhere else=="), noteOf(root))
         assertEquals(listOf(hl.id), blocks(root))
+    }
+
+    @Test
+    fun resizingAnExtractRewritesItsBlockAndLetsGoOfMarksItNoLongerCovers() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val host = extract(doc.id, 3, 100, "The quick brown fox jumps over the lazy dog")
+        val hl = mark(doc.id, 3, 135, "lazy dog")
+        val s1 = v.save(doc, "my.pdf", listOf(host, hl))
+        assertTrue(noteOf(root).contains("the ==lazy dog== [p.3]"), noteOf(root))
+        // the end handle of the extract is dragged back: the highlight is outside now and has a block of its own
+        val all = v.readAnnotations(doc.id)
+        val changed = Edits.resize(all, host.id, "dev", anchor = Anchor(3, host.anchor!!.quads, Quote("The quick brown fox jumps"), 100, 125))
+        assertEquals(listOf(host.id), changed.map { it.id })
+        assertEquals("", changed.single().pdf) // a plain extract is not written into the PDF
+        v.save(s1.doc, "my.pdf", changed)
+        val note = noteOf(root)
+        assertTrue(note.contains("The quick brown fox jumps [p.3]"), note)
+        assertFalse(note.contains("over the"), note)
+        assertEquals(setOf(host.id, hl.id), blocks(root).toSet())
+    }
+
+    @Test
+    fun resizingAListItemRewritesItsList() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf")
+        val item = extract(doc.id, 3, 100, "first point", role = "item")
+        val list = Annotation(id = Ids.newId(), doc = doc.id, kind = "list", items = listOf(ListItem(item.id)), rev = Rev(1, "t", "dev"))
+        val s1 = v.save(doc, "my.pdf", listOf(item, list))
+        assertTrue(noteOf(root).contains("first point"), noteOf(root))
+        val changed = Edits.resize(v.readAnnotations(doc.id), item.id, "dev", anchor = Anchor(3, item.anchor!!.quads, Quote("first point and more"), 100, 120))
+        assertEquals(setOf(item.id, list.id), changed.map { it.id }.toSet())
+        v.save(s1.doc, "my.pdf", changed)
+        assertTrue(noteOf(root).contains("first point and more"), noteOf(root))
     }
 }

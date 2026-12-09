@@ -4,9 +4,11 @@ import kotlin.math.abs
 
 /**
  * Marks that lie inside an extract are shown inside that extract's text in the note (`==like this==`) instead of as blocks
- * of their own, whichever of the two was made first. A mark stays a block of its own when it is not inside one extract of the
- * same note, when it has a comment (the comment would be lost), when its text cannot be found in the extract, or when it
- * overlaps a mark that already took that place. Pure functions of the records, so notes can always be rebuilt from the sidecar.
+ * of their own, whichever of the two was made first; marks that overlap each other are nested (`==a <u>b</u>==`). Marks that
+ * are in no extract but share text with each other (an underline over a highlight) form a [Group]: one block with the
+ * combined text, held by the first of them. A mark stays a block of its own when it is not inside one extract of the same note,
+ * when it has a comment (the comment would be lost), or when its text cannot be found. Pure functions of the records, so notes
+ * can always be rebuilt from the sidecar.
  */
 object Merge {
     /** A mark shown inside its host: characters [from, to) of the host's quote text. */
@@ -39,29 +41,96 @@ object Merge {
         return if (best >= 0) best else null
     }
 
-    /** The marks shown inside [host]'s text, in text order and without overlaps. Empty when [host] is not a plain extract. */
-    fun pieces(host: Annotation, all: Collection<Annotation>): List<Piece> {
-        if (!isHost(host)) return emptyList()
-        val ha = host.anchor ?: return emptyList()
-        val text = ha.quote.exact
+    /** Marks of [marks] found in [text], which begins at page offset [base]: in text order; they may overlap (the note nests them). */
+    private fun piecesIn(text: String, base: Int, marks: Collection<Annotation>): List<Piece> {
         val found = ArrayList<Piece>()
-        for (m in all) {
-            if (!mergeable(m) || !inside(m, host)) continue
+        for (m in marks) {
             val ma = m.anchor ?: continue
             val needle = ma.quote.exact.trim()
-            val at = locate(text, needle, ma.start - ha.start) ?: continue
+            val at = locate(text, needle, ma.start - base) ?: continue
             found.add(Piece(m.id, at, at + needle.length, m.mark))
         }
         found.sortWith(compareBy<Piece>({ it.from }, { -it.to }, { it.id }))
-        val out = ArrayList<Piece>()
-        for (p in found) {
-            val last = out.lastOrNull()
-            // Overlapping pieces cannot be nested in Markdown (inline code shows its text as it is), so the later one keeps its
-            // own block; two touching pieces of one kind would run together (`==a====b==`).
-            if (last == null || p.from > last.to || (p.from == last.to && p.type != last.type)) out.add(p)
-        }
-        return out
+        return found
     }
+
+    /** The marks shown inside [host]'s text, in text order (overlapping ones nest). Empty when [host] is not a plain extract. */
+    fun pieces(host: Annotation, all: Collection<Annotation>): List<Piece> {
+        if (!isHost(host)) return emptyList()
+        val ha = host.anchor ?: return emptyList()
+        return piecesIn(ha.quote.exact, ha.start, all.filter { mergeable(it) && inside(it, host) })
+    }
+
+    /** Marks that share text with each other and lie in no extract: shown as one block, [head]'s, with [text] combined from all of them. */
+    class Group(val head: Annotation, val members: List<Annotation>, val text: String, val pieces: List<Piece>)
+
+    private fun overlaps(a: Annotation, b: Annotation): Boolean {
+        val x = a.anchor ?: return false
+        val y = b.anchor ?: return false
+        return x.start < y.end && y.start < x.end
+    }
+
+    private fun sameSpot(a: Annotation, b: Annotation) = a.doc == b.doc && a.topic == b.topic && a.anchor?.page == b.anchor?.page
+
+    /**
+     * How many characters the end of [text] and the start of [next] share, judged by where the page offsets say they should
+     * overlap ([expect]); null when they do not line up (the prose of the two differs).
+     */
+    private fun shared(text: String, next: String, expect: Int): Int? {
+        var best = -1
+        for (k in 1..minOf(text.length, next.length)) {
+            if (!text.endsWith(next.substring(0, k))) continue
+            if (best < 0 || abs(k - expect) < abs(best - expect)) best = k
+        }
+        return if (best >= 0 && abs(best - expect) <= 3 + expect / 4) best else null
+    }
+
+    /**
+     * The group that shows [mark], or null when [mark] is not in one (it is alone, in an extract, or cannot be combined).
+     * The group is the marks overlapping [mark] (and each other, transitively) that are not in an extract either; they are
+     * combined from the first one on, a mark whose text does not line up with the combined text keeps a block of its own.
+     */
+    fun groupOf(mark: Annotation, all: Collection<Annotation>): Group? {
+        if (!mergeable(mark) || hostOf(mark, all) != null) return null
+        val pool = all.filter { mergeable(it) && sameSpot(it, mark) && hostOf(it, all) == null }
+        val cluster = LinkedHashMap<String, Annotation>()
+        cluster[mark.id] = pool.firstOrNull { it.id == mark.id } ?: mark
+        var grew = true
+        while (grew) {
+            grew = false
+            for (m in pool) if (m.id !in cluster && cluster.values.any { overlaps(it, m) }) {
+                cluster[m.id] = m
+                grew = true
+            }
+        }
+        if (cluster.size < 2) return null
+        val sorted = cluster.values.sortedWith(compareBy({ it.anchor?.start ?: 0 }, { it.id }))
+        val base = sorted.first()
+        val ba = base.anchor ?: return null
+        var text = ba.quote.exact.trim()
+        var end = ba.end
+        val members = arrayListOf(base)
+        for (m in sorted.drop(1)) {
+            val ma = m.anchor ?: continue
+            val t = ma.quote.exact.trim()
+            if (t.isEmpty() || ma.start >= end) continue // shares nothing with the combined text
+            var next = text
+            if (ma.end > end) {
+                val k = shared(text, t, end - ma.start) ?: continue
+                next = text + t.substring(k)
+            }
+            if (locate(next, t, ma.start - ba.start) == null) continue
+            text = next
+            end = maxOf(end, ma.end)
+            members.add(m)
+        }
+        if (members.size < 2 || members.none { it.id == mark.id }) return null
+        return Group(base, members, text, piecesIn(text, ba.start, members))
+    }
+
+    /** Whether [m] is shown inside another block: an extract's, or the head of its group. */
+    fun isAbsorbed(m: Annotation, all: Collection<Annotation>): Boolean =
+        hostOf(m, all) != null || groupOf(m, all)?.let { it.head.id != m.id } == true
 
     /** The extract that shows [mark] inside its text, or null when the mark has a block of its own. */
     fun hostOf(mark: Annotation, all: Collection<Annotation>): Annotation? {
@@ -89,16 +158,21 @@ object Merge {
                     add(h)
                     if (h.role == "item") all.filter { it.kind == "list" && !it.deleted && it.items.any { i -> i.ref == h.id } }.forEach { add(it) }
                 }
+                // the marks it shares text with (their group, and which of them holds it, can change)
+                for (m in all) if (isMark(m) && !m.deleted && sameSpot(m, c) && overlaps(m, c)) add(m)
             } else {
-                for (m in all) if (isMark(m) && !m.deleted && inside(m, c)) add(m)
+                for (m in all) if (isMark(m) && !m.deleted && inside(m, c)) {
+                    add(m)
+                    for (o in all) if (isMark(o) && !o.deleted && sameSpot(o, m) && overlaps(o, m)) add(o)
+                }
             }
         }
         return out.values.toList()
     }
 
-    /** The id of the note block that shows [a]: its list for a list item, its host for a mark inside an extract, else [a] itself. */
+    /** The id of the note block that shows [a]: its list for a list item, its host (or group head) for a mark shown inside another block, else [a] itself. */
     fun blockOf(a: Annotation, extracts: Collection<Annotation>, lists: Collection<Annotation>): String {
-        val src = if (a.mark.isNotEmpty()) hostOf(a, extracts) ?: a else a
+        val src = if (a.mark.isNotEmpty()) hostOf(a, extracts) ?: groupOf(a, extracts)?.head ?: a else a
         return lists.firstOrNull { l -> !l.deleted && l.items.any { it.ref == src.id } }?.id ?: src.id
     }
 }

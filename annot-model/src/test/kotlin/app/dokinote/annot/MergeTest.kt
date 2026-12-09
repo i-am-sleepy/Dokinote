@@ -84,18 +84,93 @@ class MergeTest {
     }
 
     @Test
-    fun overlappingMarksAreNotNestedTheLaterOneKeepsItsBlock() {
+    fun overlappingMarksInsideAnExtractAreNestedNotExtractedTwice() {
         val a = ann("quick brown", 104, mark = "highlight", id = "a")
         val b = ann("brown fox", 110, mark = "underline", id = "b")
         val all = listOf(host, a, b)
         assertEquals("host", Merge.hostOf(a, all)?.id)
-        assertNull(Merge.hostOf(b, all))
+        assertEquals("host", Merge.hostOf(b, all)?.id)
         val body = NoteMarkdown.renderExtract(host, all).body
-        assertTrue(body.startsWith("The ==quick brown== fox jumps"), body)
-        // two touching marks of one kind would run together
-        val c = ann("fox", 116, mark = "highlight", id = "c")
-        val d = ann("jumps", 120, mark = "highlight", id = "d") // a space apart: both fit
-        assertEquals(2, Merge.pieces(host, listOf(host, c, d)).size)
+        assertTrue(body.startsWith("The ==quick <u>brown</u>== <u>fox</u> jumps"), body)
+        // the same text with two kinds: the outer one wraps the inner one
+        val c = ann("lazy", 135, mark = "highlight", id = "c")
+        val d = ann("lazy", 135, mark = "underline", id = "d")
+        assertTrue(NoteMarkdown.renderExtract(host, listOf(host, c, d)).body.contains("the ==<u>lazy</u>== dog"))
+        // two marks of one kind that overlap or touch run together
+        val e = ann("quick brown", 104, mark = "highlight", id = "e")
+        val f = ann("brown fox", 110, mark = "highlight", id = "f")
+        assertTrue(NoteMarkdown.renderExtract(host, listOf(host, e, f)).body.startsWith("The ==quick brown fox== jumps"))
+        val g = ann("fox", 116, mark = "highlight", id = "g")
+        val h = ann("jumps", 120, mark = "highlight", id = "h") // a space apart: two marks
+        assertTrue(NoteMarkdown.renderExtract(host, listOf(host, g, h)).body.contains("==fox== ==jumps=="))
+    }
+
+    @Test
+    fun aSquigglyMarkIsAlwaysTheInnermost() {
+        val h = ann("quick brown", 104, mark = "highlight", id = "h")
+        val s = ann("brown", 110, mark = "squiggly", id = "s")
+        assertTrue(NoteMarkdown.renderExtract(host, listOf(host, h, s)).body.startsWith("The ==quick `brown`== fox"))
+    }
+
+    @Test
+    fun marksOutsideAnyExtractThatShareTextAreOneBlockWithTheCombinedText() {
+        val a = ann("quick brown", 104, mark = "highlight", id = "a")
+        val b = ann("brown fox", 110, mark = "underline", id = "b")
+        val far = ann("lazy dog", 135, mark = "highlight", id = "far")
+        val all = listOf(a, b, far)
+        val g = Merge.groupOf(b, all)!!
+        assertEquals("a", g.head.id)
+        assertEquals("quick brown fox", g.text)
+        assertEquals(listOf("a", "b"), g.members.map { it.id })
+        assertEquals(g.head.id, Merge.groupOf(a, all)!!.head.id)
+        assertNull(Merge.groupOf(far, all))
+        assertTrue(Merge.isAbsorbed(b, all))
+        assertFalse(Merge.isAbsorbed(a, all))
+        assertFalse(Merge.isAbsorbed(far, all))
+        assertEquals("a", Merge.blockOf(b, all, emptyList()))
+        assertEquals("far", Merge.blockOf(far, all, emptyList()))
+        val body = NoteMarkdown.renderExtract(a, all).body
+        assertTrue(body.startsWith("==quick <u>brown</u>== <u>fox</u> [p.1]("), body)
+        // the one shown on its own is unchanged
+        assertTrue(NoteMarkdown.renderExtract(far, all).body.startsWith("==lazy dog== [p.1]("))
+    }
+
+    @Test
+    fun theSameTextMarkedTwiceAndChainsOfOverlapsAreCombined() {
+        val a = ann("brown fox", 110, mark = "highlight", id = "a")
+        val b = ann("brown fox", 110, mark = "underline", id = "b")
+        assertEquals("brown fox", Merge.groupOf(b, listOf(a, b))!!.text)
+        assertTrue(NoteMarkdown.renderExtract(a, listOf(a, b)).body.startsWith("==<u>brown fox</u>== [p.1]("))
+        // a chain: a overlaps b, b overlaps c, a and c share nothing
+        val x = ann("The quick brown", 100, mark = "highlight", id = "x")
+        val y = ann("brown fox jumps", 110, mark = "underline", id = "y")
+        val z = ann("jumps over the", 120, mark = "squiggly", id = "z")
+        val g = Merge.groupOf(z, listOf(x, y, z))!!
+        assertEquals("The quick brown fox jumps over the", g.text)
+        assertEquals(3, g.members.size)
+    }
+
+    @Test
+    fun marksTouchingOrWithACommentOrInAnExtractAreNotGrouped() {
+        val a = ann("brown", 110, mark = "highlight", id = "a")
+        val b = ann("fox", 116, mark = "underline", id = "b") // a space apart: nothing shared
+        assertNull(Merge.groupOf(a, listOf(a, b)))
+        val noted = ann("brown fox", 110, mark = "underline", note = "check", id = "n")
+        assertNull(Merge.groupOf(a, listOf(a, noted)))
+        // inside an extract they belong to that extract instead
+        val h = ann("brown fox", 110, mark = "underline", id = "h")
+        assertNull(Merge.groupOf(a, listOf(host, a, h)))
+        // text that does not line up is not forced together
+        val odd = ann("red fox jumps", 112, mark = "underline", id = "odd")
+        assertNull(Merge.groupOf(a, listOf(a, odd)))
+    }
+
+    @Test
+    fun aChangedMarkBringsTheMarksItSharesTextWithAlong() {
+        val a = ann("quick brown", 104, mark = "highlight", id = "a")
+        val b = ann("brown fox", 110, mark = "underline", id = "b")
+        assertEquals(listOf("a"), Merge.affected(listOf(b), listOf(a, b)).map { it.id })
+        assertEquals(listOf("b"), Merge.affected(listOf(a), listOf(a, b)).map { it.id })
     }
 
     @Test
