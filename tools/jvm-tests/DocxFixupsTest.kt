@@ -43,9 +43,33 @@ fun main3() {
     check3("trHeight is not a row", "<w:trHeight w:val=\"1\"/>", false)
 }
 
+
+fun check4(name: String, ok: Boolean) = println((if (ok) "PASS " else "FAIL ") + name)
+fun main4() {
+    val numXml = "<w:numbering><w:abstractNum w:abstractNumId=\"1\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/></w:lvl></w:abstractNum>" +
+        "<w:abstractNum w:abstractNumId=\"2\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"bullet\"/></w:lvl></w:abstractNum>" +
+        "<w:num w:numId=\"5\"><w:abstractNumId w:val=\"1\"/></w:num><w:num w:numId=\"6\"><w:abstractNumId w:val=\"2\"/></w:num></w:numbering>"
+    fun p(id: Int, lvl: Int = 0) = "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"$lvl\"/><w:numId w:val=\"$id\"/></w:numPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"
+    val plain = "<w:p><w:r><w:t>t</w:t></w:r></w:p>"
+    var r = DocxFixups.continueLists("<w:body>" + p(5) + p(5) + plain + p(5) + p(5) + p(5) + "</w:body>", numXml)
+    check4("second group of a decimal list gets start 3", r != null && r.second.contains("<w:startOverride w:val=\"3\"/>") && r.second.contains("w:numId=\"7\""))
+    check4("only later groups are rewritten", r != null && r.first.split("<w:numId w:val=\"5\"").size == 3 && r.first.split("<w:numId w:val=\"7\"").size == 4)
+    r = DocxFixups.continueLists("<w:body>" + p(6) + plain + p(6) + "</w:body>", numXml)
+    check4("bullet lists are left alone", r == null)
+    r = DocxFixups.continueLists("<w:body>" + p(5) + p(5) + "</w:body>", numXml)
+    check4("a single group needs nothing", r == null)
+    r = DocxFixups.continueLists("<w:body>" + p(5) + plain + p(5, 1) + "</w:body>", numXml)
+    check4("groups with sub levels are skipped", r == null)
+    r = DocxFixups.continueLists("<w:body>" + p(5) + plain + "<w:p><w:r><mc:AlternateContent><mc:Choice><w:drawing><w:txbxContent>" + p(5) + "</w:txbxContent></w:drawing></mc:Choice></mc:AlternateContent></w:r></w:p>" + "</w:body>", numXml)
+    check4("text box paragraphs are not counted", r == null)
+    r = DocxFixups.continueLists("<w:body>" + p(5) + plain + p(5) + plain + p(5) + "</w:body>", numXml)
+    check4("three groups get 2 and 3", r != null && r.second.contains("w:val=\"2\"/></w:lvlOverride>") && r.second.contains("w:val=\"3\"/></w:lvlOverride>"))
+}
+
 fun main(args: Array<String>) {
     main2()
     main3()
+    main4()
     val br = """<w:p><w:r><w:br w:type="page"/></w:r></w:p>"""
     val hello = """<w:p><w:r><w:t>hello</w:t></w:r></w:p>"""
     val sect = """<w:sectPr><w:pgSz w:w="1"/></w:sectPr></w:body></w:document>"""
