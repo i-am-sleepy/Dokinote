@@ -273,6 +273,30 @@ class PageText internal constructor(
     }
 
     companion object {
+        /**
+         * Joins the texts of a passage that runs over page breaks, one text per page: a word hyphenated at the break is made
+         * whole, else one space. Blank texts are left out.
+         */
+        fun joinPages(parts: List<String>): String {
+            val sb = StringBuilder()
+            for (p in parts) {
+                if (p.isBlank()) continue
+                if (sb.isEmpty()) {
+                    sb.append(p)
+                    continue
+                }
+                val last = sb.last()
+                val hyphen = last == '-' || last == '\u00AD' || last == '\u2010'
+                if (hyphen && sb.length >= 2 && Character.isLetter(sb[sb.length - 2]) && Character.isLowerCase(p.first())) {
+                    sb.setLength(sb.length - 1)
+                    sb.append(p)
+                } else {
+                    sb.append(' ').append(p)
+                }
+            }
+            return sb.toString()
+        }
+
         fun isWordCodePoint(cp: Int): Boolean {
             if (Character.isLetterOrDigit(cp) || cp == '_'.code) return true
             return when (Character.getType(cp).toByte()) {

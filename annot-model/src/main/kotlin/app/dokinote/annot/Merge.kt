@@ -14,11 +14,12 @@ object Merge {
     /** A mark shown inside its host: characters [from, to) of the host's quote text. */
     class Piece(val id: String, val from: Int, val to: Int, val type: String)
 
-    private fun isMark(m: Annotation) = m.kind == "extract" && m.mark in Marks.types && m.anchor != null
+    // A passage over a page break is never merged (the offsets here are those of one page): it keeps its own block.
+    private fun isMark(m: Annotation) = m.kind == "extract" && m.mark in Marks.types && m.anchor != null && m.anchor.more.isEmpty()
 
     private fun mergeable(m: Annotation) = isMark(m) && !m.deleted && m.inNote && m.note.isBlank()
 
-    private fun isHost(h: Annotation) = h.kind == "extract" && h.mark.isEmpty() && !h.deleted && h.anchor != null
+    private fun isHost(h: Annotation) = h.kind == "extract" && h.mark.isEmpty() && !h.deleted && h.anchor != null && h.anchor.more.isEmpty()
 
     /** Same document, page and note, and [m]'s range lies inside [h]'s. */
     private fun inside(m: Annotation, h: Annotation): Boolean {

@@ -32,7 +32,27 @@ data class Quote(val exact: String, val prefix: String = "", val suffix: String 
  * Where an annotation sits. [page] is 1-based (as people and Obsidian count). [quads] holds 8 page-normalised floats per
  * quad (ul, ur, ll, lr; x,y each; origin top-left). [start]/[end] are UTF-16 offsets into the normalised page text.
  */
-class Anchor(val page: Int, val quads: FloatArray, val quote: Quote, val start: Int, val end: Int) {
+class Anchor(
+    val page: Int, val quads: FloatArray, val quote: Quote, val start: Int, val end: Int,
+    /** The pages after [page] when the passage runs over a page break, in order; each holds its own part ([quote] is all the text). */
+    val more: List<Span> = emptyList(),
+) {
+    /** Every page the anchor covers with its part there, the first one first. */
+    val spans: List<Span> get() = if (more.isEmpty()) listOf(Span(page, quads, start, end)) else listOf(Span(page, quads, start, end)) + more
+
+    /** The last page (1-based); the same as [page] for a passage on one page. */
+    val lastPage: Int get() = more.lastOrNull()?.page ?: page
+
+    /** "3" or "3–4": what a link to the passage calls its pages. */
+    val pages: String get() = if (more.isEmpty()) "$page" else "$page–$lastPage"
+
+    /** True when [other] covers the same places. */
+    fun sameSpot(other: Anchor): Boolean {
+        val a = spans
+        val b = other.spans
+        return a.size == b.size && a.indices.all { a[it].page == b[it].page && a[it].start == b[it].start && a[it].end == b[it].end }
+    }
+
     fun bbox(): FloatArray {
         if (quads.size < 8) return floatArrayOf(0f, 0f, 0f, 0f)
         var l = Float.MAX_VALUE
@@ -46,6 +66,9 @@ class Anchor(val page: Int, val quads: FloatArray, val quote: Quote, val start: 
         return floatArrayOf(l, t, r, b)
     }
 }
+
+/** The part of a passage on one page: [page] is 1-based; [quads] and [start]/[end] as in [Anchor]. */
+class Span(val page: Int, val quads: FloatArray, val start: Int, val end: Int)
 
 /** One entry of a list: [ref] is the id of the extract it quotes, [level] its nesting depth (0 = top). */
 data class ListItem(val ref: String, val level: Int = 0, val note: String = "")
@@ -88,6 +111,8 @@ data class Annotation(
     val inNote: Boolean = true,
     /** Strength of a mark in percent (5..100); 0 = made before this was recorded, see [Marks.opacityOf]. */
     val opacity: Int = 0,
+    /** The pages (1-based) a mark has been written to in the PDF; empty = not known (written when it was one page: its anchor's page). */
+    val pdfPages: List<Int> = emptyList(),
 ) {
     /** Hash of what the user can change or see; unchanged hash = nothing to write. */
     fun contentHash(): String {
@@ -96,6 +121,7 @@ data class Annotation(
         sb.append('|').append(title).append('|').append(ordered).append('|').append(style).append('|').append(topic).append('|').append(deleted)
         for (i in items) sb.append('|').append(i.ref).append(':').append(i.level).append(':').append(i.note)
         anchor?.let { sb.append('|').append(it.page).append(':').append(it.start).append(':').append(it.end).append(':').append(it.quote.exact) }
+        anchor?.more?.forEach { sb.append('|').append(it.page).append(':').append(it.start).append(':').append(it.end) }
         anchor?.quote?.layout?.takeIf { it.isNotEmpty() }?.let { sb.append("|layout:").append(it) }
         if (mark.isNotEmpty()) sb.append("|mark:").append(mark).append(':').append(color).append(':').append(opacity)
         return Ids.sha1Hex(sb.toString())
@@ -114,7 +140,7 @@ data class Annotation(
         anchor?.let { a ->
             val q = ArrayList<Any?>()
             for (k in 0 until a.quads.size / 8) q.add((0 until 8).map { round5(a.quads[k * 8 + it]) })
-            m["anchor"] = linkedMapOf(
+            val am = linkedMapOf<String, Any?>(
                 "page" to a.page,
                 "quads" to q,
                 "quote" to linkedMapOf<String, Any?>("exact" to a.quote.exact, "prefix" to a.quote.prefix, "suffix" to a.quote.suffix)
@@ -122,6 +148,14 @@ data class Annotation(
                 "position" to linkedMapOf("start" to a.start, "end" to a.end),
                 "bbox" to a.bbox().map { round5(it) },
             )
+            if (a.more.isNotEmpty()) {
+                am["more"] = a.more.map { sp ->
+                    val sq = ArrayList<Any?>()
+                    for (k in 0 until sp.quads.size / 8) sq.add((0 until 8).map { round5(sp.quads[k * 8 + it]) })
+                    linkedMapOf<String, Any?>("page" to sp.page, "quads" to sq, "position" to linkedMapOf("start" to sp.start, "end" to sp.end))
+                }
+            }
+            m["anchor"] = am
         }
         val c = LinkedHashMap<String, Any?>()
         c["markdown"] = note
@@ -140,6 +174,7 @@ data class Annotation(
             val mk = linkedMapOf<String, Any?>("type" to mark, "color" to color, "pdf" to pdf)
             if (!inNote) mk["note"] = false
             if (opacity > 0) mk["opacity"] = opacity
+            if (pdfPages.isNotEmpty()) mk["pages"] = pdfPages
             m["mark"] = mk
         }
         m["rev"] = linkedMapOf("n" to rev.n, "at" to rev.at, "by" to rev.by)
@@ -167,10 +202,18 @@ data class Annotation(
                 }
                 val q = am["quote"] as? Map<String, Any?>
                 val pos = am["position"] as? Map<String, Any?>
+                val more = (am["more"] as? List<Any?>).orEmpty().mapNotNull { e ->
+                    val sm = e as? Map<String, Any?> ?: return@mapNotNull null
+                    val sq = (sm["quads"] as? List<Any?>).orEmpty().flatMap { qq ->
+                        (qq as? List<Any?>).orEmpty().map { (it as? Number)?.toFloat() ?: 0f }
+                    }
+                    val sp = sm["position"] as? Map<String, Any?>
+                    Span(int(sm["page"], 1), sq.toFloatArray(), int(sp?.get("start")), int(sp?.get("end")))
+                }
                 Anchor(
                     int(am["page"], 1), quads.toFloatArray(),
                     Quote(str(q?.get("exact")), str(q?.get("prefix")), str(q?.get("suffix")), str(q?.get("layout"))),
-                    int(pos?.get("start")), int(pos?.get("end")),
+                    int(pos?.get("start")), int(pos?.get("end")), more,
                 )
             }
             val content = m["content"] as? Map<String, Any?> ?: emptyMap()
@@ -202,6 +245,7 @@ data class Annotation(
                 pdf = str(mk?.get("pdf")),
                 inNote = mk?.get("note") as? Boolean ?: true,
                 opacity = int(mk?.get("opacity")),
+                pdfPages = (mk?.get("pages") as? List<Any?>).orEmpty().mapNotNull { (it as? Number)?.toInt() },
             )
         }
 

@@ -83,17 +83,17 @@ object Edits {
     }
 
     /**
-     * Moves the ends of a mark or an extract: [anchor] is its new extent on the same page (a handle was dragged). Type, colour,
-     * strength, role and comment stay; a mark is written into the PDF again; the lists that hold an item come along so their
-     * block is written anew. Returns nothing when the extent is unchanged, the new text is blank, the page differs, or [id]
+     * Moves the ends of a mark or an extract: [anchor] is its new extent, on one page or over several (a handle was dragged).
+     * Type, colour, strength, role and comment stay; a mark is written into the PDF again; the lists that hold an item come
+     * along so their block is written anew. Returns nothing when the extent is unchanged, the new text is blank, or [id]
      * is not a live extract or mark.
      */
     fun resize(all: List<Annotation>, id: String, by: String, at: String = Ids.now(), anchor: Anchor): List<Annotation> {
         val live = all.filter { !it.deleted }
         val a = live.firstOrNull { it.id == id && it.kind == "extract" } ?: return emptyList()
         val old = a.anchor ?: return emptyList()
-        if (anchor.page != old.page || anchor.quote.exact.isBlank() || anchor.quads.size < 8) return emptyList()
-        if (anchor.start == old.start && anchor.end == old.end) return emptyList()
+        if (anchor.quote.exact.isBlank() || anchor.quads.size < 8) return emptyList()
+        if (anchor.sameSpot(old)) return emptyList()
         val out = arrayListOf(a.copy(anchor = anchor, pdf = if (a.mark in Marks.types) "pending" else a.pdf, rev = a.next(by, at)))
         if (a.role == "item") live.filter { it.kind == "list" && it.items.any { i -> i.ref == id } }.forEach { out.add(it.copy(rev = it.next(by, at))) }
         return out

@@ -153,11 +153,17 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     val tappable = remember(notes.extracts, prefs.showMarks) {
         if (prefs.showMarks) notes.extracts else notes.extracts.filter { it.mark.isNotEmpty() }
     }
-    val marks = remember(tappable) { tappable.groupBy({ it.anchor!!.page - 1 }, { it.anchor!!.quads }) }
-    val markIds = remember(tappable) { tappable.groupBy({ it.anchor!!.page - 1 }, { it.id }) }
+    // A passage over a page break has a part on each of its pages, all with the same id (tapping any of them finds it).
+    val marks = remember(tappable) { tappable.flatMap { a -> a.anchor!!.spans.map { it.page - 1 to it.quads } }.groupBy({ it.first }, { it.second }) }
+    val markIds = remember(tappable) { tappable.flatMap { a -> a.anchor!!.spans.map { it.page - 1 to a.id } }.groupBy({ it.first }, { it.second }) }
     val markup = remember(notes.extracts) {
         notes.extracts.filter { it.mark in Marks.types }
-            .groupBy({ it.anchor!!.page - 1 }, { DocumentView.MarkDraw(it.mark, Marks.rgb(it.color), Marks.tight(it.anchor!!.quads), Marks.opacityOf(it), it.id) })
+            .flatMap { a ->
+                a.anchor!!.spans.map { sp ->
+                    sp.page - 1 to DocumentView.MarkDraw(a.mark, Marks.rgb(a.color), Marks.tight(sp.quads), Marks.opacityOf(a), a.id)
+                }
+            }
+            .groupBy({ it.first }, { it.second })
     }
     val quiet = remember(notes.extracts) { notes.extracts.filter { it.mark in Marks.types }.mapTo(HashSet<String>()) { it.id } }
     // Tap on a dotted passage: a card over the page with its text and actions (the passage stays lit).
@@ -186,7 +192,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 snapshotFlow { notes.extracts.firstOrNull { it.id == target } }.filterNotNull().first()
             }
             val a = ann?.anchor
-            if (a != null) v.flash(a.page - 1, a.quads)
+            if (a != null) v.flash(a.spans)
         }
         model.reveal = null
     }
@@ -328,11 +334,11 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             val pg = (sel?.page ?: page).coerceIn(0, pages - 1)
             val key = "$pg|${sel?.start}:${sel?.end}|${System.identityHashCode(notes.extracts)}|${System.identityHashCode(notes.lists)}|${notes.docId}"
             if (key != last) {
-                val marks = notes.extracts.filter { it.anchor!!.page - 1 == pg }.map { a ->
+                val marks = notes.extracts.flatMap { a -> a.anchor!!.spans.filter { it.page - 1 == pg }.map { sp -> a to sp } }.map { (a, sp) ->
                     // A mark inside an extract has no block of its own: it points at the block of that extract.
                     val block = Merge.blockOf(a, notes.extracts, notes.lists)
                     val list = notes.lists.firstOrNull { it.id == block }
-                    LiveMark(a.id, block, notes.notePathOf(list ?: a).orEmpty(), a.role, a.anchor!!.quads)
+                    LiveMark(a.id, block, notes.notePathOf(list ?: a).orEmpty(), a.role, sp.quads)
                 }
                 val snap = LiveSnap(
                     notes.docId, model.ref.name.substringBeforeLast('.'), pages, pg,
@@ -703,9 +709,9 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 onShow = { id ->
                     val a = notes.extracts.firstOrNull { it.id == id }
                         ?: notes.lists.firstOrNull { it.id == id }?.items?.firstOrNull()?.let { first -> notes.extracts.firstOrNull { it.id == first.ref } }
-                    a?.anchor?.let { view?.flash(it.page - 1, it.quads) }
+                    a?.anchor?.let { view?.flash(it.spans) }
                 },
-                onJump = { a -> a.anchor?.let { view?.flash(it.page - 1, it.quads) } },
+                onJump = { a -> a.anchor?.let { view?.flash(it.spans) } },
                 onDelete = { a -> scope.launch { report(notes.delete(a.id)) } },
                 onClear = { scope.launch { report(notes.clear()) } },
                 onEdit = { id, role, note, level -> scope.launch { report(notes.edit(id, role, note, level)) } },
@@ -742,16 +748,17 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
 
     LaunchedEffect(passages.firstOrNull()?.id, passageAt, passages.size, view) {
         val a = passages.getOrNull(passageAt.coerceIn(0, (passages.size - 1).coerceAtLeast(0)))?.anchor
-        view?.pick((a?.page ?: 1) - 1, a?.quads)
+        view?.pick(a?.spans.orEmpty())
     }
     LaunchedEffect(selecting) { if (selecting) passageIds = emptyList() }
     // A mark or extract whose card is open shows handles at its ends: dragging them changes what it covers.
     val shown = passages.getOrNull(passageAt.coerceIn(0, (passages.size - 1).coerceAtLeast(0)))
     val shownAnchor = shown?.anchor
-    LaunchedEffect(shown?.id, shownAnchor?.start, shownAnchor?.end, selecting, view, resync) {
+    val shownSpot = shownAnchor?.spans?.joinToString(";") { "${it.page}:${it.start}:${it.end}" }
+    LaunchedEffect(shown?.id, shownSpot, selecting, view, resync) {
         val v = view ?: return@LaunchedEffect
         if (shown != null && shown.kind == "extract" && shownAnchor != null && !selecting) {
-            v.editMark(shown.id, shownAnchor.page - 1, shownAnchor.start, shownAnchor.end, plain = shown.mark !in Marks.types)
+            v.editMark(shown.id, shownAnchor.spans, plain = shown.mark !in Marks.types)
         } else {
             v.endMarkEdit()
         }
@@ -796,7 +803,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     val sel = extractSel
     if (sel != null && !pickingVault) {
         ExtractSheet(
-            quote = sel.allText,
+            quote = sel.text,
             noteTitle = notes.noteTitle,
             topics = notes.topics,
             defaultTopic = notes.lastTopic,

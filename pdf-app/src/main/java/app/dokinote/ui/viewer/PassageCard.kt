@@ -75,7 +75,7 @@ fun PassageCard(
         Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    label + " · p. " + (a.anchor?.page ?: 0), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    label + " · p. " + (a.anchor?.pages ?: "0"), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelLarge, color = colors.primary,
                 )
                 if (passages.size > 1) {

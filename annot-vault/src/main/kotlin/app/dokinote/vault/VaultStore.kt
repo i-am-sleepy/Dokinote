@@ -165,7 +165,7 @@ class VaultStore(val root: File) {
             if (c.kind != "extract" || now == null) return@mapNotNull null
             val old = readJson(annFile(c.doc, c.id))?.let { runCatching { Annotation.fromJson(it) }.getOrNull() } ?: return@mapNotNull null
             val was = old.anchor ?: return@mapNotNull null
-            if (was.start == now.start && was.end == now.end && was.page == now.page) null else old
+            if (was.sameSpot(now)) null else old
         }
         for (a in changed) writeAnnotation(a)
         val all = readAnnotations(withNote.id).associateBy { it.id }

@@ -28,6 +28,7 @@ import android.widget.OverScroller
 import app.dokinote.annot.ListShape
 import app.dokinote.annot.Marks
 import app.dokinote.annot.PageText
+import app.dokinote.annot.Span
 import app.dokinote.annot.TextSpan
 import app.dokinote.data.PageTheme
 import app.dokinote.data.SelectionData
@@ -231,8 +232,8 @@ class DocumentView(context: Context) : View(context) {
         markIds = emptyMap()
         markup = emptyMap()
         quiet = emptySet()
-        picked = null
-        flashing = null
+        picked = emptyList()
+        flashing = emptyList()
         next.renderer.aaLevel = if (sharp) 8 else 4
         attachSession()
         dropTiles()
@@ -562,15 +563,17 @@ class DocumentView(context: Context) : View(context) {
                 canvas.drawPath(path, markPaint)
             }
         }
-        val fl = flashing
-        if (fl != null && fl.page == f.page) {
+        for (fl in flashing) {
+            if (fl.page != f.page) continue
             quadPath(fl.quads, f)
             canvas.drawPath(path, activeHitPaint)
         }
-        val pk = picked
-        if (pk != null && pk.page == f.page && !editing) {
-            quadPath(pk.quads, f)
-            canvas.drawPath(path, activeHitPaint)
+        if (!editing) {
+            for (pk in picked) {
+                if (pk.page != f.page) continue
+                quadPath(pk.quads, f)
+                canvas.drawPath(path, activeHitPaint)
+            }
         }
         highlights[f.page]?.forEach { hit ->
             quadPath(hit.quads, f)
@@ -592,13 +595,21 @@ class DocumentView(context: Context) : View(context) {
      * the highlight is a plain see-through fill, since multiplying into a dark page would hide it.
      */
     private fun drawMarkup(canvas: Canvas, f: Frame) {
-        val list = markup[f.page] ?: return
+        var list = markup[f.page].orEmpty()
+        // The mark whose ends are being dragged follows the handles, on every page they now reach.
+        val live = sel?.takeIf { editing && !editPlain && editId.isNotEmpty() }
+        if (live != null) {
+            val style = markup.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == editId } }
+            if (style != null) {
+                val here = live.pieces().filter { it.page == f.page }
+                list = list.filter { it.id != editId } + here.map { MarkDraw(style.type, style.rgb, Marks.tight(it.quads), style.alpha, editId) }
+            }
+        }
+        if (list.isEmpty()) return
         val night = pageTheme == PageTheme.NIGHT
-        val live = sel?.takeIf { editing && it.page == f.page }
         for (m in list) {
             val solid = 0xFF000000.toInt() or m.rgb
-            // The mark whose ends are being dragged follows the handles.
-            val quads = if (live != null && m.id == editId) Marks.tight(live.quads) else m.quads
+            val quads = m.quads
             if (m.type == "highlight") {
                 markFill.color = solid
                 markFill.alpha = (m.alpha * (if (night) 1.1f else 1f) * 255f).toInt().coerceIn(13, 255)
@@ -1173,6 +1184,15 @@ class DocumentView(context: Context) : View(context) {
 
         fun seenText(p: Int): PageText? = seen[p]
 
+        /** Makes the selection run on over [rest] (the pieces after the first page's, each from its page's text). */
+        fun setMore(rest: List<Piece>) {
+            more = rest
+            rest.forEach { seen[it.page] = it.text }
+            toPage = rest.lastOrNull()?.page ?: page
+            to = rest.lastOrNull()?.end ?: end
+            from = start
+        }
+
         /** Takes over the page texts [other] has loaded. */
         fun adopt(other: Sel) {
             seen.putAll(other.seen)
@@ -1255,8 +1275,8 @@ class DocumentView(context: Context) : View(context) {
     private var editId = ""
     /** The edited record is a plain extract, not a mark: its extent is tinted while its ends are dragged (a mark shows itself). */
     private var editPlain = false
-    private var editStart = 0
-    private var editEnd = 0
+    /** What the edited record covers (pages 1-based), as last saved: put back when a drag is cancelled. */
+    private var editSpans: List<Span> = emptyList()
     private var press = Press.NONE
     private var longPressed = false
     private var touching = false
@@ -1331,23 +1351,47 @@ class DocumentView(context: Context) : View(context) {
      * Shows the handles of the mark [id] at its recorded extent ([start], [end]: offsets into the text of [page], 0-based), so
      * that its ends can be dragged. Does nothing while a text is selected, while brushing, or while a handle is held.
      */
-    fun editMark(id: String, page: Int, start: Int, end: Int, plain: Boolean = false) {
-        if (brushing || (sel != null && !editing) || press != Press.NONE) return
+    fun editMark(id: String, spans: List<Span>, plain: Boolean = false, force: Boolean = false) {
+        if (brushing || (sel != null && !editing) || press != Press.NONE || spans.isEmpty()) return
         val cur = sel
-        if (editing && editId == id && cur != null && cur.page == page && cur.start == start && cur.end == end) return
-        withText(page) { t ->
-            if (brushing || (sel != null && !editing) || press != Press.NONE) return@withText
-            if (start < 0 || end > t.length || start >= end) {
-                endMarkEdit()
-                return@withText
+        if (!force && editing && editId == id && cur != null && coversSame(cur, spans)) return
+        val first = spans.first()
+        withTexts(spans.map { it.page - 1 }) { got ->
+            if (brushing || (sel != null && !editing) || press != Press.NONE) return@withTexts
+            val pieces = spans.mapNotNull { sp ->
+                val t = got[sp.page - 1] ?: return@mapNotNull null
+                if (sp.start < 0 || sp.end > t.length || sp.start >= sp.end) null else Piece(sp.page - 1, t, sp.start, sp.end)
             }
-            sel = Sel(page, t, start, end)
+            if (pieces.size != spans.size) {
+                endMarkEdit()
+                return@withTexts
+            }
+            val head = pieces.first()
+            val ns = Sel(head.page, head.text, head.start, head.end)
+            ns.setMore(pieces.drop(1))
+            sel = ns
             editing = true
             editId = id
             editPlain = plain
-            editStart = start
-            editEnd = end
+            editSpans = spans
             invalidate()
+        }
+    }
+
+    private fun coversSame(s: Sel, spans: List<Span>): Boolean {
+        val ps = s.pieces()
+        return ps.size == spans.size && ps.indices.all { ps[it].page == spans[it].page - 1 && ps[it].start == spans[it].start && ps[it].end == spans[it].end }
+    }
+
+    /** Loads the texts of [pages] (0-based) and calls [then] with them by page; skipped when one cannot be read. */
+    private fun withTexts(pages: List<Int>, then: (Map<Int, PageText>) -> Unit) {
+        val got = HashMap<Int, PageText>()
+        val need = pages.distinct()
+        for (pg in need) {
+            withText(pg) { t ->
+                got[pg] = t
+                if (got.size == need.size) then(got)
+            }
         }
     }
 
@@ -1365,17 +1409,17 @@ class DocumentView(context: Context) : View(context) {
     /** A handle was let go: hand the new extent over (or put the old one back when the touch was cancelled). */
     private fun finishResize(commit: Boolean) {
         val s = sel ?: return
-        if (!commit || (s.start == editStart && s.end == editEnd)) {
-            s.set(editStart, editEnd)
+        if (!commit || coversSame(s, editSpans)) {
+            if (!coversSame(s, editSpans)) editMark(editId, editSpans, editPlain, force = true)
             return
         }
         val data = currentSelection()
         if (data == null) {
-            s.set(editStart, editEnd)
+            editMark(editId, editSpans, editPlain, force = true)
             return
         }
-        editStart = s.start
-        editEnd = s.end
+        // What it covers now (the new record arrives in a moment and shows the same).
+        editSpans = data.anchor().spans
         onMarkResize(editId, data)
     }
 
@@ -1676,13 +1720,13 @@ class DocumentView(context: Context) : View(context) {
 
     /**
      * What is selected, for extraction; null when nothing (or only blanks) is selected. A selection over several pages is the
-     * part on the first page with the others in [SelectionData.rest].
+     * part on the first page with the others in [SelectionData.rest] (one record: see [SelectionData.join]).
      */
     fun currentSelection(): SelectionData? {
         val s = sel ?: return null
         val datas = s.pieces().mapNotNull { dataOf(it) }
-        val head = datas.firstOrNull() ?: return null
-        return if (datas.size == 1) head else head.withRest(datas.drop(1))
+        if (datas.isEmpty()) return null
+        return SelectionData.join(datas)
     }
 
     private fun dataOf(pc: Piece): SelectionData? {
@@ -1698,7 +1742,7 @@ class DocumentView(context: Context) : View(context) {
                 val part = TextSpan(from, item.end)
                 val (pre, post) = pc.text.contextOf(part)
                 SelectionPart(
-                    item.level, item.marker?.text.orEmpty(), item.marker?.kind == ListShape.Kind.ORDERED, from, item.end,
+                    pc.page, item.level, item.marker?.text.orEmpty(), item.marker?.kind == ListShape.Kind.ORDERED, from, item.end,
                     pc.text.quadsOf(part), item.content, pre, post,
                 )
             }
@@ -1735,24 +1779,24 @@ class DocumentView(context: Context) : View(context) {
     private var marks: Map<Int, List<FloatArray>> = emptyMap()
     /** Annotation id of each quad list in [marks], same order; used to find the passage that was tapped. */
     private var markIds: Map<Int, List<String>> = emptyMap()
-    private var picked: SearchHit? = null
+    private var picked: List<SearchHit> = emptyList()
 
-    /** Keeps one passage lit (the one a card is showing) until [unpick]; null quads clear it. */
-    fun pick(page: Int, quads: FloatArray?) {
-        picked = quads?.let { SearchHit(page, it) }
+    /** Keeps one passage lit (the one a card is showing; over a page break, all its parts: [spans], pages 1-based); empty clears it. */
+    fun pick(spans: List<Span>) {
+        picked = spans.map { SearchHit(it.page - 1, it.quads) }
         invalidate()
     }
-    private var flashing: SearchHit? = null
+    private var flashing: List<SearchHit> = emptyList()
     private val unflash = Runnable {
-        flashing = null
+        flashing = emptyList()
         invalidate()
     }
 
-    /** Scrolls to a passage and marks it for a few seconds (used by links from the notes). */
-    fun flash(page: Int, quads: FloatArray) {
-        val hit = SearchHit(page, quads)
-        flashing = hit
-        reveal(hit)
+    /** Scrolls to a passage and marks it for a few seconds (used by links from the notes); over a page break all its parts light up. */
+    fun flash(spans: List<Span>) {
+        val hits = spans.map { SearchHit(it.page - 1, it.quads) }
+        flashing = hits
+        hits.firstOrNull()?.let { reveal(it) }
         removeCallbacks(unflash)
         postDelayed(unflash, 3500L)
         invalidate()
@@ -1920,9 +1964,9 @@ class DocumentView(context: Context) : View(context) {
         val s = sel ?: return
         val x = if (press == Press.WORDS) lastX else lastX + grabX
         val y = if (press == Press.WORDS) lastY else lastY + grabY
-        // In the continuous scroll view a selection can run over several pages; in the page view, or while the ends of a mark are
-        // dragged, it stays on its page.
-        val across = scrollMode == ScrollMode.CONTINUOUS && !editing
+        // In the continuous scroll view a selection (and the ends of a mark or extract) can run over several pages; in the page
+        // view it stays on its page.
+        val across = scrollMode == ScrollMode.CONTINUOUS
         val f = (if (across) frameNear(y) else null) ?: frameFor(s.page) ?: return
         val u = ((x - f.left) / f.width).coerceIn(0f, 1f)
         val v = ((y - f.top) / f.height).coerceIn(0f, 1f)

@@ -209,6 +209,9 @@ object NoteMarkdown {
 
     private fun pageOf(a: Annotation) = a.anchor?.page ?: 1
 
+    /** "3", or "3–4" for a passage over a page break: the label of the page link. */
+    private fun pagesOf(a: Annotation) = a.anchor?.pages ?: "1"
+
     private fun blockId(a: Annotation) = "^dk-" + Ids.short(a.id)
 
     /**
@@ -263,7 +266,7 @@ object NoteMarkdown {
         val anchor = a.anchor
         val text = anchor?.quote?.exact.orEmpty()
         val page = pageOf(a)
-        val link = "[p.$page](${link(a.doc, page, a.id)})"
+        val link = "[p.${anchor?.pages ?: page}](${link(a.doc, page, a.id)})"
         val role = a.role
         if (a.mark in Marks.types && all.isNotEmpty()) { // the head of marks that share text: one block for all of them
             val group = Merge.groupOf(a, all)
@@ -331,7 +334,7 @@ object NoteMarkdown {
             }
             val text = if (src == null) "(source missing)" else textOf(src, sources.values, Fit.FLAT)
             val id = "^dk-" + Ids.short(item.ref)
-            val link = if (src != null) " [p.${pageOf(src)}](${link(src.doc, pageOf(src), src.id)})" else ""
+            val link = if (src != null) " [p.${pagesOf(src)}](${link(src.doc, pageOf(src), src.id)})" else ""
             sb.append(indent).append(marker).append(text).append(link)
             if (item.note.isBlank()) sb.append(' ').append(id)
             else sb.append('\n').append(indent).append(" ".repeat(marker.length)).append(item.note.trim().replace("\n", " ")).append(' ').append(id)
@@ -364,7 +367,7 @@ object NoteMarkdown {
             }
             if (n > 0) sb.append(sep)
             sb.append(if (src == null) "(source missing)" else textOf(src, sources.values, Fit.FLAT))
-            if (n == 0 && src != null) sb.append(" [p.${pageOf(src)}](${link(src.doc, pageOf(src), src.id)})")
+            if (n == 0 && src != null) sb.append(" [p.${pagesOf(src)}](${link(src.doc, pageOf(src), src.id)})")
             if (item.note.isNotBlank()) sb.append(" (").append(item.note.trim().replace("\n", " ")).append(')')
             n++
         }
