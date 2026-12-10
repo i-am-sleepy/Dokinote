@@ -796,7 +796,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     val sel = extractSel
     if (sel != null && !pickingVault) {
         ExtractSheet(
-            quote = sel.text,
+            quote = sel.allText,
             noteTitle = notes.noteTitle,
             topics = notes.topics,
             defaultTopic = notes.lastTopic,

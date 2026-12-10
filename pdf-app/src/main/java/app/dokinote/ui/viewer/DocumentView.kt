@@ -555,10 +555,12 @@ class DocumentView(context: Context) : View(context) {
             underlinePath(q, f)
             canvas.drawPath(path, markPaint)
         }
-        for (p in pending) {
-            if (p.page != f.page) continue
-            underlinePath(p.quads, f)
-            canvas.drawPath(path, markPaint)
+        for (data in pending) {
+            for (p in data.pieces()) {
+                if (p.page != f.page) continue
+                underlinePath(p.quads, f)
+                canvas.drawPath(path, markPaint)
+            }
         }
         val fl = flashing
         if (fl != null && fl.page == f.page) {
@@ -575,9 +577,12 @@ class DocumentView(context: Context) : View(context) {
             canvas.drawPath(path, if (hit === activeHit) activeHitPaint else hitPaint)
         }
         val s = sel
-        if (s != null && s.page == f.page && (!editing || editPlain)) {
-            quadPath(s.quads, f)
-            canvas.drawPath(path, selPaint)
+        if (s != null && (!editing || editPlain)) {
+            for (pc in s.pieces()) {
+                if (pc.page != f.page) continue
+                quadPath(pc.quads, f)
+                canvas.drawPath(path, selPaint)
+            }
         }
     }
 
@@ -1141,17 +1146,92 @@ class DocumentView(context: Context) : View(context) {
 
     private enum class Press { NONE, WORDS, START, END }
 
+    /** The part of a selection on one page: [start] until [end] in that page's [text]. */
+    private class Piece(val page: Int, val text: PageText, val start: Int, val end: Int, quads: FloatArray? = null) {
+        val quads: FloatArray = quads ?: text.quadsOf(TextSpan(start, end))
+    }
+
+    /**
+     * The selected text. [page], [text], [start], [end] and [quads] are the part on the first page; in the continuous scroll
+     * view the selection can run on over later pages ([more], each from its first character): then [end] is the end of the
+     * first page's text and the selection ends where the last piece ends.
+     */
     private inner class Sel(val page: Int, val text: PageText, var start: Int, var end: Int) {
         var quads = FloatArray(0)
+        var more: List<Piece> = emptyList()
+        private var seen = HashMap<Int, PageText>()
+        private var from = 0
+        private var toPage = page
+        private var to = 0
 
         init {
+            seen[page] = text
             refresh()
         }
 
+        val first: Piece get() = Piece(page, text, start, end, quads)
+
+        fun seenText(p: Int): PageText? = seen[p]
+
+        /** Takes over the page texts [other] has loaded. */
+        fun adopt(other: Sel) {
+            seen.putAll(other.seen)
+        }
+
+        /** All the pieces in reading order. */
+        fun pieces(): List<Piece> = if (more.isEmpty()) listOf(first) else listOf(first) + more
+
+        val lastPage: Int get() = more.lastOrNull()?.page ?: page
+        val lastEnd: Int get() = more.lastOrNull()?.end ?: end
+
         fun set(a: Int, b: Int) {
-            if (a == start && b == end) return
+            if (a == start && b == end && more.isEmpty()) return
             start = a
             end = b
+            more = emptyList()
+            toPage = page
+            refresh()
+            invalidate()
+        }
+
+        /**
+         * Makes the selection run from [a] on the first page to [b] on page [last] (which may be later). Pages in between are
+         * selected whole; one whose text is not loaded yet is left out until it is (it is asked for, and this runs again).
+         */
+        fun span(a: Int, last: Int, b: Int) {
+            from = a
+            toPage = last
+            to = b
+            build()
+        }
+
+        private fun build() {
+            val s = this
+            val last = toPage
+            if (last == page) {
+                set(from, to)
+                return
+            }
+            val firstText = text
+            val tail = ArrayList<Piece>()
+            for (q in page + 1..last) {
+                val t = seen[q] ?: texts[q]
+                if (t == null) {
+                    withText(q) { if (sel === s) { seen[q] = it; build(); invalidate() } }
+                    continue
+                }
+                seen[q] = t
+                val all = t.all() ?: continue
+                if (q == last) {
+                    if (to > all.start) tail.add(Piece(q, t, all.start, to.coerceAtMost(t.length)))
+                } else {
+                    tail.add(Piece(q, t, all.start, all.end))
+                }
+            }
+            start = from
+            end = firstText.all()?.end ?: firstText.length
+            if (start >= end) start = (end - 1).coerceAtLeast(0)
+            more = tail
             refresh()
             invalidate()
         }
@@ -1308,24 +1388,25 @@ class DocumentView(context: Context) : View(context) {
     private fun reportBox(visible: List<Frame>) {
         val s = sel
         var box: RectF? = null
-        if (s != null && !editing && press == Press.NONE && s.quads.size >= 8) {
-            val f = visible.firstOrNull { it.page == s.page }
-            if (f != null) {
-                var l = Float.MAX_VALUE
-                var t = Float.MAX_VALUE
-                var r = -Float.MAX_VALUE
-                var b = -Float.MAX_VALUE
+        if (s != null && !editing && press == Press.NONE) {
+            var l = Float.MAX_VALUE
+            var t = Float.MAX_VALUE
+            var r = -Float.MAX_VALUE
+            var b = -Float.MAX_VALUE
+            // The part of the selection that is on screen (it may run over several pages).
+            for (pc in s.pieces()) {
+                val f = visible.firstOrNull { it.page == pc.page } ?: continue
+                val q = pc.quads
                 var k = 0
-                while (k + 1 < s.quads.size) {
-                    l = min(l, s.quads[k])
-                    r = max(r, s.quads[k])
-                    t = min(t, s.quads[k + 1])
-                    b = max(b, s.quads[k + 1])
+                while (k + 1 < q.size) {
+                    l = min(l, f.left + q[k] * f.width)
+                    r = max(r, f.left + q[k] * f.width)
+                    t = min(t, f.top + q[k + 1] * f.height)
+                    b = max(b, f.top + q[k + 1] * f.height)
                     k += 2
                 }
-                val rect = RectF(f.left + l * f.width, f.top + t * f.height, f.left + r * f.width, f.top + b * f.height)
-                if (rect.bottom > 0f && rect.top < height) box = rect
             }
+            if (l <= r && b > 0f && t < height) box = RectF(l, t.coerceAtLeast(0f), r, b.coerceAtMost(height.toFloat()))
         }
         if (box != boxReported) {
             boxReported = box
@@ -1441,6 +1522,7 @@ class DocumentView(context: Context) : View(context) {
                 editing = false
                 sel = Sel(brushPage, t, w.start, w.end)
                 anchorWord = w
+                anchorPage = brushPage
                 press = Press.WORDS
                 brushStroke = true
                 lastX = e.x
@@ -1589,31 +1671,40 @@ class DocumentView(context: Context) : View(context) {
     /** The selected text as running prose (line breaks joined, hyphenation repaired), or null. */
     fun selectedText(): String? {
         val s = sel ?: return null
-        return s.text.proseOf(TextSpan(s.start, s.end)).ifBlank { null }
+        return s.pieces().map { it.text.proseOf(TextSpan(it.start, it.end)) }.filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { null }
     }
 
-    /** What is selected, for extraction; null when nothing (or only blanks) is selected. */
+    /**
+     * What is selected, for extraction; null when nothing (or only blanks) is selected. A selection over several pages is the
+     * part on the first page with the others in [SelectionData.rest].
+     */
     fun currentSelection(): SelectionData? {
         val s = sel ?: return null
-        val span = TextSpan(s.start, s.end)
-        val text = s.text.proseOf(span).ifBlank { return null }
-        val (prefix, suffix) = s.text.contextOf(span)
+        val datas = s.pieces().mapNotNull { dataOf(it) }
+        val head = datas.firstOrNull() ?: return null
+        return if (datas.size == 1) head else head.withRest(datas.drop(1))
+    }
+
+    private fun dataOf(pc: Piece): SelectionData? {
+        val span = TextSpan(pc.start, pc.end)
+        val text = pc.text.proseOf(span).ifBlank { return null }
+        val (prefix, suffix) = pc.text.contextOf(span)
         // A list as printed keeps its lines, numbers and levels (Quote.layout); its items can be extracted one by one.
-        val shape = ListShape.detect(s.text, span)
+        val shape = ListShape.detect(pc.text, span)
         if (shape != null) {
             val parts = shape.items.mapNotNull { item ->
                 val from = if (item.marker != null) item.contentStart else item.start
                 if (from >= item.end || item.content.isBlank()) return@mapNotNull null
                 val part = TextSpan(from, item.end)
-                val (pre, post) = s.text.contextOf(part)
+                val (pre, post) = pc.text.contextOf(part)
                 SelectionPart(
                     item.level, item.marker?.text.orEmpty(), item.marker?.kind == ListShape.Kind.ORDERED, from, item.end,
-                    s.text.quadsOf(part), item.content, pre, post,
+                    pc.text.quadsOf(part), item.content, pre, post,
                 )
             }
-            return SelectionData(s.page, s.start, s.end, s.quads.copyOf(), shape.prose, prefix, suffix, shape.layout, parts)
+            return SelectionData(pc.page, pc.start, pc.end, pc.quads.copyOf(), shape.prose, prefix, suffix, shape.layout, parts)
         }
-        return SelectionData(s.page, s.start, s.end, s.quads.copyOf(), text, prefix, suffix)
+        return SelectionData(pc.page, pc.start, pc.end, pc.quads.copyOf(), text, prefix, suffix)
     }
 
     /**
@@ -1691,6 +1782,7 @@ class DocumentView(context: Context) : View(context) {
             editId = ""
             sel = Sel(f.page, t, w.start, w.end)
             anchorWord = w
+            anchorPage = f.page
             if (touching) {
                 press = Press.WORDS
                 longPressed = true
@@ -1703,39 +1795,47 @@ class DocumentView(context: Context) : View(context) {
         }
     }
 
-    /** Screen anchors of the two handles: start x, y, end x, y, half line height at start, at end. */
-    private fun handleAnchors(f: Frame, s: Sel): FloatArray? {
+    /** Screen x, y of the start handle's corner and half a line's height; null when that page is not on screen. */
+    private fun startAnchor(s: Sel): FloatArray? {
+        val f = frameFor(s.page) ?: return null
         val q = s.quads
         if (q.size < 8) return null
+        return floatArrayOf(f.left + q[4] * f.width, f.top + q[5] * f.height, (q[5] - q[1]) * f.height / 2f)
+    }
+
+    /** The same for the end handle, on the last page of the selection. */
+    private fun endAnchor(s: Sel): FloatArray? {
+        val pc = s.more.lastOrNull() ?: s.first
+        val f = frameFor(pc.page) ?: return null
+        val q = pc.quads
+        if (q.size < 8) return null
         val k = q.size - 8
-        return floatArrayOf(
-            f.left + q[4] * f.width, f.top + q[5] * f.height,
-            f.left + q[k + 6] * f.width, f.top + q[k + 7] * f.height,
-            (q[5] - q[1]) * f.height / 2f, (q[k + 7] - q[k + 3]) * f.height / 2f,
-        )
+        return floatArrayOf(f.left + q[k + 6] * f.width, f.top + q[k + 7] * f.height, (q[k + 7] - q[k + 3]) * f.height / 2f)
     }
 
     private fun drawHandles(canvas: Canvas, visible: List<Frame>) {
         if (brushStroke) return
         val s = sel ?: return
-        val f = visible.firstOrNull { it.page == s.page } ?: return
-        val a = handleAnchors(f, s) ?: return
         val r = handleRadius
         // Teardrops hanging below the line: the pointed corner touches the text edge.
-        canvas.drawCircle(a[0] - r, a[1] + r, r, handlePaint)
-        canvas.drawRect(a[0] - r, a[1], a[0], a[1] + r, handlePaint)
-        canvas.drawCircle(a[2] + r, a[3] + r, r, handlePaint)
-        canvas.drawRect(a[2], a[3], a[2] + r, a[3] + r, handlePaint)
+        startAnchor(s)?.let { a ->
+            canvas.drawCircle(a[0] - r, a[1] + r, r, handlePaint)
+            canvas.drawRect(a[0] - r, a[1], a[0], a[1] + r, handlePaint)
+        }
+        endAnchor(s)?.let { a ->
+            canvas.drawCircle(a[0] + r, a[1] + r, r, handlePaint)
+            canvas.drawRect(a[0], a[1], a[0] + r, a[1] + r, handlePaint)
+        }
     }
 
     private fun hitHandle(x: Float, y: Float): Press {
         val s = sel ?: return Press.NONE
-        val f = frameFor(s.page) ?: return Press.NONE
-        val a = handleAnchors(f, s) ?: return Press.NONE
         val r = handleRadius
         val reach = 26f * density
-        val ds = hypot(x - (a[0] - r), y - (a[1] + r))
-        val de = hypot(x - (a[2] + r), y - (a[3] + r))
+        val a = startAnchor(s)
+        val b = endAnchor(s)
+        val ds = if (a == null) Float.MAX_VALUE else hypot(x - (a[0] - r), y - (a[1] + r))
+        val de = if (b == null) Float.MAX_VALUE else hypot(x - (b[0] + r), y - (b[1] + r))
         return when {
             ds > reach && de > reach -> Press.NONE
             ds <= de -> Press.START
@@ -1752,18 +1852,12 @@ class DocumentView(context: Context) : View(context) {
                 val s = sel ?: return false
                 val h = hitHandle(e.x, e.y)
                 if (h == Press.NONE) return false
-                val f = frameFor(s.page) ?: return false
-                val a = handleAnchors(f, s) ?: return false
+                val a = (if (h == Press.START) startAnchor(s) else endAnchor(s)) ?: return false
                 stopMotion()
                 parent?.requestDisallowInterceptTouchEvent(true)
                 // Track the text next to the handle, not the finger under it.
-                if (h == Press.START) {
-                    grabX = a[0] - e.x
-                    grabY = a[1] - a[4] - e.y
-                } else {
-                    grabX = a[2] - e.x
-                    grabY = a[3] - a[5] - e.y
-                }
+                grabX = a[0] - e.x
+                grabY = a[1] - a[2] - e.y
                 press = h
                 longPressed = false
                 lastX = e.x
@@ -1805,31 +1899,93 @@ class DocumentView(context: Context) : View(context) {
         return false
     }
 
+    /** Where the long-press drag started: its page and word (the other end of the selection while the finger moves). */
+    private var anchorPage = 0
+
+    /** The page whose frame is under [y], or the nearest one (between pages, above the first, below the last). */
+    private fun frameNear(y: Float): Frame? {
+        var best: Frame? = null
+        var bestD = Float.MAX_VALUE
+        for (f in frames()) {
+            val d = if (y < f.top) f.top - y else if (y > f.top + f.height) y - (f.top + f.height) else 0f
+            if (d < bestD) {
+                bestD = d
+                best = f
+            }
+        }
+        return best
+    }
+
     private fun dragSelection() {
         val s = sel ?: return
-        val f = frameFor(s.page) ?: return
         val x = if (press == Press.WORDS) lastX else lastX + grabX
         val y = if (press == Press.WORDS) lastY else lastY + grabY
+        // In the continuous scroll view a selection can run over several pages; in the page view, or while the ends of a mark are
+        // dragged, it stays on its page.
+        val across = scrollMode == ScrollMode.CONTINUOUS && !editing
+        val f = (if (across) frameNear(y) else null) ?: frameFor(s.page) ?: return
         val u = ((x - f.left) / f.width).coerceIn(0f, 1f)
         val v = ((y - f.top) / f.height).coerceIn(0f, 1f)
-        val t = s.text
+        val t = s.seenText(f.page) ?: texts[f.page]
+        if (t == null) { // not loaded yet: try again when it is
+            val at = f.page
+            withText(at) { if (sel != null && press != Press.NONE) dragSelection() }
+            return
+        }
+        // The new first and last position of the selection: page + offset each.
+        var fp = s.page
+        var fs = s.start
+        var lp = s.lastPage
+        var le = s.lastEnd
         when (press) {
             Press.WORDS -> {
                 val i = t.charAt(u, v)
                 val anchor = anchorWord
                 if (i < 0 || anchor == null) return
                 val w = t.wordAt(i) ?: TextSpan(i, min(i + 1, t.length))
-                s.set(min(anchor.start, w.start), max(anchor.end, w.end))
+                val ap = anchorPage
+                if (f.page == ap) {
+                    fp = ap; fs = min(anchor.start, w.start); lp = ap; le = max(anchor.end, w.end)
+                } else if (f.page > ap) {
+                    fp = ap; fs = anchor.start; lp = f.page; le = w.end
+                } else {
+                    fp = f.page; fs = w.start; lp = ap; le = anchor.end
+                }
             }
             Press.START -> {
                 val c = t.caretAt(u, v)
-                if (c >= 0) s.set(c.coerceAtMost(s.end - 1).coerceAtLeast(0), s.end)
+                if (c < 0) return
+                if (f.page > lp || (f.page == lp && c >= le)) { // the start cannot pass the end
+                    fp = lp
+                    fs = (le - 1).coerceAtLeast(0)
+                } else {
+                    fp = f.page
+                    fs = c.coerceAtLeast(0)
+                }
             }
             Press.END -> {
                 val c = t.caretAt(u, v)
-                if (c >= 0) s.set(s.start, c.coerceAtLeast(s.start + 1).coerceAtMost(t.length))
+                if (c < 0) return
+                if (f.page < fp || (f.page == fp && c <= fs)) {
+                    lp = fp
+                    le = fs + 1
+                } else {
+                    lp = f.page
+                    le = c.coerceAtMost(t.length)
+                }
             }
-            Press.NONE -> {}
+            Press.NONE -> return
+        }
+        if (fp == s.page) {
+            s.span(fs, lp, le)
+        } else {
+            // The selection now begins on another page: a new one that keeps what is known about the pages.
+            val first = s.seenText(fp) ?: texts[fp] ?: return
+            val ns = Sel(fp, first, fs, first.all()?.end ?: first.length)
+            ns.adopt(s)
+            sel = ns
+            ns.span(fs, lp, le)
+            invalidate()
         }
     }
 

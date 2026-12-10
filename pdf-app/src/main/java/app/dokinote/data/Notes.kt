@@ -32,7 +32,17 @@ class SelectionData(
     val layout: String = "",
     /** The items of such a list, each with its own place on the page, for extracting them as the items of a list. */
     val parts: List<SelectionPart> = emptyList(),
-)
+    /** The same selection on the pages after [page] (it was dragged over a page break), one record each, in reading order. */
+    val rest: List<SelectionData> = emptyList(),
+) {
+    /** This selection and the ones after it. */
+    fun pieces(): List<SelectionData> = if (rest.isEmpty()) listOf(this) else listOf(this) + rest
+
+    /** All the text, a blank line between pages. */
+    val allText: String get() = if (rest.isEmpty()) text else pieces().joinToString("\n\n") { it.text }
+
+    fun withRest(more: List<SelectionData>) = SelectionData(page, start, end, quads, text, prefix, suffix, layout, parts, more)
+}
 
 /** One item of a list in a selection. [marker] is "" for a line without one; [ordered] is true for "1." style markers. */
 class SelectionPart(
@@ -180,7 +190,10 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         sel: SelectionData, role: String, note: String, list: ListChoice?, target: NoteTarget = NoteTarget(),
         mark: String = "", color: String = "", opacity: Int = 0, newId: String = Ids.newId(),
     ): Result<String> {
-        preview(newId, sel, role, note, list, target, mark, color, opacity)
+        // A selection dragged over a page break is one record per page; the first takes the comment and [newId].
+        val pieces = sel.pieces()
+        val ids = pieces.indices.map { if (it == 0) newId else Ids.newId() }
+        pieces.forEachIndexed { i, p -> preview(ids[i], p, role, if (i == 0) note else "", list, target, mark, color, opacity) }
         val result = lock.withLock {
         withContext(Dispatchers.IO) {
             try {
@@ -199,31 +212,35 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     else -> ""
                 }
                 // A list as printed, extracted as the items of a list: one item per printed item, nested as printed.
-                val split = list != null && list.style == "" && prefs.splitLists && sel.parts.count { it.marker.isNotEmpty() } >= 2
-                if (split && list != null) return@withContext addSplit(s, d, sel, list, existingList, topicId, newId, note)
-                val extract = Annotation(
-                    id = newId, doc = d.id, kind = "extract", topic = topicId,
-                    anchor = Anchor(sel.page + 1, sel.quads, Quote(sel.text, sel.prefix, sel.suffix, if (list == null) sel.layout else ""), sel.start, sel.end),
-                    role = if (list != null) "item" else role,
-                    note = if (list != null) "" else note,
-                    rev = Rev(1, now, by),
-                    mark = if (list == null && mark in Marks.types) mark else "",
-                    color = if (list == null && mark in Marks.types) color.ifBlank { Marks.defaultColor(mark) } else "",
-                    pdf = if (list == null && mark in Marks.types) "pending" else "",
-                    // A strikethrough stays out of the note unless the user switched that on (Settings).
-                    inNote = list != null || mark !in Marks.types || Marks.inNoteByDefault(mark) || prefs.strikeInNotes,
-                    opacity = if (list == null && mark in Marks.types) opacity else 0,
-                )
+                val split = list != null && list.style == "" && prefs.splitLists && pieces.any { p -> p.parts.count { it.marker.isNotEmpty() } >= 2 }
+                if (split && list != null) return@withContext addSplit(s, d, pieces, list, existingList, topicId, newId, note)
+                val isMark = list == null && mark in Marks.types
                 val changed = ArrayList<Annotation>()
-                changed.add(extract)
+                val items = ArrayList<ListItem>()
+                for ((i, p) in pieces.withIndex()) {
+                    val extract = Annotation(
+                        id = ids[i], doc = d.id, kind = "extract", topic = topicId,
+                        anchor = Anchor(p.page + 1, p.quads, Quote(p.text, p.prefix, p.suffix, if (list == null) p.layout else ""), p.start, p.end),
+                        role = if (list != null) "item" else role,
+                        note = if (list != null || i > 0) "" else note,
+                        rev = Rev(1, now, by),
+                        mark = if (isMark) mark else "",
+                        color = if (isMark) color.ifBlank { Marks.defaultColor(mark) } else "",
+                        pdf = if (isMark) "pending" else "",
+                        // A strikethrough stays out of the note unless the user switched that on (Settings).
+                        inNote = list != null || !isMark || Marks.inNoteByDefault(mark) || prefs.strikeInNotes,
+                        opacity = if (isMark) opacity else 0,
+                    )
+                    changed.add(extract)
+                    if (list != null) items.add(ListItem(extract.id, list.level, if (i == 0) note else ""))
+                }
                 if (list != null) {
-                    val item = ListItem(extract.id, list.level, note)
                     val existing = existingList
                     changed.add(
-                        if (existing != null) existing.copy(items = existing.items + item, rev = existing.next(by, now))
+                        if (existing != null) existing.copy(items = existing.items + items, rev = existing.next(by, now))
                         else Annotation(
                             id = Ids.newId(), doc = d.id, kind = "list", topic = topicId, title = list.newTitle.trim(),
-                            ordered = list.ordered, style = list.style, items = listOf(item), rev = Rev(1, now, by),
+                            ordered = list.ordered, style = list.style, items = items, rev = Rev(1, now, by),
                         )
                     )
                 }
@@ -235,8 +252,8 @@ class DocNotes(private val session: DocSession, private val name: String, privat
             }
         }
         }
-        synchronized(previews) { previews.remove(newId) }
-        if (result.isFailure) extracts = extracts.filter { it.id != newId }
+        synchronized(previews) { ids.forEach { previews.remove(it) } }
+        if (result.isFailure) extracts = extracts.filter { it.id !in ids }
         return result
     }
 
@@ -260,24 +277,33 @@ class DocNotes(private val session: DocSession, private val name: String, privat
      * A new list is ordered when most of its top-level items carry numbers. The first item takes [firstId] and the user's note.
      */
     private suspend fun addSplit(
-        s: VaultStore, d: DocRecord, sel: SelectionData, list: ListChoice, existing: Annotation?, topicId: String, firstId: String, note: String,
+        s: VaultStore, d: DocRecord, pieces: List<SelectionData>, list: ListChoice, existing: Annotation?, topicId: String,
+        firstId: String, note: String,
     ): Result<String> {
         val by = prefs.deviceId
         val now = Ids.now()
         val changed = ArrayList<Annotation>()
         val items = ArrayList<ListItem>()
-        for ((i, p) in sel.parts.withIndex()) {
-            val id = if (i == 0) firstId else Ids.newId()
+        val tops = ArrayList<SelectionPart>()
+        fun item(page: Int, start: Int, end: Int, quads: FloatArray, text: String, prefix: String, suffix: String, level: Int) {
+            val id = if (changed.isEmpty()) firstId else Ids.newId()
             changed.add(
                 Annotation(
                     id = id, doc = d.id, kind = "extract", topic = topicId,
-                    anchor = Anchor(sel.page + 1, p.quads, Quote(p.text, p.prefix, p.suffix), p.start, p.end),
+                    anchor = Anchor(page + 1, quads, Quote(text, prefix, suffix), start, end),
                     role = "item", rev = Rev(1, now, by),
                 )
             )
-            items.add(ListItem(id, list.level + p.level, if (i == 0) note else ""))
+            items.add(ListItem(id, list.level + level, if (items.isEmpty()) note else ""))
         }
-        val tops = sel.parts.filter { it.level == 0 && it.marker.isNotEmpty() }
+        for (p in pieces) {
+            if (p.parts.isEmpty()) { // a page (or part of one) that is no list: one item
+                item(p.page, p.start, p.end, p.quads, p.text, p.prefix, p.suffix, 0)
+                continue
+            }
+            for (q in p.parts) item(p.page, q.start, q.end, q.quads, q.text, q.prefix, q.suffix, q.level)
+            tops.addAll(p.parts.filter { it.level == 0 && it.marker.isNotEmpty() })
+        }
         val ordered = tops.isNotEmpty() && tops.count { it.ordered } * 2 > tops.size
         changed.add(
             if (existing != null) existing.copy(items = existing.items + items, rev = existing.next(by, now))
