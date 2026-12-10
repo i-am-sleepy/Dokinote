@@ -33,7 +33,7 @@ class EngineClient(private val app: Context, private val l: Listener) {
         fun onBaseline(ok: Boolean, ms: Double, error: String?)
     }
 
-    class DocInfo(val type: Int, val parts: Int, val wTwip: Long, val hTwip: Long, val loadMs: Double, val repaired: Boolean)
+    class DocInfo(val type: Int, val parts: Int, val wTwip: Long, val hTwip: Long, val loadMs: Double, val repaired: Boolean, val timing: String = "")
 
     val nSlots = 32
     private val slotBytes = 256 * 256 * 4
@@ -207,7 +207,7 @@ class EngineClient(private val app: Context, private val l: Listener) {
                     l.onOpened(
                         DocInfo(
                             d.getInt("type"), d.getInt("parts"), d.getLong("w"), d.getLong("h"),
-                            d.getDouble("loadMs"), d.getBoolean("repaired"),
+                            d.getDouble("loadMs"), d.getBoolean("repaired"), d.getString("timing") ?: "",
                         ),
                     )
                 } else {

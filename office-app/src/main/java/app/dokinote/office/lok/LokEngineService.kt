@@ -138,10 +138,19 @@ class LokEngineService : Service() {
                 dup.slice()
             }
             big = shmB.mapReadWrite()
+            val tA = System.nanoTime()
             val off = LokInit.ensure(this)
+            val tB = System.nanoTime()
             val pf = ZipPreflight.prepare(File(path), File(cacheDir, "repaired"))
+            val tC = System.nanoTime()
             val fx = DocxFixups.prepare(pf.file, File(cacheDir, "repaired"))
             val t0 = System.nanoTime()
+            out.putString(
+                "timing",
+                "engine start %.0f ms, zip check %.0f ms, fixups %.0f ms%s".format(
+                    (tB - tA) / 1e6, (tC - tB) / 1e6, (t0 - tC) / 1e6, if (fx.changed) " (${fx.note})" else "",
+                ),
+            )
             val loaded = off.documentLoad(fx.file.absolutePath)
             if (loaded == null) {
                 out.putBoolean("ok", false)

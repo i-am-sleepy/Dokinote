@@ -140,6 +140,12 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 - Verified on desktop 24.2 with the app's own Kotlin output: boxes read 1-3, 4-7, 8-12, 13-16 like the original PDF; all other parts byte-identical; 33 fixup checks pass.
 - Interaction with the non-destructive save: the merge patches the ORIGINAL paragraphs (original numId kept), so saved files keep the original list definition. If an edit makes LibreOffice rewrite numbering.xml in the "after" export, the merge refuses (part changed) and Save falls back to the plain export with a message; watch for this when users edit list items.
 
+## 2026-12-10: where things stand and what to do next (read this first in a new chat)
+- Confirmed working by the user on the phone: grey box text, page fit, page breaks (0.3.8), list numbering (0.4.1).
+- Built, not yet confirmed: non-destructive save (0.4.0; the user still has to try Edit, Save and open the copy in WPS), the keyboard change for the screenshot block (0.3.7), per-stage open timing (0.4.2).
+- Open: (1) the user reports slow loading and a slow "initial detection" step. Nothing measured on the phone yet. 0.4.2 prints a breakdown in the status line after opening (copy, compatibility check, engine start, zip check, fixups, LibreOffice load); ask for a screenshot of that line. Desktop timings of the four fixups on MRCP.docx are about 0.4 s in total cold, so they are probably not the main cost; also check the "Preparing to edit" baseline export (about 10 s on a desktop for MRCP.docx). Ideas: cache the fixed copy, overlap the compatibility check with engine start, skip fixups a document does not need, move the baseline export earlier in the background. (2) Real-edit checks of the merge are done in the sandbox (docs/tracks/OFFICE_DEV_RECIPES.md); the phone run is missing. (3) Known merge limits are listed under the 0.4.0 entry.
+- Practical: the chat that built all this became very long (heavy for the user's usage limit); continue in a fresh chat starting from this file, docs/tracks/OFFICE_HANDOFF.md and docs/tracks/OFFICE_DEV_RECIPES.md.
+
 ## Verified
 - (by inspection of the uploaded APK) arm64 only, versionName 26.2.7.3, 14 native libs, `extractNativeLibs=true`, no INTERNET permission, 86 asset files; the exported JNI names of `liblo-native-code.so` match 1:1 the `native` methods of the Java bindings at tag 26.2.7.3. Exact argument types are NOT verified by name matching.
 

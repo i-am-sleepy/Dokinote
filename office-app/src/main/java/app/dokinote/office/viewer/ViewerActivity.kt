@@ -176,6 +176,9 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
             null
         }
 
+    @Volatile private var copyMs = 0L
+    @Volatile private var compatMs = 0L
+
     private fun importUri(uri: Uri) {
         displayName = queryName(uri) ?: uri.lastPathSegment ?: "document"
         status.text = "Reading $displayName ..."
@@ -187,12 +190,16 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
                 dir.deleteRecursively()
                 dir.mkdirs()
                 val f = File(dir, safe)
+                val tCopy = SystemClock.elapsedRealtime()
                 contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } }
+                copyMs = SystemClock.elapsedRealtime() - tCopy
+                val tCompat = SystemClock.elapsedRealtime()
                 val rep = try {
                     CompatAnalyzer.analyze(f, FontCatalog.installed(this))
                 } catch (t: Throwable) {
                     null
                 }
+                compatMs = SystemClock.elapsedRealtime() - tCompat
                 runOnUiThread { afterImport(f, rep) }
             } catch (e: Exception) {
                 runOnUiThread { showStatus("Could not read the file: $e", true) }
@@ -248,8 +255,8 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         docView.bottomInset = if (isText) 150f else 20f
         val probs = report?.problems()?.filter { it.level == app.dokinote.office.compat.Level.UNSUPPORTED }?.size ?: 0
         showStatus(
-            "Opened in %.1f s (engine load %.0f ms)%s%s".format(
-                total, info.loadMs, if (info.repaired) ", damaged zip repaired" else "",
+            "Opened in %.1f s: copy %d ms, compatibility check %d ms, %s, LibreOffice load %.0f ms%s%s".format(
+                total, copyMs, compatMs, info.timing, info.loadMs, if (info.repaired) ", damaged zip repaired" else "",
                 if (probs > 0) "\n$probs feature(s) not supported - tap i for details" else "",
             ),
             false,
@@ -278,6 +285,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
 
     override fun onBaseline(ok: Boolean, ms: Double, error: String?) {
         applyEditMode(true)
+        if (ok) showStatus("Editing is on (preparing took %.1f s). Tap the text to place the cursor.".format(ms / 1000), false)
         if (!ok) showStatus("Editing is on, but this file cannot be saved non-destructively (${error ?: "unknown"}). Saving will use LibreOffice's own export.", true)
     }
 
