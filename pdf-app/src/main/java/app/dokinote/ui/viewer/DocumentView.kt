@@ -1185,7 +1185,7 @@ class DocumentView(context: Context) : View(context) {
         fun seenText(p: Int): PageText? = seen[p]
 
         /** Makes the selection run on over [rest] (the pieces after the first page's, each from its page's text). */
-        fun setMore(rest: List<Piece>) {
+        fun continueOver(rest: List<Piece>) {
             more = rest
             rest.forEach { seen[it.page] = it.text }
             toPage = rest.lastOrNull()?.page ?: page
@@ -1368,7 +1368,7 @@ class DocumentView(context: Context) : View(context) {
             }
             val head = pieces.first()
             val ns = Sel(head.page, head.text, head.start, head.end)
-            ns.setMore(pieces.drop(1))
+            ns.continueOver(pieces.drop(1))
             sel = ns
             editing = true
             editId = id
