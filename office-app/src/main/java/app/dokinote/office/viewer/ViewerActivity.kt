@@ -189,6 +189,11 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     @Volatile private var compatMs = 0L
     @Volatile private var fontListMs = 0L
     @Volatile private var fontListNote = ""
+    @Volatile private var scanNote = ""
+    @Volatile private var analysisDone = false
+    private var openedInfo: EngineClient.DocInfo? = null
+    private var openedTotal = 0.0
+    private var openedFromChosen = 0.0
     @Volatile private var importStartedAt = 0L
 
     private fun importUri(uri: Uri) {
@@ -196,6 +201,13 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         status.text = "Reading $displayName ..."
         status.visibility = TextView.VISIBLE
         importStartedAt = SystemClock.elapsedRealtime()
+        analysisDone = false
+        openedInfo = null
+        copyMs = 0
+        compatMs = 0
+        fontListMs = 0
+        fontListNote = ""
+        scanNote = ""
         Thread {
             try {
                 val safe = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -206,6 +218,8 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
                 val tCopy = SystemClock.elapsedRealtime()
                 contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it, 256 * 1024) } }
                 copyMs = SystemClock.elapsedRealtime() - tCopy
+                // Loading starts now; the compatibility check below runs next to it instead of before it.
+                runOnUiThread { if (!isFinishing && !isDestroyed) startOpen(f) }
                 val tCompat = SystemClock.elapsedRealtime()
                 var tFonts = tCompat
                 val rep = try {
@@ -216,25 +230,27 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
                     null
                 }
                 fontListMs = tFonts - tCompat
+                scanNote = rep?.timing ?: ""
                 fontListNote = FontCatalog.lastScan
                 compatMs = SystemClock.elapsedRealtime() - tCompat
-                runOnUiThread { afterImport(f, rep) }
+                analysisDone = true
+                runOnUiThread { if (!isFinishing && !isDestroyed) afterAnalysis(f, rep) }
             } catch (e: Exception) {
                 runOnUiThread { showStatus("Could not read the file: $e", true) }
             }
         }.start()
     }
 
-    /** Looks at what the document needs before the engine starts; asks for missing fonts, then opens. */
-    private fun afterImport(f: File, r: CompatReport?) {
+    /**
+     * The compatibility check finished (it runs next to the load). Shows the info button, and asks about missing fonts;
+     * the document is already loading or loaded with substitute fonts, and adding fonts restarts the engine.
+     */
+    private fun afterAnalysis(f: File, r: CompatReport?) {
         report = r
         infoButton.visibility = if (r != null) TextView.VISIBLE else TextView.GONE
+        if (openedInfo != null) showOpenReport() // the document was faster than the check: update the timing text
         val missing = r?.missingFonts() ?: emptyList()
-        if (r == null || missing.isEmpty()) {
-            startOpen(f)
-            return
-        }
-        status.text = "Checking fonts ..."
+        if (r == null || missing.isEmpty()) return
         AlertDialog.Builder(this)
             .setTitle("Fonts are missing")
             .setMessage(r.fontsMessage())
@@ -243,7 +259,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
                 pendingFile = f
                 fontPicker.launch(arrayOf("*/*"))
             }
-            .setNegativeButton("Open anyway") { _, _ -> startOpen(f) }
+            .setNegativeButton("Keep as is", null)
             .show()
     }
 
@@ -255,6 +271,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     private fun startOpen(f: File) {
         openedFile = f
         opening = true
+        openedInfo = null
         openStartedAt = SystemClock.elapsedRealtime()
         docView.resetState()
         client.open(f.absolutePath)
@@ -271,13 +288,28 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         val isText = info.type == 0
         toolbar.visibility = if (isText) View.VISIBLE else View.GONE
         docView.bottomInset = if (isText) 150f else 20f
+        openedInfo = info
+        openedTotal = total
+        openedFromChosen = if (importStartedAt > 0) (SystemClock.elapsedRealtime() - importStartedAt) / 1000.0 else total
+        showOpenReport()
+    }
+
+    /** The status text after opening: where the time went. Shown again when the compatibility check finishes later. */
+    private fun showOpenReport() {
+        val info = openedInfo ?: return
         val probs = report?.problems()?.filter { it.level == app.dokinote.office.compat.Level.UNSUPPORTED }?.size ?: 0
-        val fromChosen = if (importStartedAt > 0) (SystemClock.elapsedRealtime() - importStartedAt) / 1000.0 else total
+        val compat = if (analysisDone) {
+            "compatibility check %d ms (ran next to the load; font list %d ms [%s], document scan %d ms: %s)".format(
+                compatMs, fontListMs, fontListNote.ifEmpty { "from memory" }, compatMs - fontListMs, scanNote.ifEmpty { "no detail" },
+            )
+        } else {
+            "compatibility check still running"
+        }
         showStatus(
             ("Opened in %.1f s (%.1f s since the file was chosen)\n" +
-                "copy %d ms, compatibility check %d ms (font list %d ms [%s], document scan %d ms)\n" +
+                "copy %d ms, %s\n" +
                 "%s\nLibreOffice load %.0f ms (%s)%s%s").format(
-                total, fromChosen, copyMs, compatMs, fontListMs, fontListNote.ifEmpty { "from memory" }, compatMs - fontListMs,
+                openedTotal, openedFromChosen, copyMs, compat,
                 info.timing, info.loadMs, info.loadSplit, if (info.repaired) ", damaged zip repaired" else "",
                 if (probs > 0) "\n$probs feature(s) not supported - tap i for details" else "",
             ),

@@ -16,6 +16,8 @@ class CompatReport(
     val compatMode: Int?,
     val fonts: List<FontNeed>,
     val features: List<FeatureNote>,
+    /** Where the analysis time went (reading the XML, the scan pass, the rest), for the status line. */
+    val timing: String = "",
 ) {
     fun missingFonts(): List<FontNeed> = fonts.filter { it.status == FontStatus.MISSING }
 
@@ -79,15 +81,24 @@ object CompatAnalyzer {
         return n
     }
 
-    /** Which non-Latin scripts the text really contains: (East Asian, complex script). Fonts for a script are only needed when it is used. */
-    private fun scripts(textRe: Regex, xml: String): Pair<Boolean, Boolean> {
+    private fun isWs(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
+    private fun isWord(c: Char?) = c != null && (Character.isLetterOrDigit(c) || c == '_')
+
+    private class Counter(var n: Int = 1)
+
+    /** Non-Latin scripts seen so far: (East Asian, complex script). Fonts for a script are only needed when it is used. */
+    private class Scripts {
         var cjk = false
         var complex = false
-        for (m in textRe.findAll(xml)) {
-            val t = m.groupValues[1]
-            var i = 0
-            while (i < t.length) {
-                val cp = t.codePointAt(i)
+        val done get() = cjk && complex
+
+        /** Looks at the characters of s[from, to). */
+        fun scan(s: String, from: Int, to: Int) {
+            var i = from
+            while (i < to) {
+                val ch = s[i]
+                if (ch.code < 0x0590) { i++; continue } // Latin, Greek, Cyrillic: nothing to find
+                val cp = Character.codePointAt(s, i)
                 i += Character.charCount(cp)
                 if (cp in 0x2E80..0x9FFF || cp in 0xAC00..0xD7AF || cp in 0xFF00..0xFFEF || cp in 0x20000..0x2FFFF) {
                     cjk = true
@@ -95,9 +106,92 @@ object CompatAnalyzer {
                     complex = true
                 }
             }
-            if (cjk && complex) break
         }
-        return Pair(cjk, complex)
+    }
+
+    /** What one pass over word/document.xml finds. */
+    private class DocScan {
+        val sc = Scripts()
+        val rFonts = LinkedHashMap<String, Counter>() // attribute text of each <w:rFonts ...> -> how often it occurs
+        var sdt = 0
+        var txbx = 0
+        var insDel = 0
+        var omath = 0
+        var cxChart = 0
+    }
+
+    /**
+     * Collects the attribute text of every `<w:rFonts ...>` tag (one map entry per distinct text, with a count) and,
+     * for the main document, the other things the report needs, in ONE pass with indexOf. The first version ran
+     * several regexes over the whole document and needed 6 to 30 seconds on the phone for big documents.
+     */
+    private fun scanWord(x: String, full: Boolean): DocScan {
+        val r = DocScan()
+        val n = x.length
+        var lastStart = -1
+        var lastLen = -1
+        var last: Counter? = null
+        var i = x.indexOf('<')
+        while (i >= 0 && i + 2 < n) {
+            val t = i + 1
+            val c = x[t]
+            if (c == 'w' && x[t + 1] == ':') {
+                when (x[t + 2]) {
+                    'r' -> if (x.startsWith("rFonts", t + 2) && !isWord(x.getOrNull(t + 8))) {
+                        val gt = x.indexOf('>', t + 8)
+                        if (gt < 0) break
+                        val len = gt - (t + 8)
+                        if (last != null && len == lastLen && x.regionMatches(lastStart, x, t + 8, len)) {
+                            last.n++
+                        } else {
+                            val key = x.substring(t + 8, gt)
+                            val ctr = r.rFonts[key]
+                            if (ctr != null) ctr.n++ else r.rFonts[key] = Counter()
+                            last = r.rFonts[key]
+                            lastStart = t + 8
+                            lastLen = len
+                        }
+                    }
+                    't' -> if (full) {
+                        if (x.startsWith("txbxContent>", t + 2)) {
+                            r.txbx++
+                        } else if (!r.sc.done) {
+                            val d = x.getOrNull(t + 3)
+                            if (d == '>' || d == ' ') { // a text node: <w:t> or <w:t attributes>
+                                val gt = if (d == '>') t + 3 else x.indexOf('>', t + 4)
+                                if (gt >= 0) {
+                                    val lt = x.indexOf('<', gt + 1)
+                                    if (lt >= 0 && x.startsWith("</w:t>", lt)) r.sc.scan(x, gt + 1, lt)
+                                }
+                            }
+                        }
+                    }
+                    's' -> if (full && x.startsWith("sdt>", t + 2)) r.sdt++
+                    'i' -> if (full && x.startsWith("ins ", t + 2)) r.insDel++
+                    'd' -> if (full && x.startsWith("del ", t + 2)) r.insDel++
+                }
+            } else if (full) {
+                if (c == 'w' && x.startsWith("wps:txbx>", t)) r.txbx++
+                else if (c == 'c' && x.startsWith("cx:chart", t)) r.cxChart++
+                else if (c == 'm' && x.startsWith("m:oMath>", t)) r.omath++
+            }
+            i = x.indexOf('<', t)
+        }
+        return r
+    }
+
+    /** `<a:t>` text of the slides: which non-Latin scripts occur. */
+    private fun scriptsOfSlides(x: String): Scripts {
+        val sc = Scripts()
+        var i = x.indexOf("<a:t>")
+        while (i >= 0 && !sc.done) {
+            val s0 = i + 5
+            val lt = x.indexOf('<', s0)
+            if (lt < 0) break
+            if (x.startsWith("</a:t>", lt)) sc.scan(x, s0, lt)
+            i = x.indexOf("<a:t>", s0)
+        }
+        return sc
     }
 
     private val langTag = Regex("^[a-z]{2,3}(-[A-Za-z0-9]{2,8})+$")
@@ -116,6 +210,10 @@ object CompatAnalyzer {
         } catch (e: Exception) {
             return null
         }
+        val tStart = System.nanoTime()
+        var readNs = 0L
+        var readBytes = 0L
+        var passNs = 0L
         return zip.use { z ->
             val names = ArrayList<String>()
             val en = z.entries()
@@ -124,11 +222,12 @@ object CompatAnalyzer {
             fun text(name: String): String {
                 val e = z.getEntry(name) ?: return ""
                 if (e.size > (32L shl 20)) return ""
+                val t = System.nanoTime()
                 return try {
                     z.getInputStream(e).bufferedReader(Charsets.UTF_8).readText()
                 } catch (x: Exception) {
                     ""
-                }
+                }.also { readNs += System.nanoTime() - t; readBytes += e.size }
             }
 
             // Each pattern is compiled once, not once per zip entry (a deck has hundreds of entries).
@@ -157,17 +256,33 @@ object CompatAnalyzer {
                 val hfRe = Regex("word/(header|footer)\\d*\\.xml")
                 val parts = names.filter { partRe.matches(it) || hfRe.matches(it) }
                 val docXml = text("word/document.xml")
-                val sc = scripts(Regex("<w:t(?: [^>]*)?>([^<]*)</w:t>"), docXml)
-                val rFonts = Regex("<w:rFonts\\b([^>]*)>")
-                val attr = Regex("w:(ascii|hAnsi|eastAsia|cs)=\"([^\"]+)\"")
+                val tPass = System.nanoTime()
+                val ds = scanWord(docXml, true)
+                passNs = System.nanoTime() - tPass
+                val sc = ds.sc
                 for (p in parts) {
-                    val x = if (p == "word/document.xml") docXml else text(p)
-                    for (m in rFonts.findAll(x)) {
-                        for (a in attr.findAll(m.groupValues[1])) {
-                            val k = a.groupValues[1]
-                            if (k == "eastAsia" && !sc.first) continue
-                            if (k == "cs" && !sc.second) continue
-                            addFont(a.groupValues[2])
+                    val map = if (p == "word/document.xml") ds.rFonts else scanWord(text(p), false).rFonts
+                    for ((attrs, count) in map) {
+                        // w:ascii="..." w:hAnsi="..." w:eastAsia="..." w:cs="..." (a value is one or more non-quote characters)
+                        var k = attrs.indexOf("w:")
+                        while (k >= 0) {
+                            val key = when {
+                                attrs.startsWith("ascii=\"", k + 2) -> "ascii"
+                                attrs.startsWith("hAnsi=\"", k + 2) -> "hAnsi"
+                                attrs.startsWith("eastAsia=\"", k + 2) -> "eastAsia"
+                                attrs.startsWith("cs=\"", k + 2) -> "cs"
+                                else -> null
+                            }
+                            if (key != null) {
+                                val vs = k + 2 + key.length + 2
+                                val ve = attrs.indexOf('"', vs)
+                                if (ve > vs) {
+                                    if (!(key == "eastAsia" && !sc.cjk) && !(key == "cs" && !sc.complex)) addFont(attrs.substring(vs, ve), count.n)
+                                    k = attrs.indexOf("w:", ve + 1)
+                                    continue
+                                }
+                            }
+                            k = attrs.indexOf("w:", k + 1)
                         }
                     }
                 }
@@ -186,22 +301,21 @@ object CompatAnalyzer {
                 fun feat(name: String, count: Int, level: Level, note: String) {
                     if (count > 0) features.add(FeatureNote(name, count, level, note))
                 }
-                feat("Extended charts (Word 2016+)", names.count { it.startsWith("word/charts/chartEx") } + cnt(doc, "<cx:chart"), Level.UNSUPPORTED, "LibreOffice cannot draw them; the space stays empty.")
+                feat("Extended charts (Word 2016+)", names.count { it.startsWith("word/charts/chartEx") } + ds.cxChart, Level.UNSUPPORTED, "LibreOffice cannot draw them; the space stays empty.")
                 feat("Charts", cn(Regex("word/charts/chart\\d+\\.xml")), Level.OK, "Drawn by LibreOffice.")
                 feat("SmartArt diagrams", cn(Regex("word/diagrams/data\\d*\\.xml")), Level.PARTIAL, "Shown from the picture saved in the file, when there is one.")
                 feat("Macros (VBA)", names.count { it == "word/vbaProject.bin" }, Level.UNSUPPORTED, "Not run; kept in the file.")
                 feat("Embedded objects (OLE)", names.count { it.startsWith("word/embeddings/") }, Level.PARTIAL, "Shown as pictures.")
-                feat("Content controls", cnt(doc, "<w:sdt>"), Level.PARTIAL, "Most are shown; form behaviour is limited.")
-                feat("Text boxes and shapes", cnt(doc, "<wps:txbx>") + cnt(doc, "<w:txbxContent>"), Level.PARTIAL, "Usually fine; position and page breaks can differ from Word.")
-                feat("Tracked changes", cnt(doc, "<w:ins ") + cnt(doc, "<w:del "), Level.OK, "Shown.")
+                feat("Content controls", ds.sdt, Level.PARTIAL, "Most are shown; form behaviour is limited.")
+                feat("Text boxes and shapes", ds.txbx, Level.PARTIAL, "Usually fine; position and page breaks can differ from Word.")
+                feat("Tracked changes", ds.insDel, Level.OK, "Shown.")
                 feat("Comments", names.count { it == "word/comments.xml" }, Level.OK, "Supported.")
-                feat("Equations", cnt(doc, "<m:oMath>"), Level.OK, "Supported.")
+                feat("Equations", ds.omath, Level.OK, "Supported.")
                 feat("Custom XML data", names.count { it.startsWith("customXml/") }, Level.INFO, "Lost on save by plain LibreOffice; kept by the Dokinote save path (planned).")
                 feat("3D models", cnt(doc, "am3d:"), Level.UNSUPPORTED, "Not shown.")
             } else {
                 val pptPartRe = Regex("ppt/(slides|slideLayouts|slideMasters|notesSlides|notesMasters)/[^/]+\\.xml")
                 val parts = names.filter { pptPartRe.matches(it) }
-                val fontRe = Regex("<a:(latin|ea|cs|sym) typeface=\"([^\"]*)\"")
                 val slides = StringBuilder()
                 val texts = HashMap<String, String>()
                 for (p in parts) {
@@ -209,20 +323,36 @@ object CompatAnalyzer {
                     texts[p] = x
                     if (p.startsWith("ppt/slides/")) slides.append(x)
                 }
-                val sc = scripts(Regex("<a:t>([^<]*)</a:t>"), slides.toString())
+                val sc = scriptsOfSlides(slides.toString())
                 var tokenMajor = 0
                 var tokenMinor = 0
                 for (p in parts) {
                     val x = texts[p] ?: ""
-                    for (m in fontRe.findAll(x)) {
-                        val kind = m.groupValues[1]
-                        val v = m.groupValues[2]
-                        if (kind == "ea" && !sc.first) continue
-                        if (kind == "cs" && !sc.second) continue
-                        when {
-                            v.startsWith("+mj") -> tokenMajor++
-                            v.startsWith("+mn") -> tokenMinor++
-                            else -> addFont(v)
+                    var k = x.indexOf("<a:")
+                    while (k >= 0) {
+                        val t = k + 3
+                        val fk = when {
+                            x.startsWith("latin typeface=\"", t) -> "latin"
+                            x.startsWith("ea typeface=\"", t) -> "ea"
+                            x.startsWith("cs typeface=\"", t) -> "cs"
+                            x.startsWith("sym typeface=\"", t) -> "sym"
+                            else -> null
+                        }
+                        if (fk != null) {
+                            val vs = t + fk.length + " typeface=\"".length
+                            val ve = x.indexOf('"', vs)
+                            if (ve < 0) break
+                            val v = x.substring(vs, ve)
+                            if (!(fk == "ea" && !sc.cjk) && !(fk == "cs" && !sc.complex)) {
+                                when {
+                                    v.startsWith("+mj") -> tokenMajor++
+                                    v.startsWith("+mn") -> tokenMinor++
+                                    else -> addFont(v)
+                                }
+                            }
+                            k = x.indexOf("<a:", ve + 1)
+                        } else {
+                            k = x.indexOf("<a:", t)
                         }
                     }
                 }
@@ -258,7 +388,11 @@ object CompatAnalyzer {
                 }
                 fonts.add(FontNeed(name, u, st, if (st == FontStatus.LOOKALIKE) look else null))
             }
-            CompatReport(kind, generator, compatMode, fonts, features)
+            val total = System.nanoTime() - tStart
+            val timing = "read %d ms (%.1f MB xml), scan pass %d ms, total %d ms".format(
+                readNs / 1_000_000, readBytes / 1e6, passNs / 1_000_000, total / 1_000_000,
+            )
+            CompatReport(kind, generator, compatMode, fonts, features, timing)
         }
     }
 }

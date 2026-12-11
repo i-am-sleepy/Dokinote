@@ -202,20 +202,35 @@ object DocxFixups {
      */
     internal fun addEmptyTextBoxToPlainShapes(xml: String): String? {
         if (!xml.contains("<wps:txbx>")) return null
+        // Plain indexOf scanning: a regex over the whole document took seconds on the phone (see 0.4.3 notes).
+        val n = xml.length
         var changed = false
-        val out = ANCHOR.replace(xml) { m ->
-            val b = m.value
-            val body = b.indexOf("<wps:bodyPr")
-            if (body < 0 || !b.contains("<wps:wsp") || b.contains("<wps:txbx") || b.contains("<wps:linkedTxbx")) {
-                b
-            } else if (!RECT_GEOMETRY.containsMatchIn(b.substring(0, body))) {
-                b
-            } else {
-                changed = true
-                b.substring(0, body) + EMPTY_TXBX + b.substring(body)
+        var sb: StringBuilder? = null
+        var pos = 0
+        var i = xml.indexOf("<wp:anchor")
+        while (i >= 0) {
+            val q = i + "<wp:anchor".length
+            if (q < n && (Character.isLetterOrDigit(xml[q]) || xml[q] == '_')) { // not the same word: no \b
+                i = xml.indexOf("<wp:anchor", i + 1)
+                continue
             }
+            val close = xml.indexOf("</wp:anchor>", q)
+            if (close < 0) break
+            val end = close + "</wp:anchor>".length
+            val b = xml.substring(i, end)
+            val body = b.indexOf("<wps:bodyPr")
+            if (body >= 0 && b.contains("<wps:wsp") && !b.contains("<wps:txbx") && !b.contains("<wps:linkedTxbx") &&
+                RECT_GEOMETRY.containsMatchIn(b.substring(0, body))
+            ) {
+                changed = true
+                val o = sb ?: StringBuilder(n + 4096).also { sb = it }
+                o.append(xml, pos, i).append(b, 0, body).append(EMPTY_TXBX).append(b, body, b.length)
+                pos = end
+            }
+            i = xml.indexOf("<wp:anchor", end)
         }
-        return if (changed) out else null
+        if (!changed) return null
+        return sb!!.append(xml, pos, n).toString()
     }
 
     private fun isWpsDocument(z: ZipFile): Boolean {
@@ -225,26 +240,94 @@ object DocxFixups {
         return Regex("""<Application>[^<]*WPS""", RegexOption.IGNORE_CASE).containsMatchIn(app)
     }
 
-    // A row with no row properties: <w:tr ...>, an optional <w:tblPrEx>, and then straight into the first cell.
-    private val ROW_WITHOUT_PROPS =
-        Regex("""(<w:tr(?:\s[^>]*)?>(?:<w:tblPrEx>(?:(?!</w:tblPrEx>).)*</w:tblPrEx>)?)(?=<w:tc[\s>/])""", RegexOption.DOT_MATCHES_ALL)
-    private val ROW_PROPS = Regex("""<w:trPr>(.*?)</w:trPr>""", RegexOption.DOT_MATCHES_ALL)
+    private fun isWs(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
 
-    /** Marks every table row `cantSplit`. Returns null when nothing changed. Pure function, no Android dependencies. */
+    /** Index of the first [needle] that lies completely inside [from, limit), or -1. For short ranges only. */
+    private fun indexIn(s: String, needle: String, from: Int, limit: Int): Int {
+        val last = minOf(limit, s.length) - needle.length
+        val c0 = needle[0]
+        var i = from
+        while (i <= last) {
+            i = s.indexOf(c0, i)
+            if (i < 0 || i > last) return -1
+            if (s.startsWith(needle, i)) return i
+            i++
+        }
+        return -1
+    }
+
+    private fun tcFollows(xml: String, q: Int): Boolean {
+        if (!xml.startsWith("<w:tc", q)) return false
+        val c = xml.getOrNull(q + 5) ?: return false
+        return isWs(c) || c == '>' || c == '/'
+    }
+
+    /**
+     * Marks every table row `cantSplit`. Returns null when nothing changed. Pure function, no Android dependencies.
+     * Written with indexOf scanning (the first version used two regexes over the whole document, which took seconds on
+     * the phone); the result is identical, which the desktop test checks against the regex version.
+     */
     internal fun makeRowsUnsplittable(xml: String): String? {
         if (!xml.contains("<w:tr")) return null
         var changed = false
-        var cur = ROW_WITHOUT_PROPS.replace(xml) { m ->
-            changed = true
-            m.groupValues[1] + "<w:trPr><w:cantSplit/></w:trPr>"
-        }
-        cur = ROW_PROPS.replace(cur) { m ->
-            if (m.groupValues[1].contains("<w:cantSplit")) {
-                m.value
-            } else {
-                changed = true
-                "<w:trPr><w:cantSplit/>" + m.groupValues[1] + "</w:trPr>"
+        val n = xml.length
+
+        // Pass 1: a row with no row properties gets <w:trPr><w:cantSplit/></w:trPr> right after its start tag
+        // (and its optional <w:tblPrEx>), when the first cell follows.
+        var cur = xml
+        run {
+            var sb: StringBuilder? = null
+            var pos = 0
+            var i = xml.indexOf("<w:tr")
+            while (i >= 0) {
+                val p = i + 5
+                var tagEnd = -1
+                if (p < n) {
+                    val c = xml[p]
+                    if (c == '>') tagEnd = p else if (isWs(c)) tagEnd = xml.indexOf('>', p + 1)
+                }
+                var groupEnd = -1
+                if (tagEnd >= 0) {
+                    val g = tagEnd + 1
+                    if (xml.startsWith("<w:tblPrEx>", g)) {
+                        val close = xml.indexOf("</w:tblPrEx>", g + "<w:tblPrEx>".length)
+                        if (close >= 0 && tcFollows(xml, close + "</w:tblPrEx>".length)) groupEnd = close + "</w:tblPrEx>".length
+                    } else if (tcFollows(xml, g)) {
+                        groupEnd = g
+                    }
+                }
+                if (groupEnd >= 0) {
+                    changed = true
+                    val o = sb ?: StringBuilder(n + 4096).also { sb = it }
+                    o.append(xml, pos, groupEnd).append("<w:trPr><w:cantSplit/></w:trPr>")
+                    pos = groupEnd
+                    i = xml.indexOf("<w:tr", groupEnd)
+                } else {
+                    i = xml.indexOf("<w:tr", i + 1)
+                }
             }
+            if (sb != null) cur = sb!!.append(xml, pos, n).toString()
+        }
+
+        // Pass 2: existing row properties get <w:cantSplit/> unless they already have it.
+        run {
+            val m = cur.length
+            var sb: StringBuilder? = null
+            var pos = 0
+            var i = cur.indexOf("<w:trPr>")
+            while (i >= 0) {
+                val inner = i + "<w:trPr>".length
+                val end = cur.indexOf("</w:trPr>", inner)
+                if (end < 0) break
+                if (indexIn(cur, "<w:cantSplit", inner, end) < 0) {
+                    changed = true
+                    val o = sb ?: StringBuilder(m + 4096).also { sb = it }
+                    o.append(cur, pos, inner).append("<w:cantSplit/>")
+                    pos = inner
+                }
+                i = cur.indexOf("<w:trPr>", end + "</w:trPr>".length)
+            }
+            if (sb != null) cur = sb!!.append(cur, pos, m).toString()
         }
         if (cur.contains("<w:trPr/>")) {
             changed = true
@@ -253,7 +336,6 @@ object DocxFixups {
         return if (changed) cur else null
     }
 
-    private val BODY_TAGS = Regex("""<(/?)(w:p|w:txbxContent|mc:Fallback)(?=[\s>/])([^>]*)>""")
     private val ABSTRACT_NUM = Regex("""<w:abstractNum\b[^>]*w:abstractNumId="(\d+)"[^>]*>(.*?)</w:abstractNum>""", RegexOption.DOT_MATCHES_ALL)
     private val LVL0 = Regex("""<w:lvl\b[^>]*w:ilvl="0"[^>]*>(.*?)</w:lvl>""", RegexOption.DOT_MATCHES_ALL)
     private val NUM_FMT = Regex("""<w:numFmt w:val="(\w+)"""")
@@ -261,11 +343,6 @@ object DocxFixups {
     private val NUM_DEF = Regex("""<w:num\b[^>]*w:numId="(\d+)"[^>]*>(.*?)</w:num>""", RegexOption.DOT_MATCHES_ALL)
     private val ABSTRACT_REF = Regex("""<w:abstractNumId w:val="(\d+)"""")
     private val START_OVERRIDE = Regex("""<w:lvlOverride w:ilvl="0">\s*<w:startOverride w:val="(\d+)"""")
-    // the paragraph's own properties come first; a nested text-box paragraph has its own, which must not count
-    private val PPR = Regex("""^<w:p(?:\s[^>]*)?>\s*<w:pPr>(.*?)</w:pPr>""", RegexOption.DOT_MATCHES_ALL)
-    private val NUM_PR = Regex("""<w:numPr>(.*?)</w:numPr>""", RegexOption.DOT_MATCHES_ALL)
-    private val NUM_ID = Regex("""<w:numId w:val="(\d+)"""")
-    private val ILVL = Regex("""<w:ilvl w:val="(\d+)"""")
 
     /** Paragraph spans of the main text, without text-box paragraphs and without mc:Fallback copies. */
     private fun bodyParagraphs(xml: String): List<IntRange> {
@@ -273,31 +350,86 @@ object DocxFixups {
         val stack = ArrayList<Int>()
         var tx = 0
         var fb = 0
-        for (m in BODY_TAGS.findAll(xml)) {
-            val closing = m.groupValues[1] == "/"
-            val selfClosing = m.value.endsWith("/>")
-            when (m.groupValues[2]) {
-                "mc:Fallback" -> { if (closing) fb-- else if (!selfClosing) fb++ }
-                "w:txbxContent" -> { if (closing) tx-- else if (!selfClosing) tx++ }
+        val n = xml.length
+        var i = xml.indexOf('<')
+        while (i >= 0) {
+            var p = i + 1
+            val closing = p < n && xml[p] == '/'
+            if (closing) p++
+            val kind: Int
+            val nameEnd: Int
+            if (xml.startsWith("w:p", p)) { kind = 0; nameEnd = p + 3 }
+            else if (xml.startsWith("w:txbxContent", p)) { kind = 1; nameEnd = p + 13 }
+            else if (xml.startsWith("mc:Fallback", p)) { kind = 2; nameEnd = p + 11 }
+            else { i = xml.indexOf('<', i + 1); continue }
+            val after = xml.getOrNull(nameEnd)
+            if (after == null || !(isWs(after) || after == '>' || after == '/')) { i = xml.indexOf('<', i + 1); continue }
+            val gt = xml.indexOf('>', nameEnd)
+            if (gt < 0) break
+            val selfClosing = xml[gt - 1] == '/'
+            when (kind) {
+                2 -> { if (closing) fb-- else if (!selfClosing) fb++ }
+                1 -> { if (closing) tx-- else if (!selfClosing) tx++ }
                 else -> {
                     if (closing) {
                         if (stack.isNotEmpty()) {
                             val st = stack.removeAt(stack.size - 1)
-                            if (tx == 0 && fb == 0) res.add(st until m.range.last + 1)
+                            if (tx == 0 && fb == 0) res.add(st until gt + 1)
                         }
                     } else if (selfClosing) {
-                        if (tx == 0 && fb == 0) res.add(m.range.first until m.range.last + 1)
+                        if (tx == 0 && fb == 0) res.add(i until gt + 1)
                     } else {
-                        stack.add(m.range.first)
+                        stack.add(i)
                     }
                 }
             }
+            i = xml.indexOf('<', gt + 1)
         }
         res.sortBy { it.first }
         return res
     }
 
-    private class NumPara(val span: IntRange, val numId: String, val ilvl: Int)
+    private class NumPara(val span: IntRange, val numId: String, val ilvl: Int, val npStart: Int, val npEnd: Int)
+
+    /** First run of digits after [prefix] (and followed by a quote) that lies inside [from, limit). */
+    private fun digitsAfter(xml: String, prefix: String, from: Int, limit: Int): String? {
+        var f = from
+        while (true) {
+            val p = indexIn(xml, prefix, f, limit)
+            if (p < 0) return null
+            val ds = p + prefix.length
+            var q = ds
+            while (q < limit && xml[q] in '0'..'9') q++
+            if (q > ds && q < limit && xml[q] == '"') return xml.substring(ds, q)
+            f = p + 1
+        }
+    }
+
+    /**
+     * The list (numId, level) a body paragraph belongs to, read from its own `<w:pPr><w:numPr>` (a nested text-box
+     * paragraph has its own properties, which must not count), or null. Scans only inside the paragraph.
+     */
+    private fun numberingOf(xml: String, span: IntRange): NumPara? {
+        val s = span.first
+        val end = span.last + 1
+        if (!xml.startsWith("<w:p", s)) return null
+        val c = xml.getOrNull(s + 4) ?: return null
+        val tagEnd = if (c == '>') s + 4 else if (isWs(c)) xml.indexOf('>', s + 5) else return null
+        if (tagEnd < 0 || tagEnd >= end) return null
+        var k = tagEnd + 1
+        while (k < end && isWs(xml[k])) k++
+        if (!xml.startsWith("<w:pPr>", k) || k + 7 > end) return null
+        val cs = k + 7
+        val ce = indexIn(xml, "</w:pPr>", cs, end)
+        if (ce < 0) return null
+        val a = indexIn(xml, "<w:numPr>", cs, ce)
+        if (a < 0) return null
+        val b = indexIn(xml, "</w:numPr>", a + 9, ce)
+        if (b < 0) return null
+        val id = digitsAfter(xml, "<w:numId w:val=\"", a + 9, b) ?: return null
+        val lvl = digitsAfter(xml, "<w:ilvl w:val=\"", a + 9, b)?.toInt() ?: 0
+        return NumPara(span, id, lvl, a, b + "</w:numPr>".length)
+    }
 
     /**
      * Returns the new (document.xml, numbering.xml), or null when no list needs a new start value.
@@ -323,14 +455,7 @@ object DocxFixups {
         if (nums.isEmpty()) return null
 
         val items = ArrayList<NumPara?>()
-        for (span in bodyParagraphs(doc)) {
-            val p = doc.substring(span.first, span.last + 1)
-            val ppr = PPR.find(p)
-            val np = ppr?.let { NUM_PR.find(it.groupValues[1]) }
-            val id = np?.let { NUM_ID.find(it.groupValues[1])?.groupValues?.get(1) }
-            if (id == null) items.add(null)
-            else items.add(NumPara(span, id, np.let { ILVL.find(it.groupValues[1])?.groupValues?.get(1)?.toInt() } ?: 0))
-        }
+        for (span in bodyParagraphs(doc)) items.add(numberingOf(doc, span))
         val counters = HashMap<String, Int>()
         class Group(val numId: String, val start: Int, val paras: List<NumPara>)
         val groups = ArrayList<Group>()
@@ -353,23 +478,26 @@ object DocxFixups {
 
         val maxId = nums.keys.maxOf { it.toInt() }
         val newNums = StringBuilder()
-        class Rep(val span: IntRange, val oldId: String, val newId: Int)
+        class Rep(val para: NumPara, val oldId: String, val newId: Int)
         val reps = ArrayList<Rep>()
         for ((k, g) in groups.withIndex()) {
             val newId = maxId + 1 + k
             newNums.append("<w:num w:numId=\"").append(newId).append("\"><w:abstractNumId w:val=\"")
                 .append(nums[g.numId]!!.abstractId).append("\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"")
                 .append(g.start).append("\"/></w:lvlOverride></w:num>")
-            for (pp in g.paras) reps.add(Rep(pp.span, g.numId, newId))
+            for (pp in g.paras) reps.add(Rep(pp, g.numId, newId))
         }
-        val sb = StringBuilder(doc)
-        for (r in reps.sortedByDescending { it.span.first }) {
-            val p = sb.substring(r.span.first, r.span.last + 1)
-            val np = NUM_PR.find(p) ?: continue
-            val replaced = np.value.replaceFirst("<w:numId w:val=\"" + r.oldId + "\"", "<w:numId w:val=\"" + r.newId + "\"")
-            val newP = p.substring(0, np.range.first) + replaced + p.substring(np.range.last + 1)
-            sb.replace(r.span.first, r.span.last + 1, newP)
+        // One pass over the document: only each paragraph's <w:numPr> block is replaced (editing a multi-MB
+        // StringBuilder once per paragraph was quadratic).
+        val sb = StringBuilder(doc.length + reps.size * 8)
+        var pos = 0
+        for (r in reps.sortedBy { it.para.npStart }) {
+            sb.append(doc, pos, r.para.npStart)
+            val np = doc.substring(r.para.npStart, r.para.npEnd)
+            sb.append(np.replaceFirst("<w:numId w:val=\"" + r.oldId + "\"", "<w:numId w:val=\"" + r.newId + "\""))
+            pos = r.para.npEnd
         }
+        sb.append(doc, pos, doc.length)
         var at = numbering.lastIndexOf("<w:numIdMacAtCleanup")
         if (at < 0) at = numbering.lastIndexOf("</w:numbering>")
         if (at < 0) return null
