@@ -17,9 +17,13 @@ import java.io.FileOutputStream
 object LokInit {
     private var office: Office? = null
 
+    /** How long the real start took (asset check, library load, init), in ms; 0 until it has happened. */
+    @Volatile var lastInitMs = 0.0
+
     @Synchronized
     fun ensure(ctx: Context): Office {
         office?.let { return it }
+        val t0 = System.nanoTime()
         unpack(ctx)
         LibreOfficeKit.putenv("SAL_LOG=-INFO-WARN")
         LibreOfficeKit.putenv("SAL_LOK_OPTIONS=compact_fonts")
@@ -27,6 +31,7 @@ object LokInit {
         val off = Office(LibreOfficeKit.getLibreOfficeKitHandle())
         off.setOptionalFeatures(Document.LOK_FEATURE_DOCUMENT_PASSWORD)
         office = off
+        lastInitMs = (System.nanoTime() - t0) / 1e6
         return off
     }
 

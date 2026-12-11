@@ -52,6 +52,10 @@ class LokEngineService : Service() {
                 uiReply = reply
                 worker.execute { open(d, reply) }
             }
+            EngProto.PREWARM -> worker.execute {
+                // Errors are not reported here: open() calls ensure() again and reports them with the document.
+                try { LokInit.ensure(this) } catch (t: Throwable) { /* reported by open() */ }
+            }
             EngProto.TEXT -> {
                 val t = m.data.getString("text") ?: ""
                 worker.execute { typeText(t) }
@@ -145,19 +149,21 @@ class LokEngineService : Service() {
             val tC = System.nanoTime()
             val fx = DocxFixups.prepare(pf.file, File(cacheDir, "repaired"))
             val t0 = System.nanoTime()
-            out.putString(
-                "timing",
-                "engine start %.0f ms, zip check %.0f ms, fixups %.0f ms%s".format(
-                    (tB - tA) / 1e6, (tC - tB) / 1e6, (t0 - tC) / 1e6, if (fx.changed) " (${fx.note})" else "",
-                ),
+            val pre = "engine start %.0f ms (open waited %.0f ms), zip check %.0f ms, fixups %.0f ms%s%s".format(
+                LokInit.lastInitMs, (tB - tA) / 1e6, (tC - tB) / 1e6, (t0 - tC) / 1e6,
+                if (fx.detail.isNotEmpty()) " [${fx.detail}]" else "",
+                if (fx.changed) " (${fx.note})" else "",
             )
+            out.putString("timing", pre)
             val loaded = off.documentLoad(fx.file.absolutePath)
+            val tL1 = System.nanoTime()
             if (loaded == null) {
                 out.putBoolean("ok", false)
                 out.putString("error", "LibreOffice could not load this file: " + off.getError())
             } else {
                 loaded.setMessageCallback(docCb)
                 loaded.initializeForRendering()
+                val tL2 = System.nanoTime()
                 loaded.setPart(0)
                 currentPart = 0
                 doc = loaded
@@ -166,7 +172,9 @@ class LokEngineService : Service() {
                 out.putInt("parts", loaded.getParts())
                 out.putLong("w", loaded.getDocumentWidth())
                 out.putLong("h", loaded.getDocumentHeight())
-                out.putDouble("loadMs", (System.nanoTime() - t0) / 1_000_000.0)
+                val tL3 = System.nanoTime()
+                out.putDouble("loadMs", (tL3 - t0) / 1_000_000.0)
+                out.putString("loadSplit", "documentLoad %.0f ms, render init %.0f ms, page setup %.0f ms".format((tL1 - t0) / 1e6, (tL2 - tL1) / 1e6, (tL3 - tL2) / 1e6))
                 out.putBoolean("repaired", pf.repaired)
                 out.putBoolean("trailingBreakRemoved", fx.changed)
             }

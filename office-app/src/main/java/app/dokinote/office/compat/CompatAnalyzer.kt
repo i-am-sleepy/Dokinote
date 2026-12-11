@@ -131,6 +131,9 @@ object CompatAnalyzer {
                 }
             }
 
+            // Each pattern is compiled once, not once per zip entry (a deck has hundreds of entries).
+            fun cn(re: Regex): Int = names.count { re.matches(it) }
+
             val uses = HashMap<String, Int>()
             val display = HashMap<String, String>()
             fun addFont(raw: String, times: Int = 1) {
@@ -150,7 +153,9 @@ object CompatAnalyzer {
             var compatMode: Int? = null
 
             if (kind == "docx") {
-                val parts = names.filter { Regex("word/(document|styles|numbering|footnotes|endnotes|comments)\\.xml").matches(it) || Regex("word/(header|footer)\\d*\\.xml").matches(it) }
+                val partRe = Regex("word/(document|styles|numbering|footnotes|endnotes|comments)\\.xml")
+                val hfRe = Regex("word/(header|footer)\\d*\\.xml")
+                val parts = names.filter { partRe.matches(it) || hfRe.matches(it) }
                 val docXml = text("word/document.xml")
                 val sc = scripts(Regex("<w:t(?: [^>]*)?>([^<]*)</w:t>"), docXml)
                 val rFonts = Regex("<w:rFonts\\b([^>]*)>")
@@ -182,8 +187,8 @@ object CompatAnalyzer {
                     if (count > 0) features.add(FeatureNote(name, count, level, note))
                 }
                 feat("Extended charts (Word 2016+)", names.count { it.startsWith("word/charts/chartEx") } + cnt(doc, "<cx:chart"), Level.UNSUPPORTED, "LibreOffice cannot draw them; the space stays empty.")
-                feat("Charts", names.count { Regex("word/charts/chart\\d+\\.xml").matches(it) }, Level.OK, "Drawn by LibreOffice.")
-                feat("SmartArt diagrams", names.count { Regex("word/diagrams/data\\d*\\.xml").matches(it) }, Level.PARTIAL, "Shown from the picture saved in the file, when there is one.")
+                feat("Charts", cn(Regex("word/charts/chart\\d+\\.xml")), Level.OK, "Drawn by LibreOffice.")
+                feat("SmartArt diagrams", cn(Regex("word/diagrams/data\\d*\\.xml")), Level.PARTIAL, "Shown from the picture saved in the file, when there is one.")
                 feat("Macros (VBA)", names.count { it == "word/vbaProject.bin" }, Level.UNSUPPORTED, "Not run; kept in the file.")
                 feat("Embedded objects (OLE)", names.count { it.startsWith("word/embeddings/") }, Level.PARTIAL, "Shown as pictures.")
                 feat("Content controls", cnt(doc, "<w:sdt>"), Level.PARTIAL, "Most are shown; form behaviour is limited.")
@@ -194,7 +199,8 @@ object CompatAnalyzer {
                 feat("Custom XML data", names.count { it.startsWith("customXml/") }, Level.INFO, "Lost on save by plain LibreOffice; kept by the Dokinote save path (planned).")
                 feat("3D models", cnt(doc, "am3d:"), Level.UNSUPPORTED, "Not shown.")
             } else {
-                val parts = names.filter { Regex("ppt/(slides|slideLayouts|slideMasters|notesSlides|notesMasters)/[^/]+\\.xml").matches(it) }
+                val pptPartRe = Regex("ppt/(slides|slideLayouts|slideMasters|notesSlides|notesMasters)/[^/]+\\.xml")
+                val parts = names.filter { pptPartRe.matches(it) }
                 val fontRe = Regex("<a:(latin|ea|cs|sym) typeface=\"([^\"]*)\"")
                 val slides = StringBuilder()
                 val texts = HashMap<String, String>()
@@ -232,10 +238,10 @@ object CompatAnalyzer {
                 feat("Morph transitions", cnt(s, "morph"), Level.UNSUPPORTED, "Shown as a plain slide change.")
                 feat("Transitions", cnt(s, "<p:transition"), Level.PARTIAL, "Not played in the viewer.")
                 feat("Animations", cnt(s, "<p:timing"), Level.PARTIAL, "Not played in the viewer.")
-                feat("Video and audio", names.count { Regex(".*\\.(mp4|m4v|mov|wmv|avi|mp3|wav|m4a)$", RegexOption.IGNORE_CASE).matches(it) }, Level.PARTIAL, "Not played; the poster picture is shown.")
-                feat("SmartArt diagrams", names.count { Regex("ppt/diagrams/data\\d*\\.xml").matches(it) }, Level.PARTIAL, "Shown from the picture saved in the file, when there is one.")
+                feat("Video and audio", cn(Regex(".*\\.(mp4|m4v|mov|wmv|avi|mp3|wav|m4a)$", RegexOption.IGNORE_CASE)), Level.PARTIAL, "Not played; the poster picture is shown.")
+                feat("SmartArt diagrams", cn(Regex("ppt/diagrams/data\\d*\\.xml")), Level.PARTIAL, "Shown from the picture saved in the file, when there is one.")
                 feat("Extended charts", names.count { it.startsWith("ppt/charts/chartEx") }, Level.UNSUPPORTED, "LibreOffice cannot draw them.")
-                feat("Charts", names.count { Regex("ppt/charts/chart\\d+\\.xml").matches(it) }, Level.OK, "Drawn by LibreOffice.")
+                feat("Charts", cn(Regex("ppt/charts/chart\\d+\\.xml")), Level.OK, "Drawn by LibreOffice.")
                 feat("3D models", cnt(s, "am3d:") + cnt(s, "model3d"), Level.UNSUPPORTED, "Not shown.")
                 feat("Macros (VBA)", names.count { it == "ppt/vbaProject.bin" }, Level.UNSUPPORTED, "Not run; kept in the file.")
             }

@@ -33,7 +33,7 @@ class EngineClient(private val app: Context, private val l: Listener) {
         fun onBaseline(ok: Boolean, ms: Double, error: String?)
     }
 
-    class DocInfo(val type: Int, val parts: Int, val wTwip: Long, val hTwip: Long, val loadMs: Double, val repaired: Boolean, val timing: String = "")
+    class DocInfo(val type: Int, val parts: Int, val wTwip: Long, val hTwip: Long, val loadMs: Double, val repaired: Boolean, val timing: String = "", val loadSplit: String = "")
 
     val nSlots = 32
     private val slotBytes = 256 * 256 * 4
@@ -48,6 +48,8 @@ class EngineClient(private val app: Context, private val l: Listener) {
     private var conn: ServiceConnection? = null
     private var pendingPath: String? = null
     private var closing = false
+    private var lost = false // the engine process went away while no document was being opened
+    private var restartPending = false // a fresh engine process is being started after a kill
     private val main = Handler(Looper.getMainLooper())
     private val reply = Messenger(Handler(Looper.getMainLooper()) { m -> onReply(m); true })
 
@@ -61,11 +63,47 @@ class EngineClient(private val app: Context, private val l: Listener) {
         bigShm = b
     }
 
+    /**
+     * Starts the engine process and LibreOffice before a document is known, so engine start overlaps with picking,
+     * copying and checking the file. open() later finds it running (or still starting) and does not wait twice.
+     */
+    fun prewarm() {
+        closing = false
+        if (service != null || conn != null || restartPending) return
+        bind()
+    }
+
     fun open(path: String) {
         closing = false
         pendingPath = path
         ensureMemory()
-        if (service != null) sendOpen() else bind()
+        if (service != null) {
+            sendOpen()
+            return
+        }
+        if (lost) {
+            unbindQuiet()
+            lost = false
+        }
+        // A bind that is already under way (prewarm) or a restart in its delay sends the open when it connects.
+        if (conn == null && !restartPending) bind()
+    }
+
+    /** Kills the engine and starts a new one; needed after fonts were added, because the engine reads fonts only at start. */
+    fun restartEngine() {
+        try {
+            service?.send(Message.obtain(null, LokProtocol.MSG_KILL))
+        } catch (e: Exception) {
+            // already gone
+        }
+        unbindQuiet()
+        service = null
+        lost = false
+        restartPending = true
+        main.postDelayed({
+            restartPending = false
+            if (!closing && conn == null && service == null) bind()
+        }, 450)
     }
 
     private fun bind() {
@@ -73,11 +111,18 @@ class EngineClient(private val app: Context, private val l: Listener) {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 if (binder == null) return
                 service = Messenger(binder)
+                lost = false
+                try {
+                    service?.send(Message.obtain(null, EngProto.PREWARM))
+                } catch (e: Exception) {
+                    // engine death is reported through the connection
+                }
                 sendOpen()
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 service = null
+                lost = true
                 if (!closing) l.onEngineDied()
             }
         }
@@ -187,6 +232,7 @@ class EngineClient(private val app: Context, private val l: Listener) {
     fun unbindForRestart() {
         unbindQuiet()
         service = null
+        lost = false
     }
 
     private fun unbindQuiet() {
@@ -207,7 +253,7 @@ class EngineClient(private val app: Context, private val l: Listener) {
                     l.onOpened(
                         DocInfo(
                             d.getInt("type"), d.getInt("parts"), d.getLong("w"), d.getLong("h"),
-                            d.getDouble("loadMs"), d.getBoolean("repaired"), d.getString("timing") ?: "",
+                            d.getDouble("loadMs"), d.getBoolean("repaired"), d.getString("timing") ?: "", d.getString("loadSplit") ?: "",
                         ),
                     )
                 } else {

@@ -62,6 +62,8 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
                 val r = FontInstaller.install(this, uris)
                 runOnUiThread {
                     showStatus("Added ${r.first} font file(s)" + (if (r.second > 0) ", skipped ${r.second}" else ""), false)
+                    // The engine is already running (started early) and reads fonts only at start.
+                    if (r.first > 0) client.restartEngine()
                     startOpen(f)
                 }
             }.start()
@@ -110,6 +112,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         status.setBackgroundColor(0xAA000000.toInt())
         status.textSize = 14f
         status.setPadding(24, 20, 24, 20)
+        status.setOnClickListener { status.visibility = TextView.GONE }
         val root = FrameLayout(this)
         root.addView(docView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         root.addView(status, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
@@ -150,6 +153,9 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         setContentView(root)
         client = EngineClient(applicationContext, this)
         docView.attach(client)
+        // Start the engine and read the font list now: both run while the file is picked, copied and checked.
+        client.prewarm()
+        FontCatalog.warmUp(this)
         val uri = intent?.data
         if (uri != null) importUri(uri) else picker.launch(arrayOf("*/*"))
     }
@@ -161,10 +167,13 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         super.onDestroy()
     }
 
-    private fun showStatus(text: String, sticky: Boolean) {
+    private val hideStatus = Runnable { status.visibility = TextView.GONE }
+
+    private fun showStatus(text: String, sticky: Boolean, holdMs: Long = 2500) {
         status.text = text
         status.visibility = TextView.VISIBLE
-        if (!sticky) main.postDelayed({ status.visibility = TextView.GONE }, 2500)
+        main.removeCallbacks(hideStatus) // an older message must not hide this one early
+        if (!sticky) main.postDelayed(hideStatus, holdMs)
     }
 
     private fun queryName(uri: Uri): String? =
@@ -178,11 +187,15 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
 
     @Volatile private var copyMs = 0L
     @Volatile private var compatMs = 0L
+    @Volatile private var fontListMs = 0L
+    @Volatile private var fontListNote = ""
+    @Volatile private var importStartedAt = 0L
 
     private fun importUri(uri: Uri) {
         displayName = queryName(uri) ?: uri.lastPathSegment ?: "document"
         status.text = "Reading $displayName ..."
         status.visibility = TextView.VISIBLE
+        importStartedAt = SystemClock.elapsedRealtime()
         Thread {
             try {
                 val safe = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -191,14 +204,19 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
                 dir.mkdirs()
                 val f = File(dir, safe)
                 val tCopy = SystemClock.elapsedRealtime()
-                contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } }
+                contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it, 256 * 1024) } }
                 copyMs = SystemClock.elapsedRealtime() - tCopy
                 val tCompat = SystemClock.elapsedRealtime()
+                var tFonts = tCompat
                 val rep = try {
-                    CompatAnalyzer.analyze(f, FontCatalog.installed(this))
+                    val fonts = FontCatalog.installed(this) // waits for the background scan if it is still running
+                    tFonts = SystemClock.elapsedRealtime()
+                    CompatAnalyzer.analyze(f, fonts)
                 } catch (t: Throwable) {
                     null
                 }
+                fontListMs = tFonts - tCompat
+                fontListNote = FontCatalog.lastScan
                 compatMs = SystemClock.elapsedRealtime() - tCompat
                 runOnUiThread { afterImport(f, rep) }
             } catch (e: Exception) {
@@ -254,12 +272,17 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         toolbar.visibility = if (isText) View.VISIBLE else View.GONE
         docView.bottomInset = if (isText) 150f else 20f
         val probs = report?.problems()?.filter { it.level == app.dokinote.office.compat.Level.UNSUPPORTED }?.size ?: 0
+        val fromChosen = if (importStartedAt > 0) (SystemClock.elapsedRealtime() - importStartedAt) / 1000.0 else total
         showStatus(
-            "Opened in %.1f s: copy %d ms, compatibility check %d ms, %s, LibreOffice load %.0f ms%s%s".format(
-                total, copyMs, compatMs, info.timing, info.loadMs, if (info.repaired) ", damaged zip repaired" else "",
+            ("Opened in %.1f s (%.1f s since the file was chosen)\n" +
+                "copy %d ms, compatibility check %d ms (font list %d ms [%s], document scan %d ms)\n" +
+                "%s\nLibreOffice load %.0f ms (%s)%s%s").format(
+                total, fromChosen, copyMs, compatMs, fontListMs, fontListNote.ifEmpty { "from memory" }, compatMs - fontListMs,
+                info.timing, info.loadMs, info.loadSplit, if (info.repaired) ", damaged zip repaired" else "",
                 if (probs > 0) "\n$probs feature(s) not supported - tap i for details" else "",
             ),
             false,
+            20000,
         )
     }
 

@@ -2,6 +2,7 @@ package app.dokinote.office.lok
 
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -11,6 +12,8 @@ class FixupResult(
     val file: File,
     val changed: Boolean,
     val note: String,
+    /** Where the time went, for the status line; empty when nothing was done. */
+    val detail: String = "",
 )
 
 /**
@@ -56,6 +59,7 @@ object DocxFixups {
         }
 
     private fun fixCopy(src: File, workDir: File): FixupResult {
+        val tStart = System.nanoTime()
         return ZipFile(src).use { z ->
             val entry = z.getEntry(DOC_XML) ?: return@use FixupResult(src, false, "no $DOC_XML")
             if (entry.size > MAX_DOC_XML_BYTES) return@use FixupResult(src, false, "document.xml too large")
@@ -75,19 +79,32 @@ object DocxFixups {
                     cur = d2; numberingXml = n2; notes.add("numbered lists continue like in Word")
                 }
             }
-            if (notes.isEmpty()) return@use FixupResult(src, false, "nothing to fix")
+            val tEdited = System.nanoTime()
+            if (notes.isEmpty()) return@use FixupResult(src, false, "nothing to fix", "read+checks %.0f ms".format((tEdited - tStart) / 1e6))
             val fixed = cur
             val fixedNumbering = numberingXml
 
             workDir.mkdirs()
             val out = File(workDir, "fixed_" + src.name)
-            ZipOutputStream(FileOutputStream(out).buffered()).use { zos ->
+            ZipOutputStream(FileOutputStream(out).buffered(256 * 1024)).use { zos ->
+                // The copy is read once by LibreOffice and thrown away, so size does not matter but time does:
+                // fastest deflate level for the parts we rewrite, and pictures (already compressed) are copied
+                // uncompressed instead of being deflated again for nothing.
+                zos.setLevel(Deflater.BEST_SPEED)
                 val en = z.entries()
                 while (en.hasMoreElements()) {
                     val e = en.nextElement()
                     val ne = ZipEntry(e.name)
                     if (e.time != -1L) ne.time = e.time
-                    ne.method = ZipEntry.DEFLATED
+                    val untouched = e.name != DOC_XML && !(e.name == "word/numbering.xml" && fixedNumbering != null)
+                    if (untouched && !e.isDirectory && e.size >= 0 && e.crc != -1L && (e.method == ZipEntry.STORED || isPicture(e.name))) {
+                        ne.method = ZipEntry.STORED
+                        ne.size = e.size
+                        ne.compressedSize = e.size
+                        ne.crc = e.crc
+                    } else {
+                        ne.method = ZipEntry.DEFLATED
+                    }
                     zos.putNextEntry(ne)
                     if (!e.isDirectory) {
                         if (e.name == DOC_XML) {
@@ -101,8 +118,17 @@ object DocxFixups {
                     zos.closeEntry()
                 }
             }
-            FixupResult(out, true, notes.joinToString("; "))
+            val tWritten = System.nanoTime()
+            FixupResult(
+                out, true, notes.joinToString("; "),
+                "read+edit %.0f ms, rewrite %.0f ms".format((tEdited - tStart) / 1e6, (tWritten - tEdited) / 1e6),
+            )
         }
+    }
+
+    private fun isPicture(name: String): Boolean {
+        val n = name.lowercase()
+        return n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".gif") || n.endsWith(".webp")
     }
 
     private val PAGE_BREAK = Regex("""<w:br(?=[^>]*\sw:type="page")[^>]*?(?:/>|>\s*</w:br>)""")
