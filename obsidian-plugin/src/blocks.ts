@@ -111,7 +111,11 @@ export function preview(body: string): string {
     })
     .join("\n")
     .replace(/\[([^\]]*)\]\(dokinote:\/\/[^)]*\)/g, "[$1]")
-    .replace(/<\/?(mark|u|s)(\s[^>]*)?>/g, "")
+    .replace(/<\/?(mark|u|s|code)(\s[^>]*)?>/g, "")
+    .replace(/&#(\d{1,5});/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
     .replace(/\s*\^dk-[A-Za-z0-9]+\s*$/, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

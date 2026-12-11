@@ -2,6 +2,7 @@ package app.dokinote.annot
 
 import java.text.Normalizer
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -28,6 +29,9 @@ class PageText internal constructor(
     val lineBlock: IntArray,
     /** Per line: left, top, right, bottom. */
     val lineBox: FloatArray,
+    /** Per line: the baseline (v) of its largest letters and their font size (em, in page heights); NaN when unknown. */
+    private val lineBase: FloatArray,
+    private val lineEm: FloatArray,
 ) {
     val length: Int get() = text.length
     val lineCount: Int get() = lineStart.size
@@ -200,14 +204,24 @@ class PageText internal constructor(
         return r
     }
 
-    /** One line (or the part of it inside a span): its text range, left and right edge and height (page-normalised). */
-    class Segment(val start: Int, val end: Int, val left: Float, val right: Float, val height: Float, val block: Int)
+    /** Where the character at [index] starts (page-normalised). */
+    fun leftOf(index: Int): Float = charLeft(index)
+
+    /** The right edge of the widest line of a text block. */
+    fun blockRight(block: Int): Float {
+        var r = 0f
+        for (i in 0 until lineCount) if (lineBlock[i] == block) r = max(r, lineBox[i * 4 + 2])
+        return r
+    }
+
+    /** One line (or the part of it inside a span): its text range, left, right and top edge and height (page-normalised). */
+    class Segment(val start: Int, val end: Int, val left: Float, val right: Float, val height: Float, val block: Int, val top: Float)
 
     /** The lines [span] touches, trimmed to it, in reading order. */
     fun segmentsOf(span: TextSpan): List<Segment> {
         val out = ArrayList<Segment>()
         forEachSegment(span) { ln, s, e ->
-            out.add(Segment(s, e, charLeft(s), charRight(e - 1), lineBox[ln * 4 + 3] - lineBox[ln * 4 + 1], lineBlock[ln]))
+            out.add(Segment(s, e, charLeft(s), charRight(e - 1), lineBox[ln * 4 + 3] - lineBox[ln * 4 + 1], lineBlock[ln], lineBox[ln * 4 + 1]))
         }
         return out
     }
@@ -224,6 +238,48 @@ class PageText internal constructor(
             out.add(quads[l + 6]); out.add(quads[l + 7])     // lr of the last
         }
         return out.toFloatArray()
+    }
+
+    /**
+     * Where to draw the dotted mark under each quad of [quads] (as [quadsOf] gives them), 5 numbers per quad: the two ends
+     * (x, y, x, y) and the font size. The quads reach down as far as the font says its lowest glyph goes, which in some
+     * books is into the next line, so the line goes just below the baseline of the text where that is known.
+     */
+    fun underlinesOf(quads: FloatArray): FloatArray {
+        val out = FloatArray(quads.size / 8 * 5)
+        for (q in 0 until quads.size / 8) {
+            val k = q * 8
+            val ulx = quads[k]; val uly = quads[k + 1]; val urx = quads[k + 2]; val ury = quads[k + 3]
+            val llx = quads[k + 4]; val lly = quads[k + 5]; val lrx = quads[k + 6]; val lry = quads[k + 7]
+            val height = hypot(llx - ulx, lly - uly)
+            // upright text only: turned text gets the plain rule below
+            val upright = lly > uly && abs(ury - uly) < 0.25f * (lly - uly)
+            var line = -1
+            if (upright) {
+                val mid = (uly + lly) / 2
+                var nearest = Float.MAX_VALUE
+                for (i in 0 until lineCount) {
+                    if (min(lineBox[i * 4 + 2], lrx) <= max(lineBox[i * 4], llx)) continue
+                    val d = abs((lineBox[i * 4 + 1] + lineBox[i * 4 + 3]) / 2 - mid)
+                    if (d < nearest && d < height / 2) {
+                        nearest = d
+                        line = i
+                    }
+                }
+            }
+            val o = q * 5
+            if (line >= 0 && !lineBase[line].isNaN() && !lineEm[line].isNaN()) {
+                val y = min(lineBase[line] + BELOW_BASELINE * lineEm[line], lly)
+                out[o] = llx; out[o + 1] = y; out[o + 2] = lrx; out[o + 3] = y; out[o + 4] = lineEm[line]
+            } else {
+                out[o] = llx + (ulx - llx) * 0.14f
+                out[o + 1] = lly + (uly - lly) * 0.14f
+                out[o + 2] = lrx + (urx - lrx) * 0.14f
+                out[o + 3] = lry + (ury - lry) * 0.14f
+                out[o + 4] = height / 1.3f
+            }
+        }
+        return out
     }
 
     /** The text of [span] as running prose: lines joined, hyphenation repaired, blocks separated by a blank line. */
@@ -273,6 +329,9 @@ class PageText internal constructor(
     }
 
     companion object {
+        /** How far under the baseline the dotted mark runs, in font sizes: below most descenders, above the next line. */
+        private const val BELOW_BASELINE = 0.3f
+
         /**
          * Joins the texts of a passage that runs over page breaks, one text per page: a word hyphenated at the break is made
          * whole, else one space. Blank texts are left out.
@@ -337,6 +396,10 @@ class PageTextBuilder(private val page: Int) {
     private val lineEnd = ArrayList<Int>()
     private val lineBlock = ArrayList<Int>()
     private val lineBox = ArrayList<Float>()
+    private val lineBase = ArrayList<Float>()
+    private val lineEm = ArrayList<Float>()
+    private var curBase = Float.NaN
+    private var curEm = Float.NaN
 
     private var block = -1
     private var blockHasLine = false
@@ -368,15 +431,22 @@ class PageTextBuilder(private val page: Int) {
         }
         curStart = sb.length
         l = Float.MAX_VALUE; t = Float.MAX_VALUE; r = -Float.MAX_VALUE; b = -Float.MAX_VALUE
+        curBase = Float.NaN; curEm = Float.NaN
     }
 
     fun addChar(
         codePoint: Int,
         ulx: Float, uly: Float, urx: Float, ury: Float,
         llx: Float, lly: Float, lrx: Float, lry: Float,
+        baseline: Float = Float.NaN, em: Float = Float.NaN,
     ) {
         if (codePoint < 0x20 || codePoint == 0x7F || codePoint in 0xD800..0xDFFF || codePoint > 0x10FFFF) return
         sb.appendCodePoint(codePoint)
+        // the largest letters of the line say where it stands (superscripts and subscripts are smaller)
+        if (!baseline.isNaN() && !em.isNaN() && (curEm.isNaN() || em > curEm)) {
+            curBase = baseline
+            curEm = em
+        }
         repeat(Character.charCount(codePoint)) { push(ulx, uly, urx, ury, llx, lly, lrx, lry) }
         l = min(l, min(min(ulx, urx), min(llx, lrx)))
         r = max(r, max(max(ulx, urx), max(llx, lrx)))
@@ -394,12 +464,14 @@ class PageTextBuilder(private val page: Int) {
         lineEnd.add(sb.length)
         lineBlock.add(block)
         lineBox.add(l); lineBox.add(t); lineBox.add(r); lineBox.add(b)
+        lineBase.add(curBase); lineEm.add(curEm)
         blockHasLine = true
     }
 
     fun build(): PageText = PageText(
         page, sb.toString(), quads.copyOf(quadCount),
         lineStart.toIntArray(), lineEnd.toIntArray(), lineBlock.toIntArray(), lineBox.toFloatArray(),
+        lineBase.toFloatArray(), lineEm.toFloatArray(),
     )
 
     private fun push(vararg v: Float) {

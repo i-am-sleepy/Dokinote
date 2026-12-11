@@ -11,7 +11,6 @@ import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
-import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -46,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -134,14 +134,16 @@ class DocumentView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    /** Extracted passages: a grey dotted underline (not a highlight; highlights are real annotations, later). */
+    /** Extracted passages: a grey dotted underline (not a highlight; highlights are real annotations). */
     private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0xDD8A8A8A.toInt()
-        strokeWidth = 1.6f * density
+        color = 0xE6808080.toInt()
         strokeCap = Paint.Cap.ROUND
-        pathEffect = DashPathEffect(floatArrayOf(0.1f, 3.6f * density), 0f)
     }
+    /** Where the dots of a passage go (see [PageText.underlinesOf]), worked out once its page's text is loaded. */
+    private val dotLines = IdentityHashMap<FloatArray, FloatArray>()
+    private val dotLoading = HashSet<Int>()
+    private var dots = FloatArray(512)
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -553,14 +555,12 @@ class DocumentView(context: Context) : View(context) {
         val dottedIds = markIds[f.page]
         dotted?.forEachIndexed { i, q ->
             if (dottedIds?.getOrNull(i) in quiet) return@forEachIndexed // a mark is its own sign
-            underlinePath(q, f)
-            canvas.drawPath(path, markPaint)
+            drawDots(canvas, q, f)
         }
         for (data in pending) {
             for (p in data.pieces()) {
                 if (p.page != f.page) continue
-                underlinePath(p.quads, f)
-                canvas.drawPath(path, markPaint)
+                drawDots(canvas, p.quads, f)
             }
         }
         for (fl in flashing) {
@@ -666,15 +666,40 @@ class DocumentView(context: Context) : View(context) {
         }
     }
 
-    /** Fills [path] with the bottom edge of each quad, just below the text, for the dotted extraction mark. */
-    private fun underlinePath(q: FloatArray, f: Frame) {
-        path.reset()
-        val dy = 1f * density
+    /** The dotted mark under the passage [quads] covers: just below the baseline, the dots growing with the text. */
+    private fun drawDots(canvas: Canvas, quads: FloatArray, f: Frame) {
+        var lines = dotLines[quads]
+        if (lines == null) {
+            val text = texts[f.page]
+            if (text == null) { // they appear a moment later, in the right place
+                if (dotLoading.add(f.page)) withText(f.page) {
+                    dotLoading.remove(f.page)
+                    invalidate()
+                }
+                return
+            }
+            lines = text.underlinesOf(quads)
+            dotLines[quads] = lines
+        }
         var k = 0
-        while (k + 7 < q.size) {
-            path.moveTo(f.left + q[k + 4] * f.width, f.top + q[k + 5] * f.height + dy)
-            path.lineTo(f.left + q[k + 6] * f.width, f.top + q[k + 7] * f.height + dy)
-            k += 8
+        while (k + 4 < lines.size) {
+            val x1 = f.left + lines[k] * f.width
+            val y1 = f.top + lines[k + 1] * f.height
+            val x2 = f.left + lines[k + 2] * f.width
+            val y2 = f.top + lines[k + 3] * f.height
+            val em = lines[k + 4] * f.height
+            val size = (0.22f * em).coerceIn(2f * density, 3.4f * density).coerceAtMost(0.3f * em).coerceAtLeast(1.5f * density)
+            val length = hypot(x2 - x1, y2 - y1)
+            val count = (length / (2.1f * size)).toInt() + 1
+            if (dots.size < count * 2) dots = FloatArray(count * 2)
+            for (i in 0 until count) {
+                val t = if (length > 0f) i * 2.1f * size / length else 0f
+                dots[i * 2] = x1 + (x2 - x1) * t
+                dots[i * 2 + 1] = y1 + (y2 - y1) * t
+            }
+            markPaint.strokeWidth = size
+            canvas.drawPoints(dots, 0, count * 2, markPaint)
+            k += 5
         }
     }
 
@@ -1319,6 +1344,8 @@ class DocumentView(context: Context) : View(context) {
 
     private fun resetSelection() {
         texts.clear()
+        dotLines.clear()
+        dotLoading.clear()
         press = Press.NONE
         removeCallbacks(autoScroll)
         if (sel != null) {
@@ -1724,17 +1751,18 @@ class DocumentView(context: Context) : View(context) {
      */
     fun currentSelection(): SelectionData? {
         val s = sel ?: return null
-        val datas = s.pieces().mapNotNull { dataOf(it) }
-        if (datas.isEmpty()) return null
-        return SelectionData.join(datas)
+        val pieces = s.pieces().filter { it.text.proseOf(TextSpan(it.start, it.end)).isNotBlank() }
+        if (pieces.isEmpty()) return null
+        // A list is looked for in the whole selection at once, so that its levels carry on over a page break.
+        val shapes = ListShape.detectAll(pieces.map { it.text to TextSpan(it.start, it.end) })
+        return SelectionData.join(pieces.mapIndexed { i, pc -> dataOf(pc, shapes?.get(i)) })
     }
 
-    private fun dataOf(pc: Piece): SelectionData? {
+    private fun dataOf(pc: Piece, shape: ListShape.Shape?): SelectionData {
         val span = TextSpan(pc.start, pc.end)
-        val text = pc.text.proseOf(span).ifBlank { return null }
+        val text = pc.text.proseOf(span)
         val (prefix, suffix) = pc.text.contextOf(span)
         // A list as printed keeps its lines, numbers and levels (Quote.layout); its items can be extracted one by one.
-        val shape = ListShape.detect(pc.text, span)
         if (shape != null) {
             val parts = shape.items.mapNotNull { item ->
                 val from = if (item.marker != null) item.contentStart else item.start
@@ -1760,6 +1788,7 @@ class DocumentView(context: Context) : View(context) {
         marks = byPage
         markIds = ids
         this.quiet = quiet
+        dotLines.clear()
         invalidate()
     }
 

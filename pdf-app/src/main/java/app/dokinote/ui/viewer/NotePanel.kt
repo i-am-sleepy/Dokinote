@@ -68,6 +68,34 @@ private class Sync {
     var epoch = 0
 }
 
+/**
+ * Decides when the list scrolls under a held row. Being near an edge is not enough: the panel is short, so many rows are
+ * picked up near its top or bottom, and the list must not start moving under them. An edge only counts once the finger has
+ * travelled [arm] pixels towards it.
+ */
+private class EdgeScroll(private val arm: Float) {
+    private var lowest = 0f // furthest down and up the finger has been, as distances from where the drag began
+    private var highest = 0f
+    private var up = false
+    private var down = false
+
+    /**
+     * How hard to scroll, -1 (up) to 1 (down), for a finger at [finger] that has [moved] this far, in a list shown from
+     * [top] to [bottom] with edge zones [zone] tall.
+     */
+    fun depth(finger: Float, moved: Float, top: Float, bottom: Float, zone: Float): Float {
+        lowest = maxOf(lowest, moved)
+        highest = minOf(highest, moved)
+        if (moved < lowest - arm) up = true
+        if (moved > highest + arm) down = true
+        return when {
+            up && finger < top + zone -> -((top + zone - finger) / zone).coerceIn(0.3f, 1f)
+            down && finger > bottom - zone -> ((finger - bottom + zone) / zone).coerceIn(0.3f, 1f)
+            else -> 0f
+        }
+    }
+}
+
 /** The [NotePanel] target that lists everything extracted from this PDF instead of one note. */
 const val ALL_EXTRACTS = "*"
 
@@ -124,7 +152,8 @@ fun NotePanel(
     var lit by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val gap = 6.dp
-    val edge = with(density) { 72.dp.toPx() } // the finger this close to the top or bottom edge scrolls the list
+    val edge = with(density) { 56.dp.toPx() } // the finger this close to the top or bottom edge scrolls the list
+    val arm = with(density) { 16.dp.toPx() }
     val handleSize = with(density) { 44.dp.toPx() }
     val topSpeed = with(density) { 420.dp.toPx() } // px per second at the very edge, once held there for a while
 
@@ -192,6 +221,17 @@ fun NotePanel(
     }
 
     /**
+     * Moves a row in [items] without moving the list. A lazy list holds on to its first visible row by key, so when that row
+     * is one of the two trading places the whole list would jump after it; asking for the same position again stops that
+     * (the way the Reorderable library does it).
+     */
+    fun reorder(from: Int, to: Int) {
+        val first = listState.firstVisibleItemIndex
+        if (from == first || to == first) listState.requestScrollToItem(first, listState.firstVisibleItemScrollOffset)
+        items.add(to, items.removeAt(from))
+    }
+
+    /**
      * Moves the held row one place when its leading edge passes the middle of its neighbour. Comparing edge with middle (not
      * middle with the whole neighbour) means a short row and a tall one cannot trade places back and forth under the finger.
      */
@@ -209,9 +249,9 @@ fun NotePanel(
         val below = info.getOrNull(k + 1)
         val above = info.getOrNull(k - 1)
         if (below != null && from + 1 < items.size && bottom >= below.offset + below.size / 2f) {
-            items.add(from + 1, items.removeAt(from))
+            reorder(from, from + 1)
         } else if (above != null && from > 0 && top <= above.offset + above.size / 2f) {
-            items.add(from - 1, items.removeAt(from))
+            reorder(from, from - 1)
         }
     }
 
@@ -252,15 +292,16 @@ fun NotePanel(
         if (from < 0) return
         val target0 = to.coerceIn(0, items.size - 1)
         if (target0 == from) return
-        items.add(target0, items.removeAt(from))
+        reorder(from, target0)
         commit(items.map { it.id })
     }
 
-    // While the finger is near the top or bottom edge of the list (or beyond it) the list scrolls: gently at first, faster the
-    // longer it stays there and the closer to the edge, by time so it feels the same on any screen refresh rate.
+    // While the finger, having moved that way, is near the top or bottom edge of the list (or beyond it) the list scrolls: gently
+    // at first, faster the longer it stays there and the closer to the edge, by time so it feels the same on any refresh rate.
     LaunchedEffect(dragId) {
         val id = dragId ?: return@LaunchedEffect
         var held = 0f
+        val edges = EdgeScroll(arm)
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
@@ -268,14 +309,12 @@ fun NotePanel(
             last = now
             rowOffset(id)
             val info = listState.layoutInfo
-            val finger = dragStart + grab + dragTotal
-            val top = info.viewportStartOffset + edge
-            val bottom = info.viewportEndOffset - edge
-            val depth = when {
-                finger < top -> -((top - finger) / edge).coerceIn(0.3f, 1f)
-                finger > bottom -> ((finger - bottom) / edge).coerceIn(0.3f, 1f)
-                else -> 0f
-            }
+            val height = (info.viewportEndOffset - info.viewportStartOffset).toFloat()
+            val depth = edges.depth(
+                finger = dragStart + grab + dragTotal, moved = dragTotal,
+                top = info.viewportStartOffset.toFloat(), bottom = info.viewportEndOffset.toFloat(),
+                zone = minOf(edge, height / 5f).coerceAtLeast(1f),
+            )
             if (depth == 0f) {
                 held = 0f
             } else {
@@ -389,10 +428,10 @@ fun NotePanel(
                             one != null -> listOf("Edit" to { dialogs.editing = one })
                             else -> emptyList()
                         }
-                        val del: (() -> Unit)? = when {
-                            list != null -> ({ dialogs.confirm = Confirm.Whole(list) })
-                            one != null -> ({ dialogs.confirm = Confirm.One(one) })
-                            else -> null
+                        // Every row can be deleted: this PDF's, another PDF's, edited ones and left-overs alike.
+                        val del: () -> Unit = {
+                            val marks = if (block.mine) notes.marksShownIn(block.id) else 0
+                            dialogs.confirm = Confirm.Block(block.id, block.text, block.source, marks, target)
                         }
                         BlockRow(
                             block = block,
@@ -433,7 +472,12 @@ fun NotePanel(
             }
         }
     }
-    ExtractDialogs(notes, dialogs, all.size, onDelete, onClear, onEdit, onRename)
+    ExtractDialogs(notes, dialogs, all.size, onDelete, onClear, onEdit, onRename) { topic, id ->
+        scope.launch {
+            notes.deleteBlock(topic, id).onFailure { e -> onMessage("Could not delete: ${e.message}") }
+            reload()
+        }
+    }
 }
 
 @Composable
@@ -476,7 +520,7 @@ private fun BlockRow(
     onMoveTo: (Int) -> Unit,
     onShow: () -> Unit,
     extra: List<Pair<String, () -> Unit>>,
-    onDelete: (() -> Unit)?,
+    onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -541,12 +585,10 @@ private fun BlockRow(
                             run()
                         })
                     }
-                    if (onDelete != null) {
-                        DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Delete, null) }, onClick = {
-                            menu = false
-                            onDelete()
-                        })
-                    }
+                    DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Delete, null) }, onClick = {
+                        menu = false
+                        onDelete()
+                    })
                 }
             }
         }

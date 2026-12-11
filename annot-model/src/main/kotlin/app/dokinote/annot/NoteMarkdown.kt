@@ -88,6 +88,27 @@ object NoteMarkdown {
 
     private fun closer(type: String) = when (type) { Marks.HIGHLIGHT -> "=="; Marks.STRIKE -> "~~"; else -> "</u>" }
 
+    private fun tag(type: String) = when (type) { Marks.HIGHLIGHT -> "mark"; Marks.STRIKE -> "s"; Marks.SQUIGGLY -> "code"; else -> "u" }
+
+    /**
+     * Text inside HTML tags: Obsidian does not read Markdown there while editing (backslashes would show), so the characters
+     * that mean something to HTML or Markdown are written as entities, which look the same in every view.
+     */
+    private fun htmlText(text: String): String {
+        val sb = StringBuilder(text.length + 8)
+        for ((i, c) in text.withIndex()) {
+            val twin = (i > 0 && text[i - 1] == c) || (i + 1 < text.length && text[i + 1] == c)
+            when {
+                c == '&' -> sb.append("&amp;")
+                c == '<' -> sb.append("&lt;")
+                c == '>' -> sb.append("&gt;")
+                c in "\\*_`[]$~|" || ((c == '=' || c == '%') && twin) -> sb.append("&#").append(c.code).append(';')
+                else -> sb.append(c)
+            }
+        }
+        return sb.toString()
+    }
+
     private class Chunk(var text: String, val act: List<String>)
 
     private fun lineIsBlank(sb: CharSequence): Boolean {
@@ -173,6 +194,9 @@ object NoteMarkdown {
             carry = ""
         }
         if (chunks.isEmpty()) return plain(text, fit)
+        // Two kinds on the same words: `==<u>x</u>==` shows only one of the two while editing in Obsidian (seen on the phone),
+        // so then every mark of this text is written as HTML, which nests properly.
+        if (chunks.any { it.act.size > 1 }) return asHtml(chunks)
         val sb = StringBuilder()
         val open = ArrayList<String>()
         var pending = "" // spaces that ended a marked stretch: they go after the marks that close there
@@ -205,6 +229,39 @@ object NoteMarkdown {
         return sb.toString()
     }
 
+    /** [chunks] with their marks as nested HTML tags; the text between marks stays Markdown. */
+    private fun asHtml(chunks: List<Chunk>): String {
+        val sb = StringBuilder()
+        val open = ArrayList<String>()
+        var pending = ""
+        for (chunk in chunks) {
+            val act = chunk.act
+            val core = if (act.isEmpty()) chunk.text else chunk.text.trim()
+            val head = if (act.isEmpty()) "" else chunk.text.substring(0, chunk.text.length - chunk.text.trimStart().length)
+            val tail = if (act.isEmpty()) "" else chunk.text.substring(chunk.text.trimEnd().length)
+            var k = 0
+            while (k < open.size && k < act.size && open[k] == act[k]) k++
+            while (open.size > k) sb.append("</").append(tag(open.removeAt(open.size - 1))).append('>')
+            sb.append(pending).append(head)
+            for (j in k until act.size) {
+                sb.append('<').append(tag(act[j])).append('>')
+                open.add(act[j])
+            }
+            sb.append(
+                when {
+                    // the code box paints over a highlight around it, so a highlight is repeated inside the box
+                    act.lastOrNull() == Marks.SQUIGGLY && Marks.HIGHLIGHT in act -> "<mark>" + htmlText(core) + "</mark>"
+                    act.isNotEmpty() -> htmlText(core)
+                    else -> escapeAt(core, lineIsBlank(sb), ' ', ' ')
+                }
+            )
+            pending = tail
+        }
+        while (open.isNotEmpty()) sb.append("</").append(tag(open.removeAt(open.size - 1))).append('>')
+        sb.append(pending)
+        return sb.toString()
+    }
+
     // ------------------------------------------------------------------ rendering
 
     private fun pageOf(a: Annotation) = a.anchor?.page ?: 1
@@ -219,14 +276,14 @@ object NoteMarkdown {
      * level, with the marks that lie in it shown in the item they touch (never over the marker). Null when there is no layout or it
      * does not fit the text.
      */
-    private fun listLines(a: Annotation, all: Collection<Annotation>): String? {
+    private fun listLines(a: Annotation, all: Collection<Annotation>, shared: List<Merge.Piece>? = null): String? {
         val q = a.anchor?.quote ?: return null
         if (q.layout.isBlank()) return null
         val rows = q.layout.split('\n')
         val levels = rows.map { r -> r.takeWhile { it == '\t' }.length }
         val texts = rows.mapIndexed { i, r -> r.substring(levels[i]) }
         if (texts.joinToString(" ") != q.exact) return null
-        val pieces = if (a.mark in Marks.types) listOf(Merge.Piece(a.id, 0, q.exact.length, a.mark)) else Merge.pieces(a, all)
+        val pieces = shared ?: if (a.mark in Marks.types) listOf(Merge.Piece(a.id, 0, q.exact.length, a.mark)) else Merge.pieces(a, all)
         val out = StringBuilder()
         var pos = 0
         var previous = -1 // level of the item above, -1 after a plain line
@@ -241,7 +298,11 @@ object NoteMarkdown {
                 if (to > from) Merge.Piece(p.id, from - start - skip, to - start - skip, p.type) else null
             }
             val shown = inline(t.substring(skip), local, Fit.FLAT)
-            if (m == null) { // a line that is no item: a paragraph of its own
+            if (m == null && previous >= 0 && (i + 1 until texts.size).any { ListShape.markerOf(texts[it]) != null }) {
+                // A line that is no item in the middle of the list (a running header, a remark): it stays under the item
+                // above, because a paragraph here would cut the list and flatten what follows.
+                out.append('\n').append("    ".repeat(previous + 1)).append(shown)
+            } else if (m == null) { // before or after the list: a paragraph of its own
                 if (out.isNotEmpty()) out.append("\n\n")
                 out.append(shown)
                 previous = -1
@@ -271,9 +332,12 @@ object NoteMarkdown {
         if (a.mark in Marks.types && all.isNotEmpty()) { // the head of marks that share text: one block for all of them
             val group = Merge.groupOf(a, all)
             if (group != null && group.head.id == a.id) {
-                val shown = inline(group.text, group.pieces, Fit.FLAT)
                 val rev = group.members.maxOf { it.rev.n }
-                return Rendered(a.id, rev, page, anchor?.start ?: 0, "$shown $link ${blockId(a)}")
+                // a member that covers all of the combined text and is a printed list keeps its lines
+                val list = group.members.firstOrNull { it.anchor?.quote?.exact == group.text && !it.anchor.quote.layout.isBlank() }
+                val lines = list?.let { listLines(it, all, group.pieces) }
+                val body = if (lines != null) "$lines\n\n$link ${blockId(a)}" else "${inline(group.text, group.pieces, Fit.FLAT)} $link ${blockId(a)}"
+                return Rendered(a.id, rev, page, anchor?.start ?: 0, body)
             }
         }
         val body = when {
@@ -316,6 +380,7 @@ object NoteMarkdown {
         if (list.title.isNotBlank()) sb.append("**").append(escape(oneLine(list.title))).append("**\n\n")
         var previous = -1
         var n = 0
+        val count = IntArray(16) // numbering of the items that have no printed label, per level
         var firstPage = Int.MAX_VALUE
         var firstOffset = 0
         for (item in list.items) {
@@ -324,7 +389,15 @@ object NoteMarkdown {
             val level = item.level.coerceIn(0, previous + 1).coerceAtLeast(0)
             previous = level
             val indent = "    ".repeat(level)
-            val marker = if (list.ordered) "1. " else "- "
+            val slot = level.coerceAtMost(count.size - 1)
+            for (deeper in slot + 1 until count.size) count[deeper] = 0
+            val printed = if (item.marker.isEmpty()) null else ListShape.markerOf(item.marker + " ")
+            val marker = when {
+                printed == null -> if (list.ordered) "${++count[slot]}. " else "- "
+                printed.kind == ListShape.Kind.ORDERED -> "${printed.number}. ".also { count[slot] = printed.number }
+                printed.kind == ListShape.Kind.BULLET -> "- "
+                else -> "- ${escape(item.marker)} " // "II.", "a)": Markdown has no such numbers, the label stays as text
+            }
             if (n > 0) sb.append('\n')
             n++
             val anchor = src?.anchor
@@ -509,7 +582,9 @@ object NoteMarkdown {
     fun preview(body: String): String = body.replace("\r\n", "\n").lines()
         .joinToString("\n") { it.removePrefix("> ").removePrefix(">").removePrefix("[!quote] ") }
         .replace(Regex("\\[([^\\]]*)]\\(dokinote://[^)]*\\)"), "[$1]")
-        .replace(Regex("</?(mark|u|s)(\\s[^>]*)?>"), "")
+        .replace(Regex("</?(mark|u|s|code)(\\s[^>]*)?>"), "")
+        .replace(Regex("&#(\\d{1,5});")) { it.groupValues[1].toInt().toChar().toString() }
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
         .replace(Regex("\\s*\\^dk-[A-Za-z0-9]+\\s*$"), "")
         .replace(Regex("\n{3,}"), "\n\n")
         .trim()

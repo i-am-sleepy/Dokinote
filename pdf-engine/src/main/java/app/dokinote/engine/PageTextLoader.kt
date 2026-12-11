@@ -37,6 +37,8 @@ internal object PageTextLoader {
                         c,
                         (q.ul_x - b.x0) / w, (q.ul_y - b.y0) / h, (q.ur_x - b.x0) / w, (q.ur_y - b.y0) / h,
                         (q.ll_x - b.x0) / w, (q.ll_y - b.y0) / h, (q.lr_x - b.x0) / w, (q.lr_y - b.y0) / h,
+                        baseline = origin?.let { (it.y - b.y0) / h } ?: Float.NaN,
+                        em = if (size > 0f) size / h else Float.NaN,
                     )
                 }
                 override fun beginStruct(standard: String?, raw: String?, index: Int) {}

@@ -26,6 +26,34 @@ object Edits {
         return out
     }
 
+    /**
+     * The records a note block shows: its own, the marks inside it or sharing its text, and for a list those of its items.
+     */
+    fun shownIn(all: List<Annotation>, blockId: String): List<String> {
+        val live = all.filter { !it.deleted }
+        val a = live.firstOrNull { it.id == blockId } ?: return emptyList()
+        val ids = LinkedHashSet<String>()
+        ids.add(a.id)
+        val hosts = if (a.kind == "list") live.filter { x -> a.items.any { it.ref == x.id } } else listOf(a)
+        for (h in hosts) Merge.pieces(h, live).forEach { ids.add(it.id) }
+        if (a.mark.isNotEmpty()) Merge.groupOf(a, live)?.takeIf { it.head.id == a.id }?.members?.forEach { ids.add(it.id) }
+        return ids.toList()
+    }
+
+    /**
+     * Deletes everything a note block shows (see [shownIn]): "delete this" on a row of the note must not bring the same text
+     * back as the block of a mark that was inside it.
+     */
+    fun deleteBlock(all: List<Annotation>, blockId: String, by: String, at: String = Ids.now()): List<Annotation> {
+        var current = all
+        val changed = LinkedHashMap<String, Annotation>()
+        for (id in shownIn(all, blockId)) {
+            for (c in delete(current, id, by, at)) changed[c.id] = c
+            current = current.map { changed[it.id] ?: it }
+        }
+        return changed.values.toList()
+    }
+
     /** Everything live in the document. */
     fun deleteAll(all: List<Annotation>, by: String, at: String = Ids.now()): List<Annotation> =
         all.filter { !it.deleted }.map { gone(it, by, at) }

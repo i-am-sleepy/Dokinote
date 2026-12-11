@@ -46,6 +46,8 @@ internal sealed class Entry(val page: Int, val offset: Int) {
 internal sealed class Confirm {
     class One(val a: Annotation) : Confirm()
     class Whole(val list: Annotation) : Confirm()
+    /** A row of a note view, which may come from another PDF or have no record any more. */
+    class Block(val id: String, val text: String, val other: String, val marks: Int, val topic: String) : Confirm()
     object All : Confirm()
 }
 
@@ -171,6 +173,7 @@ internal fun ExtractDialogs(
     onClear: () -> Unit,
     onEdit: (id: String, role: String?, note: String?, level: Int?) -> Unit,
     onRename: (listId: String, title: String) -> Unit,
+    onDeleteBlock: (topicId: String, blockId: String) -> Unit,
 ) {
     when (val c = dialogs.confirm) {
         null -> Unit
@@ -181,6 +184,16 @@ internal fun ExtractDialogs(
         is Confirm.Whole -> ConfirmDialog(
             "Delete this ${groupLabel(c.list).lowercase()} and its ${c.list.items.size} texts?", c.list.title,
             onDismiss = { dialogs.confirm = null }, onYes = { dialogs.confirm = null; onDelete(c.list) },
+        )
+        is Confirm.Block -> ConfirmDialog(
+            when {
+                c.other.isNotEmpty() -> "Delete this text from ${c.other}?"
+                c.marks == 1 -> "Delete this and the mark on it?"
+                c.marks > 1 -> "Delete this and the ${c.marks} marks on it?"
+                else -> "Delete this from the note?"
+            },
+            c.text,
+            onDismiss = { dialogs.confirm = null }, onYes = { dialogs.confirm = null; onDeleteBlock(c.topic, c.id) },
         )
         Confirm.All -> ConfirmDialog(
             "Delete all $total extracts of this PDF?", "",

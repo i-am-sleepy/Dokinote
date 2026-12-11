@@ -71,7 +71,8 @@ class Anchor(
 class Span(val page: Int, val quads: FloatArray, val start: Int, val end: Int)
 
 /** One entry of a list: [ref] is the id of the extract it quotes, [level] its nesting depth (0 = top). */
-data class ListItem(val ref: String, val level: Int = 0, val note: String = "")
+/** [marker] is the label as printed in the PDF ("II.", "A.", "3)"), empty for an item added by hand. */
+data class ListItem(val ref: String, val level: Int = 0, val note: String = "", val marker: String = "")
 
 data class Rev(val n: Int, val at: String, val by: String)
 
@@ -119,7 +120,10 @@ data class Annotation(
         val sb = StringBuilder()
         sb.append(kind).append('|').append(role).append('|').append(note).append('|').append(tags.joinToString(","))
         sb.append('|').append(title).append('|').append(ordered).append('|').append(style).append('|').append(topic).append('|').append(deleted)
-        for (i in items) sb.append('|').append(i.ref).append(':').append(i.level).append(':').append(i.note)
+        for (i in items) {
+            sb.append('|').append(i.ref).append(':').append(i.level).append(':').append(i.note)
+            if (i.marker.isNotEmpty()) sb.append(':').append(i.marker)
+        }
         anchor?.let { sb.append('|').append(it.page).append(':').append(it.start).append(':').append(it.end).append(':').append(it.quote.exact) }
         anchor?.more?.forEach { sb.append('|').append(it.page).append(':').append(it.start).append(':').append(it.end) }
         anchor?.quote?.layout?.takeIf { it.isNotEmpty() }?.let { sb.append("|layout:").append(it) }
@@ -167,7 +171,9 @@ data class Annotation(
             m["title"] = title
             m["ordered"] = ordered
             if (style.isNotEmpty()) m["style"] = style
-            m["items"] = items.map { linkedMapOf<String, Any?>("ref" to it.ref, "level" to it.level, "note" to it.note) }
+            m["items"] = items.map { i ->
+                linkedMapOf<String, Any?>("ref" to i.ref, "level" to i.level, "note" to i.note).also { if (i.marker.isNotEmpty()) it["marker"] = i.marker }
+            }
         }
         if (topic.isNotEmpty()) m["topic"] = topic
         if (mark.isNotEmpty()) {
@@ -234,7 +240,7 @@ data class Annotation(
                 topic = str(m["topic"]),
                 items = (m["items"] as? List<Any?>).orEmpty().mapNotNull { e ->
                     val im = e as? Map<String, Any?> ?: return@mapNotNull null
-                    ListItem(str(im["ref"]), int(im["level"]), str(im["note"]))
+                    ListItem(str(im["ref"]), int(im["level"]), str(im["note"]), str(im["marker"]))
                 },
                 deleted = m["deleted"] as? Boolean ?: false,
                 rev = Rev(int(r?.get("n"), 1), str(r?.get("at")), str(r?.get("by"))),

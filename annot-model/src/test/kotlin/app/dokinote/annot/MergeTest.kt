@@ -91,11 +91,11 @@ class MergeTest {
         assertEquals("host", Merge.hostOf(a, all)?.id)
         assertEquals("host", Merge.hostOf(b, all)?.id)
         val body = NoteMarkdown.renderExtract(host, all).body
-        assertTrue(body.startsWith("The ==quick <u>brown</u>== <u>fox</u> jumps"), body)
+        assertTrue(body.startsWith("The <mark>quick <u>brown</u></mark> <u>fox</u> jumps"), body)
         // the same text with two kinds: the outer one wraps the inner one
         val c = ann("lazy", 135, mark = "highlight", id = "c")
         val d = ann("lazy", 135, mark = "underline", id = "d")
-        assertTrue(NoteMarkdown.renderExtract(host, listOf(host, c, d)).body.contains("the ==<u>lazy</u>== dog"))
+        assertTrue(NoteMarkdown.renderExtract(host, listOf(host, c, d)).body.contains("the <mark><u>lazy</u></mark> dog"))
         // two marks of one kind that overlap or touch run together
         val e = ann("quick brown", 104, mark = "highlight", id = "e")
         val f = ann("brown fox", 110, mark = "highlight", id = "f")
@@ -109,7 +109,7 @@ class MergeTest {
     fun aSquigglyMarkIsAlwaysTheInnermost() {
         val h = ann("quick brown", 104, mark = "highlight", id = "h")
         val s = ann("brown", 110, mark = "squiggly", id = "s")
-        assertTrue(NoteMarkdown.renderExtract(host, listOf(host, h, s)).body.startsWith("The ==quick `brown`== fox"))
+        assertTrue(NoteMarkdown.renderExtract(host, listOf(host, h, s)).body.startsWith("The <mark>quick <code><mark>brown</mark></code></mark> fox"))
     }
 
     @Test
@@ -130,7 +130,7 @@ class MergeTest {
         assertEquals("a", Merge.blockOf(b, all, emptyList()))
         assertEquals("far", Merge.blockOf(far, all, emptyList()))
         val body = NoteMarkdown.renderExtract(a, all).body
-        assertTrue(body.startsWith("==quick <u>brown</u>== <u>fox</u> [p.1]("), body)
+        assertTrue(body.startsWith("<mark>quick <u>brown</u></mark> <u>fox</u> [p.1]("), body)
         // the one shown on its own is unchanged
         assertTrue(NoteMarkdown.renderExtract(far, all).body.startsWith("==lazy dog== [p.1]("))
     }
@@ -140,7 +140,7 @@ class MergeTest {
         val a = ann("brown fox", 110, mark = "highlight", id = "a")
         val b = ann("brown fox", 110, mark = "underline", id = "b")
         assertEquals("brown fox", Merge.groupOf(b, listOf(a, b))!!.text)
-        assertTrue(NoteMarkdown.renderExtract(a, listOf(a, b)).body.startsWith("==<u>brown fox</u>== [p.1]("))
+        assertTrue(NoteMarkdown.renderExtract(a, listOf(a, b)).body.startsWith("<mark><u>brown fox</u></mark> [p.1]("))
         // a chain: a overlaps b, b overlaps c, a and c share nothing
         val x = ann("The quick brown", 100, mark = "highlight", id = "x")
         val y = ann("brown fox jumps", 110, mark = "underline", id = "y")

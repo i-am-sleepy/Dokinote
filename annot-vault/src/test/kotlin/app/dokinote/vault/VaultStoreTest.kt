@@ -380,12 +380,12 @@ class VaultStoreTest {
         val ul = mark(doc.id, 3, 110, "brown fox", "underline")
         val s2 = v.save(s1.doc, "my.pdf", listOf(ul))
         assertEquals(listOf(hl.id), blocks(root))
-        assertTrue(noteOf(root).contains("==quick <u>brown</u>== <u>fox</u> [p.3]"), noteOf(root))
+        assertTrue(noteOf(root).contains("<mark>quick <u>brown</u></mark> <u>fox</u> [p.3]"), noteOf(root))
         // a highlight on the same text again changes nothing but the wrapping
         val again = mark(doc.id, 3, 110, "brown fox", "highlight")
         v.save(s2.doc, "my.pdf", listOf(again))
         assertEquals(listOf(hl.id), blocks(root))
-        assertTrue(noteOf(root).contains("==quick brown fox== [p.3]") || noteOf(root).contains("==quick <u>brown fox</u>=="), noteOf(root))
+        assertTrue(noteOf(root).contains("==quick brown fox== [p.3]") || noteOf(root).contains("<mark>quick <u>brown fox</u></mark>"), noteOf(root))
         // deleting the first one: the others are shown together under the next head
         val all = v.readAnnotations(doc.id)
         v.save(s2.doc, "my.pdf", Edits.delete(all, hl.id, "dev"))

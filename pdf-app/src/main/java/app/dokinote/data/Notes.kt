@@ -325,7 +325,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     role = "item", rev = Rev(1, now, by),
                 )
             )
-            items.add(ListItem(id, list.level + p.level, if (i == 0) note else ""))
+            items.add(ListItem(id, list.level + p.level, if (i == 0) note else "", p.marker))
         }
         val tops = sel.parts.filter { it.level == 0 && it.marker.isNotEmpty() }
         val ordered = tops.isNotEmpty() && tops.count { it.ordered } * 2 > tops.size
@@ -375,7 +375,9 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     Triple(st, dr, st.readAnnotations(dr.id).filter { it.mark in Marks.types && it.anchor != null })
                 } ?: return@withContext Result.success(0)
                 val add = marks.filter { !it.deleted && it.pdf != "written" }
-                val gone = marks.filter { it.deleted && it.pdf == "written" }
+                // "pending" too: a mark changed (colour, type, ends) and deleted before it was written again still has its
+                // old annotation in the file.
+                val gone = marks.filter { it.deleted && (it.pdf == "written" || it.pdf == "pending") }
                 if (add.isEmpty() && gone.isEmpty()) return@withContext Result.success(0)
                 val file = pdfFile
                 if (file == null) {
@@ -506,6 +508,33 @@ class DocNotes(private val session: DocSession, private val name: String, privat
 
     /** Deletes one extract (a list takes its items along; an item leaves its list). The note block goes too (an edit of it is kept in the vault history). */
     suspend fun delete(id: String): Result<String> = change { all, by -> Edits.delete(all, id, by) }
+
+    /**
+     * Deletes a row of a note view ([topicId] empty = this PDF's note): also a text of another PDF, an edited block, or one
+     * whose record is already gone. Marks of another PDF leave its file the next time it is opened here.
+     */
+    suspend fun deleteBlock(topicId: String, blockId: String): Result<String> = lock.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val s = store() ?: return@withContext Result.failure(IllegalStateException("No vault folder is set"))
+                val saved = s.deleteBlock(doc, topicId, blockId, prefs.deviceId)
+                if (saved != null && saved.doc.id == doc?.id) doc = saved.doc
+                doc?.let { publish(s.readAnnotations(it.id), it) }
+                Result.success("Deleted")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    /** How many records a row of a note shows besides its own (marks inside an extract or sharing its text). */
+    fun marksShownIn(blockId: String): Int {
+        val all = extracts + lists
+        val own = lists.firstOrNull { it.id == blockId }?.items?.map { it.ref }.orEmpty().toSet()
+        return Edits.shownIn(all, blockId).count { it != blockId && it !in own }
+    }
 
     /** Gives a list / line / flow a new title. */
     suspend fun rename(listId: String, title: String): Result<String> = change { all, by -> Edits.rename(all, listId, title, by) }

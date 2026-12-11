@@ -2,6 +2,7 @@ package app.dokinote.vault
 
 import app.dokinote.annot.Annotation
 import app.dokinote.annot.DocRecord
+import app.dokinote.annot.Edits
 import app.dokinote.annot.Ids
 import app.dokinote.annot.Json
 import app.dokinote.annot.Merge
@@ -259,6 +260,42 @@ class VaultStore(val root: File) {
             writeAtomic(note, text)
             return
         }
+    }
+
+    // ------------------------------------------------------------------ deleting from the Note view
+
+    /**
+     * Takes a block out of a note as the Note view lists it: whichever PDF it came from, whether or not it was edited, and
+     * also when its record is already gone. The records behind it are deleted too (so that PDF loses its dots and marks),
+     * unless the block is only a copy or a left-over; then just the block goes. Edited text is kept in the history.
+     * Returns the save of the PDF it belonged to, null when no record changed.
+     */
+    fun deleteBlock(current: DocRecord?, topicId: String, blockId: String, by: String): Saved? {
+        val file = noteFileOf(current, topicId)?.takeIf { it.isFile } ?: return null
+        val block = NoteMarkdown.parseBlocks(file.readText(Charsets.UTF_8)).firstOrNull { it.id == blockId } ?: return null
+        // the PDF it came from: named by its page link; an edit may have removed the link, then whoever has the record
+        val owner = NoteMarkdown.docOf(block.body)?.let { readDoc(it) }
+            ?: current?.takeIf { annFile(it.id, blockId).isFile }
+            ?: listDocs().firstOrNull { annFile(it.id, blockId).isFile }
+        var saved: Saved? = null
+        if (owner != null) {
+            val all = readAnnotations(owner.id)
+            val record = all.firstOrNull { it.id == blockId && !it.deleted }
+            // only the record this block shows: of this very note, and not shown inside another block
+            val shownHere = record != null && record.topic == topicId && (topicId.isNotEmpty() || owner.id == current?.id) &&
+                !Merge.isAbsorbed(record, all.filter { !it.deleted })
+            if (shownHere) {
+                val pdfName = owner.paths.firstOrNull()?.substringAfterLast('/') ?: (owner.title + ".pdf")
+                saved = save(owner, pdfName, Edits.deleteBlock(all, blockId, by))
+            }
+        }
+        val text = file.readText(Charsets.UTF_8)
+        val left = NoteMarkdown.parseBlocks(text).firstOrNull { it.id == blockId }
+        if (left != null) {
+            if (NoteMarkdown.bodyHash(left.body) != left.hash) backupBlock(blockId, text.substring(left.start, left.end))
+            NoteMarkdown.remove(text, blockId, force = true)?.let { writeAtomic(file, it) }
+        }
+        return saved
     }
 
     // ------------------------------------------------------------------ topic notes
