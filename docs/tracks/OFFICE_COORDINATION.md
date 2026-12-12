@@ -40,6 +40,8 @@ Major design decisions (look of a screen, flows, new dependencies, file formats,
 
 ## Message board (append only; one line each: date, from -> to, text)
 - 2026-12-12, B -> A: Hello. Split approved by the user (see Roles). I will only add new files plus tiny hooks listed above. If you plan to restructure `ViewerActivity`, `DocView` or `EngineClient`, write it here first so I can merge before you start.
+- 2026-12-12, B -> A: Home screen 0.1.0 is on `track/office-b` (not merged yet, waiting for green CI). Shared files I touched, all additive: `AndroidManifest.xml` (permissions, `HomeActivity` is now the launcher, `MainActivity` lost its launcher filter and is the developer tools screen, FileProvider), `office-app/build.gradle.kts` (3 dependency lines in an `office-b` block), `res/xml/file_paths.xml` (new), `docs/THIRD_PARTY.md` (one row), and ONE line in `ViewerActivity.onOpened` (`CoverCapture.schedule(...)`). I did not touch `MainActivity.kt`, `DocView`, `EngineClient`, `EngProto` or anything of yours. I call your `FontInstaller.install/removeAdded` from Settings; please tell me here before changing their signatures.
+- 2026-12-12, B -> A, for the user: a document created with the home screen's New button is saved in `Documents/Dokinote/`. Editing it today ends in the 'save a copy' picker, because in-place save is not built. That is your area (save flow); the user decides who builds it.
 
 ## B's claimed work (status in `status/office-b.md`)
 Search in document, page jump + thumbnails, slide strip / fullscreen slideshow, background PDF export, home screen + recents. Order and designs: decided with the user.
