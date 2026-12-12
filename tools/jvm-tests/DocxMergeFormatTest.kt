@@ -83,9 +83,9 @@ fun main() {
     m = r.xml ?: ""
     check("whole paragraph resized (mark rPr differs): merged", r.xml != null && runs(m).size == 1 && runs(m)[0].contains("w:val=\"32\"") && inOrder(m), r.note)
 
-    // 8 a real paragraph property change is still refused
-    r = DocxMerge.mergeXml(o, b0, head + p("Hello world today" to lo, pPr = "<w:pStyle w:val=\"Normal\"/><w:jc w:val=\"right\"/>") + tail)
-    check("paragraph alignment change: refused", r.xml == null, r.note)
+    // 8 a paragraph property the merge does not know is still refused (here: a style change)
+    r = DocxMerge.mergeXml(o, b0, head + p("Hello world today" to lo, pPr = "<w:pStyle w:val=\"Heading1\"/>") + tail)
+    check("paragraph style change: refused", r.xml == null, r.note)
 
     // 10 an empty paragraph whose mark changed is refused (nothing carries the change)
     val oE = head + "<w:p w14:paraId=\"A9\"/>" + tail
@@ -93,4 +93,67 @@ fun main() {
     val b1E = head + "<w:p><w:pPr><w:pStyle w:val=\"Normal\"/><w:rPr><w:sz w:val=\"40\"/></w:rPr></w:pPr></w:p>" + tail
     r = DocxMerge.mergeXml(oE, b0E, b1E)
     check("empty paragraph mark formatting: refused", r.xml == null, r.note)
+
+    // ---- paragraph properties (0.5.2): alignment, indent, spacing
+    val PPR_ORDER = listOf("pStyle", "keepNext", "keepLines", "pageBreakBefore", "widowControl", "numPr", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct",
+        "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid", "spacing", "ind", "contextualSpacing", "jc", "textAlignment", "rPr")
+    fun pprInOrder(xml: String): Boolean = Regex("<w:pPr>(.*?)</w:pPr>").findAll(xml).all { m ->
+        val inner = m.groupValues[1].replace(Regex("<w:rPr>.*?</w:rPr>"), "<w:rPr/>")
+        val idx = Regex("<w:([A-Za-z]+)[ />]").findAll(inner).map { PPR_ORDER.indexOf(it.groupValues[1]) }.toList()
+        idx.none { it < 0 } && idx == idx.sorted()
+    }
+    val wpsP = "<w:pStyle w:val=\"Normal\"/><w:keepNext/><w:widowControl/><w:kinsoku/><w:wordWrap/><w:adjustRightInd/><w:snapToGrid/><w:spacing w:before=\"100\" w:after=\"200\"/><w:ind w:firstLine=\"240\" w:firstLineChars=\"100\"/><w:textAlignment w:val=\"baseline\"/><w:rPr><w:sz w:val=\"24\"/></w:rPr>"
+    val oPP = head + "<w:p w14:paraId=\"A1\"><w:pPr>$wpsP</w:pPr><w:r>$oRp<w:t>Hello world today</w:t></w:r></w:p>" + tail
+    val loP = "<w:pStyle w:val=\"Normal\"/><w:keepNext/><w:widowControl/><w:spacing w:before=\"100\" w:after=\"200\"/><w:ind w:firstLine=\"240\"/>"
+    val b0P = head + p("Hello world today" to lo, pPr = loP) + tail
+
+    r = DocxMerge.mergeXml(oPP, b0P, head + p("Hello world today" to lo, pPr = "$loP<w:jc w:val=\"center\"/>") + tail)
+    m = r.xml ?: ""
+    check("centered: merged", r.xml != null, r.note)
+    check("centered: jc inserted after the WPS properties that follow ind, before the mark rPr", pprInOrder(m) && m.contains("<w:jc w:val=\"center\"/>") && m.indexOf("<w:jc") < m.indexOf("<w:rPr><w:sz"), m.take(0))
+    check("centered: every other original paragraph property is untouched", listOf("kinsoku", "wordWrap", "adjustRightInd", "snapToGrid", "textAlignment", "firstLineChars=\"100\"", "w:before=\"100\"").all { m.contains(it) })
+
+    r = DocxMerge.mergeXml(oPP, b0P, head + p("Hello world today" to lo, pPr = loP.replace("<w:ind w:firstLine=\"240\"/>", "<w:ind w:left=\"720\" w:firstLine=\"240\"/>")) + tail)
+    m = r.xml ?: ""
+    check("indent left=720: set, firstLine and firstLineChars kept", r.xml != null && m.contains("w:left=\"720\"") && m.contains("w:firstLine=\"240\"") && m.contains("firstLineChars=\"100\"") && pprInOrder(m), r.note)
+
+    r = DocxMerge.mergeXml(oPP, b0P, head + p("Hello world today" to lo, pPr = loP.replace("<w:ind w:firstLine=\"240\"/>", "<w:ind w:left=\"720\" w:hanging=\"360\"/>")) + tail)
+    m = r.xml ?: ""
+    check("hanging indent replaces firstLine and firstLineChars", r.xml != null && m.contains("w:hanging=\"360\"") && !m.contains("w:firstLine=") && !m.contains("firstLineChars"), r.note)
+
+    r = DocxMerge.mergeXml(oPP, b0P, head + p("Hello world today" to lo, pPr = loP.replace("<w:spacing w:before=\"100\" w:after=\"200\"/>", "<w:spacing w:before=\"100\" w:after=\"200\" w:line=\"360\" w:lineRule=\"auto\"/>")) + tail)
+    m = r.xml ?: ""
+    check("line spacing 1.5 added to the existing spacing element", r.xml != null && m.contains("w:line=\"360\"") && m.contains("w:lineRule=\"auto\"") && m.contains("w:before=\"100\"") && m.contains("w:after=\"200\"") && pprInOrder(m), r.note)
+
+    r = DocxMerge.mergeXml(oPP, b0P, head + p("Hello world today" to lo, pPr = loP.replace("w:after=\"200\"", "w:after=\"0\"")) + tail)
+    m = r.xml ?: ""
+    check("space after changed: only that attribute", r.xml != null && m.contains("w:after=\"0\"") && m.contains("w:before=\"100\""), r.note)
+
+    // alignment together with a text edit and a size change
+    r = DocxMerge.mergeXml(oPP, b0P, head + p("Hello " to lo, "BIG" to "<w:sz w:val=\"40\"/><w:szCs w:val=\"24\"/>", " world today" to lo, pPr = "$loP<w:jc w:val=\"both\"/>") + tail)
+    m = r.xml ?: ""
+    check("justified + inserted large text: both carried", r.xml != null && m.contains("w:val=\"both\"") && m.contains(">BIG<") && m.contains("w:val=\"40\"") && pprInOrder(m) && inOrder(m), r.note)
+
+    // jc removed again (user chose left, LibreOffice writes nothing for default left in B1)
+    val b0J = head + p("Hello world today" to lo, pPr = "$loP<w:jc w:val=\"center\"/>") + tail
+    val oJ = head + "<w:p w14:paraId=\"A1\"><w:pPr><w:pStyle w:val=\"Normal\"/><w:jc w:val=\"center\"/></w:pPr><w:r>$oRp<w:t>Hello world today</w:t></w:r></w:p>" + tail
+    r = DocxMerge.mergeXml(oJ, b0J, head + p("Hello world today" to lo, pPr = loP) + tail)
+    check("alignment back to default removes the jc element", r.xml != null && !(r.xml ?: "").contains("<w:jc"), r.note)
+
+    // alignment of an empty paragraph (no text, mark unchanged)
+    val oEm = head + "<w:p w14:paraId=\"A9\"><w:pPr><w:pStyle w:val=\"Normal\"/></w:pPr></w:p>" + tail
+    val b0Em = head + "<w:p><w:pPr><w:pStyle w:val=\"Normal\"/></w:pPr></w:p>" + tail
+    r = DocxMerge.mergeXml(oEm, b0Em, head + "<w:p><w:pPr><w:pStyle w:val=\"Normal\"/><w:jc w:val=\"right\"/></w:pPr></w:p>" + tail)
+    check("empty paragraph centered/right: merged", r.xml != null && (r.xml ?: "").contains("w:val=\"right\""), r.note)
+
+    // list level of an item inside the same list (Increase / Decrease Indent)
+    val oL = head + "<w:p w14:paraId=\"L1\"><w:pPr><w:pStyle w:val=\"List\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/></w:numPr><w:rPr><w:sz w:val=\"24\"/></w:rPr></w:pPr><w:r>$oRp<w:t>Item one</w:t></w:r></w:p>" + tail
+    val b0L = head + p("Item one" to lo, pPr = "<w:pStyle w:val=\"List\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/></w:numPr>") + tail
+    r = DocxMerge.mergeXml(oL, b0L, head + p("Item one" to lo, pPr = "<w:pStyle w:val=\"List\"/><w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"2\"/></w:numPr>") + tail)
+    m = r.xml ?: ""
+    check("list level 0 -> 1 in the same list: merged", r.xml != null && m.contains("<w:ilvl w:val=\"1\"/>") && m.contains("<w:numId w:val=\"2\"/>") && m.indexOf("<w:ilvl") < m.indexOf("<w:numId"), r.note)
+    r = DocxMerge.mergeXml(oL, b0L, head + p("Item one" to lo, pPr = "<w:pStyle w:val=\"List\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"7\"/></w:numPr>") + tail)
+    check("moving an item to another list: refused", r.xml == null, r.note)
+    r = DocxMerge.mergeXml(oL, b0L, head + p("Item one" to lo, pPr = "<w:pStyle w:val=\"List\"/>") + tail)
+    check("taking an item out of its list: refused", r.xml == null, r.note)
 }

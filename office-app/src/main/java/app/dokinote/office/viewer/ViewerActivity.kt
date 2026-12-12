@@ -43,6 +43,9 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     private lateinit var infoButton: TextView
     private lateinit var toolbar: LinearLayout
     private lateinit var toolbarBox: LinearLayout
+    private lateinit var formatRowView: LinearLayout
+    private lateinit var paraRowView: LinearLayout
+    private var isTextDoc = false
     private lateinit var editBtn: TextView
     private var savedFile: File? = null
 
@@ -138,7 +141,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
             val t = TextView(this)
             t.text = label
             t.setTextColor(0xFFFFFFFF.toInt())
-            t.textSize = 16f
+            t.textSize = 14f
             t.gravity = Gravity.CENTER
             t.setPadding(10, 26, 10, 26)
             t.setOnClickListener { onClick() }
@@ -152,15 +155,35 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         bar("Undo") { docView.uno(".uno:Undo") }
         bar("Redo") { docView.uno(".uno:Redo") }
         bar("Save") { saveCopy() }
+        bar("Aa") { toggleRow(formatRowView) }
+        bar("¶") { toggleRow(paraRowView) }
         // second row: text formatting. LibreOffice does the formatting; DocxMerge carries it into the original file.
         bar("A-", formatRow) { docView.uno(".uno:Shrink") }
         bar("A+", formatRow) { docView.uno(".uno:Grow") }
         bar("Color", formatRow) { pickColor("Text color", TEXT_COLORS) { rgb -> docView.uno(".uno:Color", colorArg("Color", rgb)) } }
         bar("Mark", formatRow) { pickColor("Highlight", HIGHLIGHT_COLORS) { rgb -> docView.uno(".uno:BackColor", colorArg("BackColor", rgb)) } }
+        // third row: paragraph formatting (hidden until the paragraph button is tapped)
+        val paraRow = LinearLayout(this)
+        paraRow.orientation = LinearLayout.HORIZONTAL
+        bar("Left", paraRow) { docView.uno(".uno:LeftPara") }
+        bar("Center", paraRow) { docView.uno(".uno:CenterPara") }
+        bar("Right", paraRow) { docView.uno(".uno:RightPara") }
+        bar("Full", paraRow) { docView.uno(".uno:JustifyPara") }
+        bar("Ind+", paraRow) { docView.uno(".uno:IncrementIndent") }
+        bar("Ind-", paraRow) { docView.uno(".uno:DecrementIndent") }
+        bar("Line", paraRow) {
+            AlertDialog.Builder(this).setTitle("Line spacing")
+                .setItems(arrayOf("1.0", "1.5", "2.0")) { _, which -> docView.uno(arrayOf(".uno:SpacePara1", ".uno:SpacePara15", ".uno:SpacePara2")[which]) }
+                .setNegativeButton("Cancel", null).show()
+        }
+        paraRow.visibility = View.GONE
+        formatRowView = formatRow
+        paraRowView = paraRow
         toolbarBox = LinearLayout(this)
         toolbarBox.orientation = LinearLayout.VERTICAL
         toolbarBox.setBackgroundColor(0xEE202124.toInt())
         toolbarBox.visibility = View.GONE
+        toolbarBox.addView(paraRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         toolbarBox.addView(formatRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         toolbarBox.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         toolbar.visibility = View.VISIBLE
@@ -180,6 +203,17 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         main.removeCallbacksAndMessages(null)
         client.close()
         super.onDestroy()
+    }
+
+    private fun toggleRow(row: LinearLayout) {
+        row.visibility = if (row.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        updateInset()
+    }
+
+    /** Keeps the end of the page and the caret clear of the toolbar rows that are showing. */
+    private fun updateInset() {
+        val rows = 1 + (if (formatRowView.visibility == View.VISIBLE) 1 else 0) + (if (paraRowView.visibility == View.VISIBLE) 1 else 0)
+        docView.bottomInset = if (isTextDoc) 50f + rows * 110f else 20f
     }
 
     /** JSON argument for a UNO command that takes one colour (RGB as a long; -1 = automatic / none). */
@@ -328,8 +362,9 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         val total = (SystemClock.elapsedRealtime() - openStartedAt) / 1000.0
         docView.setDoc(info)
         val isText = info.type == 0
+        isTextDoc = isText
         toolbarBox.visibility = if (isText) View.VISIBLE else View.GONE
-        docView.bottomInset = if (isText) 260f else 20f
+        updateInset()
         app.dokinote.office.home.CoverCapture.schedule(docView, intent?.getStringExtra(app.dokinote.office.home.CoverCapture.EXTRA_KEY)) // office-b hook: first page becomes the home-screen preview
         openedInfo = info
         openedTotal = total
