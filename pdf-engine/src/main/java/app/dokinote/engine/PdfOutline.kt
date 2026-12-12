@@ -1,5 +1,6 @@
 package app.dokinote.engine
 
+import android.util.Log
 import com.artifex.mupdf.fitz.Document
 import com.artifex.mupdf.fitz.Outline
 import com.artifex.mupdf.fitz.PDFObject
@@ -19,6 +20,10 @@ import java.nio.file.StandardCopyOption
  * survives; an entry made or moved to another page here points to the top of its page.
  */
 object PdfOutline {
+    private fun step(text: String) {
+        Log.i("DK-OUTLINE", text)
+    }
+
     /** One entry, in outline order. [num] is its object number in the file (0 = new); [page] is 0-based. */
     class Entry(val num: Int, val title: String, val level: Int, val page: Int, val keepDestination: Boolean)
 
@@ -69,6 +74,7 @@ object PdfOutline {
                 tmp.delete()
                 return if (r.skip) PdfMarks.Result.Skipped(r.failure) else PdfMarks.Result.Failed(r.failure)
             }
+            step("verifying")
             verify(tmp, entries, r.pages)?.let {
                 tmp.delete()
                 return PdfMarks.Result.Failed(it)
@@ -103,6 +109,7 @@ object PdfOutline {
             if (root == null || !root.isDictionary) return Edited("The PDF has no catalog.", false, 0)
 
             val n = entries.size
+            step("edit: $n entries, $count pages")
             val pageRefs = HashMap<Int, PDFObject>()
             fun pageRef(i: Int): PDFObject? {
                 if (i !in 0 until count) return null
@@ -140,12 +147,16 @@ object PdfOutline {
                 visible[i] = v
             }
 
+            step("old outline checked")
             val outlines = pdf.addObject(pdf.newDictionary())
+            step("outlines made, indirect=${outlines.isIndirect}")
             outlines.put("Type", pdf.newName("Outlines"))
             val refs = Array(n) { pdf.addObject(pdf.newDictionary()) }
+            step("entry objects made")
             for (i in 0 until n) {
                 val e = entries[i]
                 val d = refs[i]
+                step("entry $i keep=${e.keepDestination} num=${e.num} page=${e.page}")
                 d.put("Title", pdf.newString(e.title))
                 val up = if (parent[i] < 0) n else parent[i]
                 d.put("Parent", if (parent[i] < 0) outlines else refs[parent[i]])
@@ -180,9 +191,13 @@ object PdfOutline {
                 outlines.put("Last", refs[top[top.size - 1]])
                 outlines.put("Count", pdf.newInteger(visible[n]))
             }
+            step("entries done")
             root.put("Outlines", outlines)
+            step("root updated")
             if (!pdf.hasUnsavedChanges()) return Edited(null, false, count)
+            step("saving")
             pdf.save(tmp.absolutePath, "incremental")
+            step("saved")
             return Edited(null, false, count)
         } finally {
             try { doc.destroy() } catch (_: Throwable) {}
