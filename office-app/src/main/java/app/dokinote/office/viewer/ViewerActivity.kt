@@ -330,6 +330,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         val isText = info.type == 0
         toolbarBox.visibility = if (isText) View.VISIBLE else View.GONE
         docView.bottomInset = if (isText) 260f else 20f
+        app.dokinote.office.home.CoverCapture.schedule(docView, intent?.getStringExtra(app.dokinote.office.home.CoverCapture.EXTRA_KEY)) // office-b hook: first page becomes the home-screen preview
         openedInfo = info
         openedTotal = total
         openedFromChosen = if (importStartedAt > 0) (SystemClock.elapsedRealtime() - importStartedAt) / 1000.0 else total
