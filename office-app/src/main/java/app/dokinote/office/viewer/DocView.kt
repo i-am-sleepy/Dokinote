@@ -334,9 +334,9 @@ class DocView(context: Context) : View(context) {
         showKeyboard()
     }
 
-    fun uno(cmd: String) {
+    fun uno(cmd: String, args: String = "") {
         lastEditAt = SystemClock.uptimeMillis()
-        client?.uno(cmd)
+        client?.uno(cmd, args)
         scheduleRefresh()
     }
 

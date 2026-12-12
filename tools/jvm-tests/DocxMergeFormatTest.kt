@@ -1,0 +1,96 @@
+package app.dokinote.office.lok
+
+// Run formatting beyond bold/italic/underline (font size, colour, highlight) must reach the ORIGINAL paragraph in
+// schema order and without disturbing what the user did not change.
+
+fun check(name: String, cond: Boolean, extra: String = "") = println((if (cond) "PASS " else "FAIL ") + name + (if (extra.isNotEmpty()) "  [$extra]" else ""))
+
+private val RPR_ORDER = listOf(
+    "rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss",
+    "imprint", "noProof", "snapToGrid", "vanish", "webHidden", "color", "spacing", "w", "kern", "position", "sz", "szCs",
+    "highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath",
+)
+
+/** Every rPr in [xml] lists its children in schema order. */
+fun inOrder(xml: String): Boolean {
+    for (m in Regex("<w:rPr>(.*?)</w:rPr>").findAll(xml)) {
+        val names = Regex("<w:([A-Za-z]+)[ />]").findAll(m.groupValues[1]).map { it.groupValues[1] }.toList()
+        val idx = names.map { RPR_ORDER.indexOf(it) }
+        if (idx.any { it < 0 }) continue
+        if (idx != idx.sorted()) return false
+    }
+    return true
+}
+
+fun runs(xml: String): List<String> = Regex("<w:r>(.*?)</w:r>").findAll(xml).map { it.groupValues[1] }.toList()
+fun text(r: String) = Regex("<w:t[^>]*>(.*?)</w:t>").find(r)?.groupValues?.get(1) ?: ""
+
+fun main() {
+    val W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    val head = "<w:document xmlns:w=\"$W\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"><w:body>"
+    val tail = "<w:sectPr><w:pgSz w:w=\"11906\"/></w:sectPr></w:body></w:document>"
+    val oRp = "<w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hint=\"default\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr>"
+    val o = head + "<w:p w14:paraId=\"A1\"><w:r>$oRp<w:t>Hello world today</w:t></w:r></w:p>" + tail
+    val lo = "<w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/>"
+    fun p(vararg parts: Pair<String, String>, pPr: String = "<w:pStyle w:val=\"Normal\"/>") =
+        "<w:p><w:pPr>$pPr</w:pPr>" + parts.joinToString("") { "<w:r><w:rPr>${it.second}</w:rPr><w:t xml:space=\"preserve\">${it.first}</w:t></w:r>" } + "</w:p>"
+    val b0 = head + p("Hello world today" to lo) + tail
+
+    // 1 size of one word
+    var r = DocxMerge.mergeXml(o, b0, head + p("Hello " to lo, "world" to "<w:sz w:val=\"32\"/><w:szCs w:val=\"24\"/>", " today" to lo) + tail)
+    var m = r.xml ?: ""
+    check("size of one word: merged", r.xml != null, r.note)
+    check("size: three runs, texts", runs(m).map { text(it) } == listOf("Hello ", "world", " today"), runs(m).map { text(it) }.toString())
+    check("size: middle run sz=32, szCs untouched, font kept", runs(m)[1].contains("<w:sz w:val=\"32\"/>") && runs(m)[1].contains("<w:szCs w:val=\"24\"/>") && runs(m)[1].contains("Times New Roman"))
+    check("size: schema order", inOrder(m))
+    check("size: other runs untouched (still sz 24)", runs(m)[0].contains("<w:sz w:val=\"24\"/>") && runs(m)[2].contains("<w:sz w:val=\"24\"/>"))
+
+    // 2 colour, 3 highlight (as LibreOffice writes it: shd), 4 all together with bold
+    r = DocxMerge.mergeXml(o, b0, head + p("Hello " to lo, "world" to "<w:color w:val=\"FF0000\"/>$lo<w:shd w:fill=\"FFFF00\" w:val=\"clear\"/>", " today" to lo) + tail)
+    m = r.xml ?: ""
+    check("colour + shading: merged", r.xml != null, r.note)
+    val mid = runs(m).getOrElse(1) { "" }
+    check("colour present", mid.contains("<w:color w:val=\"FF0000\"/>"), mid)
+    check("shading present with fill and val", mid.contains("w:fill=\"FFFF00\"") && mid.contains("w:val=\"clear\""))
+    check("colour+shading: schema order", inOrder(m), mid)
+
+    r = DocxMerge.mergeXml(o, b0, head + p("Hello " to lo, "world" to "<w:b/><w:bCs/><w:color w:val=\"00AA00\"/><w:sz w:val=\"40\"/><w:szCs w:val=\"24\"/>", " today" to lo) + tail)
+    m = r.xml ?: ""
+    check("bold + colour + size: merged, order", r.xml != null && inOrder(m), r.note)
+    check("bold + colour + size: values", runs(m).getOrElse(1) { "" }.let { it.contains("<w:b/>") && it.contains("00AA00") && it.contains("w:val=\"40\"") })
+
+    // 5 removal of a colour that the original has
+    val oC = head + "<w:p w14:paraId=\"A1\"><w:r><w:rPr><w:color w:val=\"00FF00\"/><w:sz w:val=\"24\"/></w:rPr><w:t>Hello world today</w:t></w:r></w:p>" + tail
+    val b0C = head + p("Hello world today" to "<w:color w:val=\"00FF00\"/><w:sz w:val=\"24\"/>") + tail
+    r = DocxMerge.mergeXml(oC, b0C, head + p("Hello " to "<w:color w:val=\"00FF00\"/><w:sz w:val=\"24\"/>", "world" to "<w:sz w:val=\"24\"/>", " today" to "<w:color w:val=\"00FF00\"/><w:sz w:val=\"24\"/>") + tail)
+    m = r.xml ?: ""
+    check("colour removed from one word", r.xml != null && !runs(m)[1].contains("color") && runs(m)[0].contains("00FF00") && runs(m)[2].contains("00FF00"), r.note)
+
+    // 6 typing next to formatted text keeps one run (no split from a different representation)
+    val b0R = head + p("Hello world today" to "<w:color w:val=\"FF0000\"/>$lo") + tail
+    val oR = head + "<w:p w14:paraId=\"A1\"><w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\"/><w:color w:val=\"FF0000\" w:themeColor=\"accent2\"/><w:sz w:val=\"24\"/></w:rPr><w:t>Hello world today</w:t></w:r></w:p>" + tail
+    r = DocxMerge.mergeXml(oR, b0R, head + p("Hello worlds today" to "<w:color w:val=\"FF0000\"/>$lo") + tail)
+    m = r.xml ?: ""
+    check("typing inside a coloured run: one run, theme colour of the original kept", r.xml != null && runs(m).size == 1 && runs(m)[0].contains("themeColor=\"accent2\"") && text(runs(m)[0]) == "Hello worlds today", runs(m).toString())
+
+    // 9 the user changes only bold; the original's colour representation must not be overwritten by LibreOffice's
+    r = DocxMerge.mergeXml(oR, b0R, head + p("Hello " to "<w:color w:val=\"FF0000\"/>$lo", "world" to "<w:b/><w:color w:val=\"FF0000\"/>$lo", " today" to "<w:color w:val=\"FF0000\"/>$lo") + tail)
+    m = r.xml ?: ""
+    check("bold only: runs keep the original colour element", r.xml != null && runs(m).all { it.contains("themeColor=\"accent2\"") } && runs(m)[1].contains("<w:b/>"), runs(m).toString())
+
+    // 7 whole-paragraph size change also changes the paragraph mark's rPr: still merges
+    r = DocxMerge.mergeXml(o, b0, head + p("Hello world today" to "<w:sz w:val=\"32\"/><w:szCs w:val=\"32\"/>", pPr = "<w:pStyle w:val=\"Normal\"/><w:rPr><w:sz w:val=\"32\"/></w:rPr>") + tail)
+    m = r.xml ?: ""
+    check("whole paragraph resized (mark rPr differs): merged", r.xml != null && runs(m).size == 1 && runs(m)[0].contains("w:val=\"32\"") && inOrder(m), r.note)
+
+    // 8 a real paragraph property change is still refused
+    r = DocxMerge.mergeXml(o, b0, head + p("Hello world today" to lo, pPr = "<w:pStyle w:val=\"Normal\"/><w:jc w:val=\"right\"/>") + tail)
+    check("paragraph alignment change: refused", r.xml == null, r.note)
+
+    // 10 an empty paragraph whose mark changed is refused (nothing carries the change)
+    val oE = head + "<w:p w14:paraId=\"A9\"/>" + tail
+    val b0E = head + "<w:p><w:pPr><w:pStyle w:val=\"Normal\"/></w:pPr></w:p>" + tail
+    val b1E = head + "<w:p><w:pPr><w:pStyle w:val=\"Normal\"/><w:rPr><w:sz w:val=\"40\"/></w:rPr></w:pPr></w:p>" + tail
+    r = DocxMerge.mergeXml(oE, b0E, b1E)
+    check("empty paragraph mark formatting: refused", r.xml == null, r.note)
+}

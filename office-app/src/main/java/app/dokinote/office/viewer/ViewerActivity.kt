@@ -42,6 +42,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     private var pendingFile: File? = null
     private lateinit var infoButton: TextView
     private lateinit var toolbar: LinearLayout
+    private lateinit var toolbarBox: LinearLayout
     private lateinit var editBtn: TextView
     private var savedFile: File? = null
 
@@ -125,13 +126,15 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         infoButton.visibility = TextView.GONE
         infoButton.setOnClickListener { showReport() }
         val lp = FrameLayout.LayoutParams(96, 96, Gravity.BOTTOM or Gravity.END)
-        lp.setMargins(0, 0, 24, 170)
+        lp.setMargins(0, 0, 24, 280)
         root.addView(infoButton, lp)
         toolbar = LinearLayout(this)
         toolbar.orientation = LinearLayout.HORIZONTAL
         toolbar.setBackgroundColor(0xEE202124.toInt())
         toolbar.visibility = View.GONE
-        fun bar(label: String, onClick: () -> Unit): TextView {
+        val formatRow = LinearLayout(this)
+        formatRow.orientation = LinearLayout.HORIZONTAL
+        fun bar(label: String, target: LinearLayout = toolbar, onClick: () -> Unit): TextView {
             val t = TextView(this)
             t.text = label
             t.setTextColor(0xFFFFFFFF.toInt())
@@ -139,7 +142,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
             t.gravity = Gravity.CENTER
             t.setPadding(10, 26, 10, 26)
             t.setOnClickListener { onClick() }
-            toolbar.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            target.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             return t
         }
         editBtn = bar("Edit") { toggleEdit() }
@@ -149,7 +152,19 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         bar("Undo") { docView.uno(".uno:Undo") }
         bar("Redo") { docView.uno(".uno:Redo") }
         bar("Save") { saveCopy() }
-        root.addView(toolbar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        // second row: text formatting. LibreOffice does the formatting; DocxMerge carries it into the original file.
+        bar("A-", formatRow) { docView.uno(".uno:Shrink") }
+        bar("A+", formatRow) { docView.uno(".uno:Grow") }
+        bar("Color", formatRow) { pickColor("Text color", TEXT_COLORS) { rgb -> docView.uno(".uno:Color", colorArg("Color", rgb)) } }
+        bar("Mark", formatRow) { pickColor("Highlight", HIGHLIGHT_COLORS) { rgb -> docView.uno(".uno:BackColor", colorArg("BackColor", rgb)) } }
+        toolbarBox = LinearLayout(this)
+        toolbarBox.orientation = LinearLayout.VERTICAL
+        toolbarBox.setBackgroundColor(0xEE202124.toInt())
+        toolbarBox.visibility = View.GONE
+        toolbarBox.addView(formatRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        toolbarBox.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        toolbar.visibility = View.VISIBLE
+        root.addView(toolbarBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         setContentView(root)
         client = EngineClient(applicationContext, this)
         docView.attach(client)
@@ -165,6 +180,33 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         main.removeCallbacksAndMessages(null)
         client.close()
         super.onDestroy()
+    }
+
+    /** JSON argument for a UNO command that takes one colour (RGB as a long; -1 = automatic / none). */
+    private fun colorArg(param: String, rgb: Int) = "{\"$param\":{\"type\":\"long\",\"value\":\"$rgb\"}}"
+
+    /** A grid of colour swatches; calls [onPick] with 0xRRGGBB, or -1 for the "automatic / none" entry. */
+    private fun pickColor(title: String, entries: List<Pair<String, Int>>, onPick: (Int) -> Unit) {
+        val dlg = AlertDialog.Builder(this).setTitle(title).setNegativeButton("Cancel", null).create()
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(24, 16, 24, 8)
+        var row: LinearLayout? = null
+        for ((i, e) in entries.withIndex()) {
+            if (i % 4 == 0) { row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; col.addView(row) }
+            val t = TextView(this)
+            t.contentDescription = e.first
+            t.gravity = Gravity.CENTER
+            t.textSize = 13f
+            t.setTextColor(0xFF000000.toInt())
+            if (e.second == -1) { t.text = e.first; t.setBackgroundColor(0xFFDDDDDD.toInt()) } else t.setBackgroundColor(0xFF000000.toInt() or e.second)
+            val lp = LinearLayout.LayoutParams(0, 120, 1f)
+            lp.setMargins(6, 6, 6, 6)
+            t.setOnClickListener { dlg.dismiss(); onPick(e.second) }
+            row!!.addView(t, lp)
+        }
+        dlg.setView(col)
+        dlg.show()
     }
 
     private val hideStatus = Runnable { status.visibility = TextView.GONE }
@@ -286,8 +328,8 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         val total = (SystemClock.elapsedRealtime() - openStartedAt) / 1000.0
         docView.setDoc(info)
         val isText = info.type == 0
-        toolbar.visibility = if (isText) View.VISIBLE else View.GONE
-        docView.bottomInset = if (isText) 150f else 20f
+        toolbarBox.visibility = if (isText) View.VISIBLE else View.GONE
+        docView.bottomInset = if (isText) 260f else 20f
         openedInfo = info
         openedTotal = total
         openedFromChosen = if (importStartedAt > 0) (SystemClock.elapsedRealtime() - importStartedAt) / 1000.0 else total
@@ -405,6 +447,18 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     }
 
     companion object {
+        private val TEXT_COLORS = listOf(
+            "Automatic" to -1, "Black" to 0x000000, "Dark red" to 0xC00000, "Red" to 0xFF0000, "Orange" to 0xFFC000, "Green" to 0x00B050,
+            "Light blue" to 0x00B0F0, "Blue" to 0x0070C0, "Dark blue" to 0x002060, "Purple" to 0x7030A0, "Gray" to 0x7F7F7F, "White" to 0xFFFFFF,
+        )
+
+        /** The fifteen colours of Word's highlight palette, plus "none". */
+        private val HIGHLIGHT_COLORS = listOf(
+            "No highlight" to -1, "Yellow" to 0xFFFF00, "Bright green" to 0x00FF00, "Turquoise" to 0x00FFFF, "Pink" to 0xFF00FF, "Blue" to 0x0000FF,
+            "Red" to 0xFF0000, "Dark blue" to 0x000080, "Teal" to 0x008080, "Green" to 0x008000, "Violet" to 0x800080, "Dark red" to 0x800000,
+            "Dark yellow" to 0x808000, "Dark gray" to 0x808080, "Light gray" to 0xC0C0C0, "Black" to 0x000000,
+        )
+
         const val OPEN_TIMEOUT_S = 90L
     }
 }

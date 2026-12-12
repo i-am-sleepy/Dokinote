@@ -544,9 +544,26 @@ object DocxMerge {
     // ---------------------------------------------------------------- items
 
     /** One visible unit of a paragraph. b/i/u are tri-state: null = not written, "T"/"F" for b and i, the value for u. */
-    internal class Item(val ch: Char, val run: Element?, val node: Node?, val b: String?, val i: String?, val u: String?) {
-        fun attrs() = listOf(b, i, u)
+    internal class Item(val ch: Char, val run: Element?, val node: Node?, val b: String?, val i: String?, val u: String?, val ext: List<String?> = emptyList()) {
+        /** b, i, u, then the EXT_PROPS (size, complex-script size, colour, highlight, shading) as canonical attribute strings. */
+        fun attrs() = listOf(b, i, u) + ext
     }
+
+    /** Run properties besides b/i/u that the editor can change. Each is kept as its attributes, e.g. "val=FF0000". */
+    private val EXT_PROPS = listOf("sz", "szCs", "color", "highlight", "shd")
+
+    private fun propOf(rPr: Element?, name: String): String? {
+        val e = rPr?.let { child(it, name) } ?: return null
+        val m = java.util.TreeMap<String, String>()
+        val at = e.attributes
+        for (k in 0 until at.length) {
+            val a = at.item(k)
+            if (a.namespaceURI == W) m[a.localName ?: a.nodeName.substringAfter(':')] = a.nodeValue
+        }
+        return m.entries.joinToString(";") { it.key + "=" + it.value }
+    }
+
+    private fun extOf(rPr: Element?): List<String?> = EXT_PROPS.map { propOf(rPr, it) }
 
     private val ALLOWED_PARA_CHILDREN = setOf("pPr", "r", "bookmarkStart", "bookmarkEnd", "proofErr", "hyperlink", "permStart", "permEnd", "commentRangeStart", "commentRangeEnd")
     private val HEAVY_NAMES = setOf("drawing", "pict", "object")
@@ -569,24 +586,25 @@ object DocxMerge {
         fun run(r: Element) {
             val rPr = child(r, "rPr")
             val b = onOff(rPr, "b"); val i = onOff(rPr, "i"); val u = underline(rPr)
+            val ext = extOf(rPr)
             for (c in kids(r)) {
                 if (c.nodeType != Node.ELEMENT_NODE) continue
                 val l = local(c)
                 if (c.namespaceURI == W) { when {
                     l == "rPr" || l == "lastRenderedPageBreak" -> {}
-                    l == "t" -> for (ch in c.textContent) res.add(Item(ch, r, c, b, i, u))
-                    l == "tab" -> res.add(Item('\t', r, c, b, i, u))
+                    l == "t" -> for (ch in c.textContent) res.add(Item(ch, r, c, b, i, u, ext))
+                    l == "tab" -> res.add(Item('\t', r, c, b, i, u, ext))
                     l == "br" -> {
                         val t = (c as Element).getAttributeNS(W, "type")
-                        res.add(Item(if (t == "page" || t == "column") T_PAGEBREAK else '\n', r, c, b, i, u))
+                        res.add(Item(if (t == "page" || t == "column") T_PAGEBREAK else '\n', r, c, b, i, u, ext))
                     }
-                    l == "cr" -> res.add(Item('\n', r, c, b, i, u))
-                    l == "noBreakHyphen" -> res.add(Item('\u2011', r, c, b, i, u))
-                    l == "softHyphen" -> res.add(Item('\u00AD', r, c, b, i, u))
-                    l in HEAVY_NAMES -> res.add(Item(T_DRAWING, r, c, b, i, u))
-                    else -> res.add(Item(T_OTHER, r, c, b, i, u))
-                } } else if (local(c) == "AlternateContent") { res.add(Item(T_DRAWING, r, c, b, i, u)) }
-                else { res.add(Item(T_OTHER, r, c, b, i, u)) }
+                    l == "cr" -> res.add(Item('\n', r, c, b, i, u, ext))
+                    l == "noBreakHyphen" -> res.add(Item('\u2011', r, c, b, i, u, ext))
+                    l == "softHyphen" -> res.add(Item('\u00AD', r, c, b, i, u, ext))
+                    l in HEAVY_NAMES -> res.add(Item(T_DRAWING, r, c, b, i, u, ext))
+                    else -> res.add(Item(T_OTHER, r, c, b, i, u, ext))
+                } } else if (local(c) == "AlternateContent") { res.add(Item(T_DRAWING, r, c, b, i, u, ext)) }
+                else { res.add(Item(T_OTHER, r, c, b, i, u, ext)) }
             }
         }
         for (c in kids(p)) {
@@ -623,6 +641,22 @@ object DocxMerge {
         if (before != null) rPr.insertBefore(e, before) else rPr.appendChild(e)
     }
 
+    /** Sets (or, for null, removes) one of the EXT_PROPS in schema order. [value] is the canonical "name=value;name=value" string. */
+    private fun setRprProp(rPr: Element, name: String, value: String?) {
+        val doc = rPr.ownerDocument
+        child(rPr, name)?.let { rPr.removeChild(it) }
+        if (value == null) return
+        val pre = rPr.prefix ?: "w"
+        val e = doc.createElementNS(W, "$pre:$name")
+        if (value.isNotEmpty()) for (kv in value.split(';')) {
+            val k = kv.substringBefore('='); val v = kv.substringAfter('=', "")
+            e.setAttributeNS(W, "$pre:$k", v)
+        }
+        val myIdx = RPR_ORDER.indexOf(name)
+        val before = kids(rPr).firstOrNull { n -> n.nodeType == Node.ELEMENT_NODE && RPR_ORDER.indexOf(local(n)).let { it > myIdx || it < 0 } }
+        if (before != null) rPr.insertBefore(e, before) else rPr.appendChild(e)
+    }
+
     /** A copy of [run] (attributes and run properties) with no content and the given b/i/u. */
     private fun emptyRunLike(run: Element?, p: Element, attrs: List<String?>, base: List<String?>?): Element {
         val doc = p.ownerDocument
@@ -632,8 +666,10 @@ object DocxMerge {
         val rPr: Element = if (srcRpr != null) srcRpr.cloneNode(true) as Element else doc.createElementNS(W, "$pre:rPr")
         // paragraph-mark only properties must not leak into runs
         for (n in listOf("ins", "del", "moveFrom", "moveTo", "rPrChange")) child(rPr, n)?.let { rPr.removeChild(it) }
-        if (base == null || base != attrs) {
-            setRprChild(rPr, "b", attrs[0]); setRprChild(rPr, "i", attrs[1]); setRprChild(rPr, "u", attrs[2])
+        // only what differs from the original run is written; everything else stays as the original has it
+        for (k in attrs.indices) {
+            if (base != null && k < base.size && base[k] == attrs[k]) continue
+            if (k < 3) setRprChild(rPr, listOf("b", "i", "u")[k], attrs[k]) else setRprProp(rPr, EXT_PROPS[k - 3], attrs[k])
         }
         if (rPr.hasChildNodes()) r.appendChild(rPr)
         return r
@@ -711,16 +747,28 @@ object DocxMerge {
 
     private fun pPrText(p: Element): String = child(p, "pPr")?.let { serialize(it) } ?: ""
 
+    private fun pPrNoMark(p: Element): String {
+        val pPr = child(p, "pPr")?.cloneNode(true) as? Element ?: return ""
+        child(pPr, "rPr")?.let { pPr.removeChild(it) }
+        return serialize(pPr)
+    }
+
+    /** The original item's attributes with only the properties replaced that the user changed between B0 and B1. */
+    private fun merged(orig: List<String?>, b0: List<String?>, b1: List<String?>): List<String?> =
+        List(orig.size) { k -> if (k < b0.size && k < b1.size && b0[k] != b1[k]) b1[k] else orig[k] }
+
     /** Returns the patched original paragraph, or null when it cannot be merged safely. */
     internal fun patchParagraph(orig: String, nsO: String, before: String, ns0: String, after: String, ns1: String): String? {
         if (stripHeavy(before) == stripHeavy(after)) return orig
         val oP = parse(orig, nsO) ?: return null
         val bP = parse(stripHeavy(before), ns0) ?: return null
         val aP = parse(stripHeavy(after), ns1) ?: return null
-        if (pPrText(bP) != pPrText(aP)) return null // paragraph properties changed: not something the editor can do, refuse
         val io = extract(oP) ?: return null
         val ib = extract(bP) ?: return null
         val ia = extract(aP) ?: return null
+        // Paragraph properties changed: refuse. The paragraph mark's own run properties (pPr/rPr) are ignored when the
+        // paragraph has text, because formatting a whole paragraph also touches its mark and the text carries the change.
+        if (pPrText(bP) != pPrText(aP) && (io.isEmpty() || pPrNoMark(bP) != pPrNoMark(aP))) return null
         if (io.size != ib.size || io.indices.any { io[it].ch != ib[it].ch }) return null
         val pairs = charLcs(CharArray(ib.size) { ib[it].ch }, CharArray(ia.size) { ia[it].ch }) ?: return null
         // tokens (objects, fields) must survive unchanged
@@ -732,7 +780,10 @@ object DocxMerge {
         // newAttrs for kept items; inserted items after each original item (index -1 = at the start)
         val newAttrs = Array(io.size) { io[it].attrs() }
         val changed = BooleanArray(io.size)
-        for (x in ib.indices) if (keptB[x] && ib[x].attrs() != ia[matchOf[x]].attrs()) { newAttrs[x] = ia[matchOf[x]].attrs(); changed[x] = true }
+        for (x in ib.indices) if (keptB[x] && ib[x].attrs() != ia[matchOf[x]].attrs()) {
+            val m = merged(io[x].attrs(), ib[x].attrs(), ia[matchOf[x]].attrs())
+            if (m != io[x].attrs()) { newAttrs[x] = m; changed[x] = true }
+        }
         val inserts = HashMap<Int, MutableList<Item>>()
         run {
             var p0 = 0; var p1 = 0
@@ -759,10 +810,10 @@ object DocxMerge {
             val touched = idx.any { !keptB[it] || changed[it] || inserts.containsKey(it) } || (ri == 0 && inserts.containsKey(-1))
             if (!touched) continue
             val entries = ArrayList<Pair<Item?, Char>>(); val attrs = ArrayList<List<String?>>()
-            if (ri == 0) inserts[-1]?.forEach { entries.add(Pair(it, it.ch)); attrs.add(it.attrs()) }
+            if (ri == 0) inserts[-1]?.forEach { entries.add(Pair(it, it.ch)); attrs.add(merged(io[0].attrs(), ib[0].attrs(), it.attrs())) }
             for (k in idx) {
                 if (keptB[k]) { entries.add(Pair(io[k], io[k].ch)); attrs.add(newAttrs[k].toList()) }
-                inserts[k]?.forEach { entries.add(Pair(it, it.ch)); attrs.add(it.attrs()) }
+                inserts[k]?.forEach { entries.add(Pair(it, it.ch)); attrs.add(merged(io[k].attrs(), ib[k].attrs(), it.attrs())) }
             }
             // objects/fields must not be re-created from B1 items (they have no node in the original)
             val first = io[idx.first()]
