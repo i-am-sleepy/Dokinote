@@ -747,6 +747,102 @@ object DocxMerge {
 
     private fun pPrText(p: Element): String = child(p, "pPr")?.let { serialize(it) } ?: ""
 
+    private fun markText(p: Element): String = child(p, "pPr")?.let { pp -> child(pp, "rPr")?.let { serialize(it) } } ?: ""
+
+    private val PPR_ORDER = listOf(
+        "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr", "suppressLineNumbers", "pBdr", "shd", "tabs",
+        "suppressAutoHyphens", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd",
+        "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc", "textDirection", "textAlignment",
+        "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr", "pPrChange",
+    )
+
+    /** Paragraph properties the editor can change and the merge can carry over. */
+    private val PPR_EDITABLE = setOf("jc", "ind", "spacing")
+
+    /** Setting one attribute makes these others of the same element meaningless (character-unit and exclusive variants). */
+    private val COMPANIONS = mapOf(
+        "ind" to mapOf(
+            "left" to listOf("leftChars"), "right" to listOf("rightChars"),
+            "hanging" to listOf("hangingChars", "firstLine", "firstLineChars"), "firstLine" to listOf("firstLineChars", "hanging", "hangingChars"),
+        ),
+        "spacing" to mapOf("before" to listOf("beforeLines", "beforeAutospacing"), "after" to listOf("afterLines", "afterAutospacing")),
+    )
+
+    private class PDelta(val name: String, val before: Map<String, String>?, val after: Map<String, String>?)
+
+    private fun attrMap(e: Element?): Map<String, String>? {
+        if (e == null) return null
+        val m = java.util.TreeMap<String, String>()
+        val at = e.attributes
+        for (k in 0 until at.length) {
+            val a = at.item(k)
+            if (a.namespaceURI == W) m[a.localName ?: a.nodeName.substringAfter(':')] = a.nodeValue
+        }
+        return m
+    }
+
+    /** What changed between B0 and B1 in the paragraph properties (mark run properties excluded); null if something else changed. */
+    private fun pPrDelta(bP: Element, aP: Element): List<PDelta>? {
+        val pb = child(bP, "pPr"); val pa = child(aP, "pPr")
+        val names = LinkedHashSet<String>()
+        for (pp in listOfNotNull(pb, pa)) for (n in kids(pp)) if (n.nodeType == Node.ELEMENT_NODE && local(n) != "rPr") names.add(local(n))
+        val res = ArrayList<PDelta>()
+        for (nm in names) {
+            val eb = pb?.let { child(it, nm) }; val ea = pa?.let { child(it, nm) }
+            if ((eb?.let { serialize(it) }) == (ea?.let { serialize(it) })) continue
+            if (nm == "numPr") {
+                // the list level of an item inside the same list (Increase / Decrease Indent); another list or no list is not carried
+                if (eb == null || ea == null) return null
+                if (attrMap(child(eb, "numId")) != attrMap(child(ea, "numId"))) return null
+                val rest = { e: Element -> kids(e).filter { it.nodeType == Node.ELEMENT_NODE && local(it) != "ilvl" && local(it) != "numId" }.map { serialize(it as Element) } }
+                if (rest(eb) != rest(ea)) return null
+                res.add(PDelta("numPr.ilvl", attrMap(child(eb, "ilvl")), attrMap(child(ea, "ilvl"))))
+                continue
+            }
+            if (nm !in PPR_EDITABLE) return null
+            res.add(PDelta(nm, attrMap(eb), attrMap(ea)))
+        }
+        return res
+    }
+
+    /** Writes only the changed attributes into the original paragraph's pPr, in schema order. */
+    private fun applyDelta(oP: Element, deltas: List<PDelta>) {
+        if (deltas.isEmpty()) return
+        val doc = oP.ownerDocument
+        val pre = oP.prefix ?: "w"
+        var pPr = child(oP, "pPr")
+        if (pPr == null) {
+            pPr = doc.createElementNS(W, "$pre:pPr")
+            oP.insertBefore(pPr, oP.firstChild)
+        }
+        for (d in deltas) {
+            if (d.name == "numPr.ilvl") {
+                val np = child(pPr, "numPr") ?: continue
+                var il = child(np, "ilvl")
+                if (d.after == null) { if (il != null) np.removeChild(il); continue }
+                if (il == null) { il = doc.createElementNS(W, "$pre:ilvl"); np.insertBefore(il, np.firstChild) }
+                for ((k, v) in d.after) il.setAttributeNS(W, "$pre:$k", v)
+                continue
+            }
+            var e = child(pPr, d.name)
+            val after = d.after
+            if (after == null) { if (e != null) pPr.removeChild(e); continue }
+            if (e == null) {
+                e = doc.createElementNS(W, "$pre:${d.name}")
+                val myIdx = PPR_ORDER.indexOf(d.name)
+                val before = kids(pPr).firstOrNull { n -> n.nodeType == Node.ELEMENT_NODE && PPR_ORDER.indexOf(local(n)).let { it > myIdx || it < 0 } }
+                if (before != null) pPr.insertBefore(e, before) else pPr.appendChild(e)
+            }
+            for (k in (d.before?.keys ?: emptySet()) + after.keys) {
+                val bv = d.before?.get(k); val av = after[k]
+                if (bv == av) continue
+                if (av == null) e.removeAttributeNS(W, k) else e.setAttributeNS(W, "$pre:$k", av)
+                for (c in COMPANIONS[d.name]?.get(k) ?: emptyList()) if (av != null) e.removeAttributeNS(W, c)
+            }
+            if (e.attributes.length == 0) pPr.removeChild(e)
+        }
+    }
+
     private fun pPrNoMark(p: Element): String {
         val pPr = child(p, "pPr")?.cloneNode(true) as? Element ?: return ""
         child(pPr, "rPr")?.let { pPr.removeChild(it) }
@@ -766,9 +862,13 @@ object DocxMerge {
         val io = extract(oP) ?: return null
         val ib = extract(bP) ?: return null
         val ia = extract(aP) ?: return null
-        // Paragraph properties changed: refuse. The paragraph mark's own run properties (pPr/rPr) are ignored when the
-        // paragraph has text, because formatting a whole paragraph also touches its mark and the text carries the change.
-        if (pPrText(bP) != pPrText(aP) && (io.isEmpty() || pPrNoMark(bP) != pPrNoMark(aP))) return null
+        // Paragraph properties: alignment, indent and spacing changes are carried into the original paragraph (delta);
+        // any other change is refused. The paragraph mark's own run properties (pPr/rPr) are ignored when the paragraph
+        // has text, because formatting a whole paragraph also touches its mark and the text carries the change.
+        val markDiffers = markText(bP) != markText(aP)
+        if (markDiffers && io.isEmpty()) return null
+        val delta: List<PDelta> = if (pPrNoMark(bP) != pPrNoMark(aP)) (pPrDelta(bP, aP) ?: return null) else emptyList()
+        if (delta.any { it.name == "numPr.ilvl" } && child(oP, "pPr")?.let { child(it, "numPr") } == null) return null
         if (io.size != ib.size || io.indices.any { io[it].ch != ib[it].ch }) return null
         val pairs = charLcs(CharArray(ib.size) { ib[it].ch }, CharArray(ia.size) { ia[it].ch }) ?: return null
         // tokens (objects, fields) must survive unchanged
@@ -793,13 +893,23 @@ object DocxMerge {
                 p0 = x + 1; p1 = y + 1
             }
         }
-        if (changed.none { it } && keptB.all { it } && inserts.isEmpty()) return orig
+        if (changed.none { it } && keptB.all { it } && inserts.isEmpty()) {
+            if (delta.isEmpty()) return orig
+            applyDelta(oP, delta)
+            return serialize(oP)
+        }
         // paragraphs with no items at all: insert a fresh run at the end
         if (io.isEmpty()) {
-            val add = inserts[-1] ?: return orig
+            val add = inserts[-1]
+            if (add == null) {
+                if (delta.isEmpty()) return orig
+                applyDelta(oP, delta)
+                return serialize(oP)
+            }
             val entries = add.map { Pair<Item?, Char>(it, it.ch) }
             val runs = emit(entries, add.map { it.attrs() }, null, oP, null)
             for (r in runs) oP.appendChild(r)
+            applyDelta(oP, delta)
             return serialize(oP)
         }
         // group items per run
@@ -823,6 +933,7 @@ object DocxMerge {
             for (nr in newRuns) parent.insertBefore(nr, r)
             parent.removeChild(r)
         }
+        applyDelta(oP, delta)
         return serialize(oP)
     }
 
