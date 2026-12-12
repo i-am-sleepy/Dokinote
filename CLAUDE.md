@@ -8,6 +8,8 @@ This repo holds two independent tracks, developed in separate chats on separate 
 | `track/office` | Office suite, Writer (.docx) first | `docs/tracks/OFFICE.md` |
 | `main` | shared trunk (docs, CI, module shells) | `docs/DECISIONS.md` |
 
+Two Claudes may work on `track/office` at the same time: also read `docs/tracks/OFFICE_COORDINATION.md` (ownership, hot-spot rules, message board) before touching any office file.
+
 ## Start-up checklist
 1. `git branch --show-current`; read `docs/DECISIONS.md`, then your track file, then `status/<track>.md`.
 2. Work only in your track's folders (listed in the track file). Shared files (root Gradle files, `gradle/libs.versions.toml`, `.github/**`, `README.md`, `docs/DECISIONS.md`, this file) change only when really needed, additively, and say so in your status file. Add dependencies in a block with your track's name in a comment to keep merges easy.
