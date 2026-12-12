@@ -57,7 +57,11 @@ class SelectionData(
             val head = datas.first()
             if (datas.size == 1) return head
             val texts = datas.map { it.text }
-            val text = PageText.joinPages(texts)
+            // Parts of one page (a block between them was left out) are separate paragraphs; parts of consecutive pages run on.
+            val text = PageText.joinPages(texts.indices.fold(ArrayList<Pair<Int, ArrayList<String>>>()) { acc, i ->
+                if (acc.isNotEmpty() && acc.last().first == datas[i].page) acc.last().second.add(texts[i]) else acc.add(datas[i].page to arrayListOf(texts[i]))
+                acc
+            }.map { it.second.filter { t -> t.isNotBlank() }.joinToString("\n\n") })
             val layout = if (datas.any { it.layout.isNotEmpty() } && text == texts.joinToString(" ")) {
                 datas.joinToString("\n") { it.layout.ifEmpty { it.text } }
             } else {
@@ -393,8 +397,14 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     val spans = a.anchor!!.spans
                     val here = spans.map { it.page }.toSet()
                     a.pdfPages.ifEmpty { listOf(spans.first().page) }.filter { it !in here }.mapTo(removes) { PdfMarks.Remove(a.id, it - 1) }
-                    spans.forEachIndexed { i, sp ->
-                        adds.add(PdfMarks.Add(a.id, sp.page - 1, a.mark, Marks.tight(sp.quads), Marks.rgb(a.color), Marks.opacityOf(a), if (i == 0) a.note else ""))
+                    // Parts on one page (a block was left out between them) make one annotation with all their quads: it is named
+                    // after the record and the page.
+                    val quadsByPage = LinkedHashMap<Int, FloatArray>()
+                    for (sp in spans) quadsByPage[sp.page] = (quadsByPage[sp.page] ?: FloatArray(0)) + sp.quads
+                    var firstPage = true
+                    for ((pg, quads) in quadsByPage) {
+                        adds.add(PdfMarks.Add(a.id, pg - 1, a.mark, Marks.tight(quads), Marks.rgb(a.color), Marks.opacityOf(a), if (firstPage) a.note else ""))
+                        firstPage = false
                     }
                 }
                 for (g in gone) {

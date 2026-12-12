@@ -141,6 +141,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     var selecting by remember { mutableStateOf(false) }
     // Where the selected text is on screen (null while a handle is dragged); the menu beside it follows.
     val selBox = remember { mutableStateOf<RectF?>(null) }
+    val dropHint = remember { mutableStateOf(false) }
     val boxShown by remember { derivedStateOf { selBox.value != null } }
     val search = remember { SearchState() }
 
@@ -332,7 +333,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         while (true) {
             val sel = view?.currentSelection()
             val pg = (sel?.page ?: page).coerceIn(0, pages - 1)
-            val key = "$pg|${sel?.start}:${sel?.end}|${System.identityHashCode(notes.extracts)}|${System.identityHashCode(notes.lists)}|${notes.docId}"
+            val key = "$pg|${sel?.start}:${sel?.end}|${sel?.rest?.size}|${sel?.text?.hashCode()}|${System.identityHashCode(notes.extracts)}|${System.identityHashCode(notes.lists)}|${notes.docId}"
             if (key != last) {
                 val marks = notes.extracts.flatMap { a -> a.anchor!!.spans.filter { it.page - 1 == pg }.map { sp -> a to sp } }.map { (a, sp) ->
                     // A mark inside an extract has no block of its own: it points at the block of that extract.
@@ -369,7 +370,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
     }
 
-    // Marks from the menu beside a selection: saved like a brush stroke (same colours, same note), shown dotted until saved.
+    // Marks from the menu beside a selection: saved like a brush stroke (same colours, same note).
     fun markSelection(kind: BrushKind) {
         val type = kind.markType ?: return
         val data = view?.currentSelection() ?: return
@@ -383,7 +384,6 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         }
         val wanted = if (brush.on) brush.target else notes.lastTopic
         val target = wanted.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
-        view?.markPending(data)
         splashes.trySend(Splash(data, kind, 0, 0, false, false, false, target, type, brush.colorFor(type), brush.opacityFor(type)))
         view?.clearSelection()
     }
@@ -493,8 +493,15 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                     }
                     v.onTap = { point, x, y, hits -> tapped(v, point, x, y, hits) }
                     v.onSelectionChanged = { selecting = it }
-                    v.onSelectionBox = { selBox.value = it }
-                    v.onBrush = { data -> splashes.trySend(brush.splash(data)) }
+                    v.onSelectionBox = {
+                        selBox.value = it
+                        dropHint.value = it != null && v.canDropBlocks()
+                    }
+                    v.onBrush = { data ->
+                        val splash = brush.splash(data)
+                        if (splash.mark.isNotEmpty()) v.hush(data)
+                        splashes.trySend(splash)
+                    }
                     v.scrollMode = prefs.scrollMode
                     v.setDocument(session, DocPosition(model.page, model.offset))
                     view = v
@@ -510,6 +517,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 v.setReadingInsets(topHeight, bottomHeight)
                 v.scrollMode = prefs.scrollMode
                 v.setHighlights(grouped, search.active)
+                v.extractMark = prefs.extractMark
                 v.setExtractions(marks, markIds, quiet)
                 v.setMarkup(markup)
                 v.onMarkResize = { id, sel -> resizeMark(id, sel) }
@@ -618,6 +626,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                 onParagraph = { view?.selectParagraph() },
                 onPage = { view?.selectWholePage() },
                 onMark = { markSelection(it) },
+                dropHint = dropHint,
             )
         }
 
@@ -660,7 +669,7 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                         passageIds = emptyList()
                     }
                 },
-                onDelete = { deletingPassage = it },
+                onDelete = { a -> if (prefs.confirmDelete) deletingPassage = a else scope.launch { report(notes.delete(a.id)) } },
                 onClose = { passageIds = emptyList() },
             )
         }

@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -174,18 +175,23 @@ internal fun ExtractDialogs(
     onEdit: (id: String, role: String?, note: String?, level: Int?) -> Unit,
     onRename: (listId: String, title: String) -> Unit,
     onDeleteBlock: (topicId: String, blockId: String) -> Unit,
+    /** False when the user switched the question off (Settings): one text is then deleted at once. */
+    askFirst: Boolean = true,
 ) {
     when (val c = dialogs.confirm) {
         null -> Unit
-        is Confirm.One -> ConfirmDialog(
+        is Confirm.One -> if (askFirst) ConfirmDialog(
             "Delete this extract?", c.a.anchor?.quote?.exact.orEmpty(),
             onDismiss = { dialogs.confirm = null }, onYes = { dialogs.confirm = null; onDelete(c.a) },
-        )
+        ) else LaunchedEffect(c) {
+            dialogs.confirm = null
+            onDelete(c.a)
+        }
         is Confirm.Whole -> ConfirmDialog(
             "Delete this ${groupLabel(c.list).lowercase()} and its ${c.list.items.size} texts?", c.list.title,
             onDismiss = { dialogs.confirm = null }, onYes = { dialogs.confirm = null; onDelete(c.list) },
         )
-        is Confirm.Block -> ConfirmDialog(
+        is Confirm.Block -> if (askFirst) ConfirmDialog(
             when {
                 c.other.isNotEmpty() -> "Delete this text from ${c.other}?"
                 c.marks == 1 -> "Delete this and the mark on it?"
@@ -194,7 +200,10 @@ internal fun ExtractDialogs(
             },
             c.text,
             onDismiss = { dialogs.confirm = null }, onYes = { dialogs.confirm = null; onDeleteBlock(c.topic, c.id) },
-        )
+        ) else LaunchedEffect(c) {
+            dialogs.confirm = null
+            onDeleteBlock(c.topic, c.id)
+        }
         Confirm.All -> ConfirmDialog(
             "Delete all $total extracts of this PDF?", "",
             onDismiss = { dialogs.confirm = null }, onYes = { dialogs.confirm = null; onClear() },

@@ -464,6 +464,7 @@ fun FailedPane(name: String, message: String, onBack: () -> Unit) = Pane(onBack)
 fun SelectionPopup(
     box: State<RectF?>, topInset: Int, bottomInset: Int, canExtract: Boolean,
     onCopy: () -> Unit, onExtract: () -> Unit, onParagraph: () -> Unit, onPage: () -> Unit, onMark: (BrushKind) -> Unit,
+    dropHint: State<Boolean> = mutableStateOf(false),
 ) {
     val density = LocalDensity.current
     val gap = with(density) { 10.dp.roundToPx() }
@@ -489,6 +490,14 @@ fun SelectionPopup(
                             val icon = k.icon ?: continue
                             RibbonButton(k.label, { onMark(k) }, enabled = canExtract) { Icon(icon, null) }
                         }
+                    }
+                    if (dropHint.value) {
+                        Text(
+                            "Tap a paragraph to leave it out, or back in",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
                     }
                 }
             }

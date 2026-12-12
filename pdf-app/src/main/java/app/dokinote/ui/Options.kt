@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -17,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.dokinote.data.ExtractMark
 import app.dokinote.data.PageTheme
 import app.dokinote.data.Prefs
 import app.dokinote.data.ScrollMode
@@ -42,6 +44,27 @@ fun <T> Choice(label: String, options: List<Pair<T, String>>, selected: T, onSel
                     onClick = { onSelect(value) },
                     shape = SegmentedButtonDefaults.itemShape(i, options.size),
                 ) { Text(text, maxLines = 1) }
+            }
+        }
+    }
+}
+
+/** A labelled single choice listed one per line, for options too long for [Choice]. */
+@Composable
+fun <T> ChoiceList(label: String, options: List<Triple<T, String, String>>, selected: T, onSelect: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(label, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
+        for ((value, title, detail) in options) {
+            Row(
+                Modifier.fillMaxWidth().clickable { onSelect(value) }.padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RadioButton(selected = value == selected, onClick = { onSelect(value) })
+                Column {
+                    Text(title, style = MaterialTheme.typography.bodyMedium)
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
@@ -77,8 +100,24 @@ fun ViewerOptions(prefs: Prefs) {
         prefs.pageTheme,
     ) { prefs.pageTheme = it }
     SwitchRow("Keep screen on", "While a document is open", prefs.keepScreenOn) { prefs.keepScreenOn = it }
-    SwitchRow("Mark extracted text", "Dotted underline under text already extracted to notes", prefs.showMarks) {
+    SwitchRow("Mark extracted text", "Shows which text on the page is already extracted to notes", prefs.showMarks) {
         prefs.showMarks = it
+    }
+    if (prefs.showMarks) {
+        ChoiceList(
+            "Extracted text looks like",
+            listOf(
+                Triple(ExtractMark.WASH, "Faint wash", "A pale tint behind the text"),
+                Triple(ExtractMark.BAR, "Margin bar", "A thin line in the margin beside it"),
+                Triple(ExtractMark.CORNERS, "Corner marks", "Small brackets where it starts and ends"),
+                Triple(ExtractMark.BAR_CORNERS, "Bar and corners", "Both of those"),
+                Triple(ExtractMark.DOTS, "Dotted line", "Dots under the text"),
+            ),
+            prefs.extractMark,
+        ) { prefs.extractMark = it }
+    }
+    SwitchRow("Ask before deleting a text", "Off: deleting one extract or note row happens at once. Deleting a whole list or all extracts still asks", prefs.confirmDelete) {
+        prefs.confirmDelete = it
     }
     SwitchRow("Split printed lists into items", "On: extracting a numbered or bulleted list as a list makes one item per printed item, nested as printed", prefs.splitLists) {
         prefs.splitLists = it

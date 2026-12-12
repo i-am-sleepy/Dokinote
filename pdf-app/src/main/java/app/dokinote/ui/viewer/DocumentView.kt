@@ -11,6 +11,7 @@ import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.CornerPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -29,6 +30,7 @@ import app.dokinote.annot.Marks
 import app.dokinote.annot.PageText
 import app.dokinote.annot.Span
 import app.dokinote.annot.TextSpan
+import app.dokinote.data.ExtractMark
 import app.dokinote.data.PageTheme
 import app.dokinote.data.SelectionData
 import app.dokinote.data.SelectionPart
@@ -128,18 +130,46 @@ class DocumentView(context: Context) : View(context) {
     private val hitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFD600 }
     private val activeHitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x80FF6D00.toInt() }
     private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x553F8CFF }
+    private val droppedFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1AFF5A5A }
+    private val droppedLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xB3E04646.toInt()
+        strokeWidth = 1.5f * density
+        pathEffect = android.graphics.DashPathEffect(floatArrayOf(5f * density, 4f * density), 0f)
+    }
     private val markFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val markLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    /** Extracted passages: a grey dotted underline (not a highlight; highlights are real annotations). */
+    /** Extracted passages (not highlights; highlights are real annotations): dots, a faint wash, a margin bar or corner brackets. */
     private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = 0xE6808080.toInt()
         strokeCap = Paint.Cap.ROUND
     }
+    private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0x2E7092CC
+        pathEffect = CornerPathEffect(3f * density)
+    }
+    private val signPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xD97092CC.toInt()
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val washPath = Path()
+    private val cornerPath = Path()
+
+    /** How passages already extracted to the notes are marked (see [ExtractMark]). */
+    var extractMark: ExtractMark = ExtractMark.WASH
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
     /** Where the dots of a passage go (see [PageText.underlinesOf]), worked out once its page's text is loaded. */
     private val dotLines = IdentityHashMap<FloatArray, FloatArray>()
     private val dotLoading = HashSet<Int>()
@@ -555,12 +585,13 @@ class DocumentView(context: Context) : View(context) {
         val dottedIds = markIds[f.page]
         dotted?.forEachIndexed { i, q ->
             if (dottedIds?.getOrNull(i) in quiet) return@forEachIndexed // a mark is its own sign
-            drawDots(canvas, q, f)
+            drawExtract(canvas, q, f)
         }
         for (data in pending) {
+            if (data in hushed) continue
             for (p in data.pieces()) {
                 if (p.page != f.page) continue
-                drawDots(canvas, p.quads, f)
+                drawExtract(canvas, p.quads, f)
             }
         }
         for (fl in flashing) {
@@ -585,6 +616,13 @@ class DocumentView(context: Context) : View(context) {
                 if (pc.page != f.page) continue
                 quadPath(pc.quads, f)
                 canvas.drawPath(path, selPaint)
+            }
+            // A block that was tapped out stays visible as a dashed frame, so that a tap puts it back.
+            for (b in s.droppedBoxes(f.page)) {
+                val pad = 2f * density
+                rect.set(f.left + b[0] * f.width - pad, f.top + b[1] * f.height - pad, f.left + b[2] * f.width + pad, f.top + b[3] * f.height + pad)
+                canvas.drawRoundRect(rect, 3f * density, 3f * density, droppedFill)
+                canvas.drawRoundRect(rect, 3f * density, 3f * density, droppedLine)
             }
         }
     }
@@ -666,40 +704,99 @@ class DocumentView(context: Context) : View(context) {
         }
     }
 
-    /** The dotted mark under the passage [quads] covers: just below the baseline, the dots growing with the text. */
-    private fun drawDots(canvas: Canvas, quads: FloatArray, f: Frame) {
-        var lines = dotLines[quads]
-        if (lines == null) {
+    /**
+     * The mark of an extracted passage ([quads] are its lines): looks and places follow [extractMark]; the geometry comes
+     * from the baseline of the text (see [PageText.underlinesOf]), so it is right in fonts whose character boxes are tall.
+     */
+    private fun drawExtract(canvas: Canvas, quads: FloatArray, f: Frame) {
+        var found = dotLines[quads]
+        if (found == null) {
             val text = texts[f.page]
-            if (text == null) { // they appear a moment later, in the right place
+            if (text == null) { // the mark appears a moment later, in the right place
                 if (dotLoading.add(f.page)) withText(f.page) {
                     dotLoading.remove(f.page)
                     invalidate()
                 }
                 return
             }
-            lines = text.underlinesOf(quads)
-            dotLines[quads] = lines
+            found = text.underlinesOf(quads)
+            dotLines[quads] = found
         }
-        var k = 0
-        while (k + 4 < lines.size) {
-            val x1 = f.left + lines[k] * f.width
-            val y1 = f.top + lines[k + 1] * f.height
-            val x2 = f.left + lines[k + 2] * f.width
-            val y2 = f.top + lines[k + 3] * f.height
-            val em = lines[k + 4] * f.height
-            val size = (0.22f * em).coerceIn(2f * density, 3.4f * density).coerceAtMost(0.3f * em).coerceAtLeast(1.5f * density)
-            val length = hypot(x2 - x1, y2 - y1)
-            val count = (length / (2.1f * size)).toInt() + 1
-            if (dots.size < count * 2) dots = FloatArray(count * 2)
-            for (i in 0 until count) {
-                val t = if (length > 0f) i * 2.1f * size / length else 0f
-                dots[i * 2] = x1 + (x2 - x1) * t
-                dots[i * 2 + 1] = y1 + (y2 - y1) * t
+        val lines: FloatArray = found
+        val n = lines.size / 5
+        if (n == 0) return
+        val style = extractMark
+        // each line as x1, y1, x2, y2 (its underline end points on screen) and em (font size on screen)
+        fun x1(i: Int) = f.left + lines[i * 5] * f.width
+        fun y1(i: Int) = f.top + lines[i * 5 + 1] * f.height
+        fun x2(i: Int) = f.left + lines[i * 5 + 2] * f.width
+        fun y2(i: Int) = f.top + lines[i * 5 + 3] * f.height
+        fun em(i: Int) = lines[i * 5 + 4] * f.height
+        val up = 1.15f // from the underline up to the tops of the capitals, in font sizes
+        when (style) {
+            ExtractMark.DOTS -> for (i in 0 until n) {
+                val size = (0.22f * em(i)).coerceIn(2f * density, 3.4f * density).coerceAtMost(0.3f * em(i)).coerceAtLeast(1.5f * density)
+                val length = hypot(x2(i) - x1(i), y2(i) - y1(i))
+                val count = (length / (2.1f * size)).toInt() + 1
+                if (dots.size < count * 2) dots = FloatArray(count * 2)
+                for (d in 0 until count) {
+                    val t = if (length > 0f) d * 2.1f * size / length else 0f
+                    dots[d * 2] = x1(i) + (x2(i) - x1(i)) * t
+                    dots[d * 2 + 1] = y1(i) + (y2(i) - y1(i)) * t
+                }
+                markPaint.strokeWidth = size
+                canvas.drawPoints(dots, 0, count * 2, markPaint)
             }
-            markPaint.strokeWidth = size
-            canvas.drawPoints(dots, 0, count * 2, markPaint)
-            k += 5
+            ExtractMark.WASH -> {
+                washPath.rewind()
+                for (i in 0 until n) {
+                    val pad = 0.12f * em(i)
+                    val rise = up * em(i)
+                    washPath.moveTo(x1(i) - pad, y1(i) - rise)
+                    washPath.lineTo(x2(i) + pad, y2(i) - rise)
+                    washPath.lineTo(x2(i) + pad, y2(i))
+                    washPath.lineTo(x1(i) - pad, y1(i))
+                    washPath.close()
+                }
+                washPaint.color = if (pageTheme == PageTheme.NIGHT) 0x477092CC else 0x2E7092CC
+                canvas.drawPath(washPath, washPaint) // one fill: where lines touch the tint does not double
+            }
+            ExtractMark.BAR, ExtractMark.BAR_CORNERS, ExtractMark.CORNERS -> {
+                if (style != ExtractMark.CORNERS) {
+                    // one bar for each run of lines that go down the page; a new column starts another
+                    var from = 0
+                    while (from < n) {
+                        var to = from
+                        var left = x1(from)
+                        while (to + 1 < n && y1(to + 1) > y1(to) - 0.5f * em(to)) {
+                            to++
+                            left = min(left, x1(to))
+                        }
+                        val gap = max(0.5f * em(from), 5f * density)
+                        signPaint.strokeWidth = 2.5f * density
+                        canvas.drawLine(left - gap, y1(from) - up * em(from), left - gap, y2(to), signPaint)
+                        from = to + 1
+                    }
+                }
+                if (style != ExtractMark.BAR) {
+                    val arm = max(0.5f * em(0), 5f * density)
+                    val last = n - 1
+                    val armEnd = max(0.5f * em(last), 5f * density)
+                    cornerPath.rewind()
+                    val sx = x1(0) - 0.12f * em(0)
+                    val sy = y1(0) - up * em(0)
+                    cornerPath.moveTo(sx + arm, sy)
+                    cornerPath.lineTo(sx, sy)
+                    cornerPath.lineTo(sx, sy + arm)
+                    val ex = x2(last) + 0.12f * em(last)
+                    val ey = y2(last)
+                    cornerPath.moveTo(ex - armEnd, ey)
+                    cornerPath.lineTo(ex, ey)
+                    cornerPath.lineTo(ex, ey - armEnd)
+                    signPaint.strokeWidth = 1.8f * density
+                    canvas.drawPath(cornerPath, signPaint)
+                }
+            }
         }
     }
 
@@ -991,12 +1088,31 @@ class DocumentView(context: Context) : View(context) {
     private fun tap(x: Float, y: Float) {
         if (stoppedFling || width == 0) return
         if (sel != null && !editing) {
-            clearSelection()
+            if (!dropTap(x, y)) clearSelection()
             return
         }
         val f = frameAt(x, y)
         val point = f?.let { PagePoint(it.page, (x - it.left) / it.width, (y - it.top) / it.height) }
         onTap(point, x / width, y / height, if (f == null) emptyList() else marksAt(f, x, y))
+    }
+
+    /**
+     * A tap on text while a selection is up: when it lands on a block of the selection (and the selection has more than one),
+     * that block is left out of it, or put back if it was left out. True when that happened; otherwise the tap just closes the
+     * selection.
+     */
+    private fun dropTap(x: Float, y: Float): Boolean {
+        val s = sel ?: return false
+        val f = frameAt(x, y) ?: return false
+        val t = s.seenText(f.page) ?: texts[f.page] ?: return false
+        val slack = 12f * density
+        val i = t.charNear((x - f.left) / f.width, (y - f.top) / f.height, slack / f.width, slack / f.height)
+        if (i < 0) return false
+        val id = t.blockIdAt(i)
+        if (id < 0 || !s.toggle(f.page, id)) return false
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        invalidate()
+        return true
     }
 
     /** Ids of the extracted passages within a fingertip of (x, y), nearest first (at most 3). */
@@ -1196,6 +1312,9 @@ class DocumentView(context: Context) : View(context) {
         var quads = FloatArray(0)
         var more: List<Piece> = emptyList()
         private var seen = HashMap<Int, PageText>()
+        /** Blocks the user tapped out of the selection: (page, block id as in [PageText.lineBlock]). */
+        val dropped = HashSet<Pair<Int, Int>>()
+        private var kept: List<Piece>? = null
         private var from = 0
         private var toPage = page
         private var to = 0
@@ -1212,6 +1331,7 @@ class DocumentView(context: Context) : View(context) {
         /** Makes the selection run on over [rest] (the pieces after the first page's, each from its page's text). */
         fun continueOver(rest: List<Piece>) {
             more = rest
+            kept = null
             rest.forEach { seen[it.page] = it.text }
             toPage = rest.lastOrNull()?.page ?: page
             to = rest.lastOrNull()?.end ?: end
@@ -1221,10 +1341,80 @@ class DocumentView(context: Context) : View(context) {
         /** Takes over the page texts [other] has loaded. */
         fun adopt(other: Sel) {
             seen.putAll(other.seen)
+            dropped.addAll(other.dropped)
         }
 
-        /** All the pieces in reading order. */
-        fun pieces(): List<Piece> = if (more.isEmpty()) listOf(first) else listOf(first) + more
+        /** The whole extent, in reading order, with the blocks that were tapped out still in it. */
+        fun extent(): List<Piece> = if (more.isEmpty()) listOf(first) else listOf(first) + more
+
+        /**
+         * What is selected, in reading order: [extent] without the blocks tapped out (a block in the middle splits its page's
+         * part in two). When every block was tapped out, the whole extent (something must stay selected).
+         */
+        fun pieces(): List<Piece> {
+            val all = extent()
+            if (dropped.isEmpty()) return all
+            kept?.let { return it }
+            val out = ArrayList<Piece>()
+            for (pc in all) {
+                val ids = dropped.filter { it.first == pc.page }.mapTo(HashSet()) { it.second }
+                if (ids.isEmpty()) out.add(pc) else pc.text.without(TextSpan(pc.start, pc.end), ids).mapTo(out) { Piece(pc.page, pc.text, it.start, it.end) }
+            }
+            return out.ifEmpty { all }.also { kept = it }
+        }
+
+        /** Every block of the extent (page, id), in reading order, dropped ones too. */
+        private fun blocks(): List<Pair<Int, Int>> =
+            extent().flatMap { pc -> pc.text.blocksOf(TextSpan(pc.start, pc.end)).map { pc.page to it.first } }
+
+        /** True when more than one block is selected, so that one can be left out (the last one cannot). */
+        fun canDrop(): Boolean = blocks().size - dropped.size >= 2 || dropped.isNotEmpty()
+
+        /**
+         * A tap on the block [id] of [pg]: leaves it out of the selection, or puts it back. False when the block is not part
+         * of the selection or is the only one left in it.
+         */
+        fun toggle(pg: Int, id: Int): Boolean {
+            val key = pg to id
+            val all = blocks()
+            if (key !in all) return false
+            if (key in dropped) {
+                dropped.remove(key)
+            } else {
+                if (all.count { it !in dropped } < 2) return false
+                dropped.add(key)
+            }
+            kept = null
+            invalidate()
+            return true
+        }
+
+        fun clearDropped() {
+            if (dropped.isEmpty()) return
+            dropped.clear()
+            kept = null
+        }
+
+        /** Screen-independent boxes (page-normalised l, t, r, b) of the blocks tapped out on [pg]. */
+        fun droppedBoxes(pg: Int): List<FloatArray> {
+            if (dropped.isEmpty()) return emptyList()
+            val out = ArrayList<FloatArray>()
+            for (pc in extent()) {
+                if (pc.page != pg) continue
+                for ((id, part) in pc.text.blocksOf(TextSpan(pc.start, pc.end))) {
+                    if ((pg to id) !in dropped) continue
+                    val q = pc.text.quadsOf(part)
+                    var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
+                    var k = 0
+                    while (k + 1 < q.size) {
+                        l = min(l, q[k]); r = max(r, q[k]); t = min(t, q[k + 1]); b = max(b, q[k + 1])
+                        k += 2
+                    }
+                    if (l <= r) out.add(floatArrayOf(l, t, r, b))
+                }
+            }
+            return out
+        }
 
         val lastPage: Int get() = more.lastOrNull()?.page ?: page
         val lastEnd: Int get() = more.lastOrNull()?.end ?: end
@@ -1282,9 +1472,13 @@ class DocumentView(context: Context) : View(context) {
         }
 
         private fun refresh() {
+            kept = null
             quads = text.quadsOf(TextSpan(start, end))
         }
     }
+
+    /** True while a selection is up that has several blocks (or has some tapped out): a tap on one leaves it out or puts it back. */
+    fun canDropBlocks(): Boolean = sel?.takeIf { !editing }?.canDrop() == true
 
     /** Called when a selection appears (true) or goes away (false). */
     var onSelectionChanged: (Boolean) -> Unit = {}
@@ -1382,6 +1576,11 @@ class DocumentView(context: Context) : View(context) {
         if (brushing || (sel != null && !editing) || press != Press.NONE || spans.isEmpty()) return
         val cur = sel
         if (!force && editing && editId == id && cur != null && coversSame(cur, spans)) return
+        // A passage with blocks left out has several parts on one page: its ends cannot be dragged (the parts would run together).
+        if (spans.map { it.page }.distinct().size != spans.size) {
+            if (editing) endMarkEdit()
+            return
+        }
         val first = spans.first()
         withTexts(spans.map { it.page - 1 }) { got ->
             if (brushing || (sel != null && !editing) || press != Press.NONE) return@withTexts
@@ -1520,6 +1719,7 @@ class DocumentView(context: Context) : View(context) {
     private var brushX = 0f
     private var brushY = 0f
     private val pending = ArrayList<SelectionData>()
+    private val hushed = HashSet<SelectionData>()
     private val warming = HashSet<Int>()
 
     /** Loads the text of the pages on screen, so a stroke can begin on the very first touch. */
@@ -1532,14 +1732,19 @@ class DocumentView(context: Context) : View(context) {
 
     /** Drops the provisional mark of a painted selection once its extract is saved. */
     fun brushDone(data: SelectionData) {
+        hushed.remove(data)
         if (pending.remove(data)) invalidate()
     }
 
-    /** Shows [data] as a provisional mark until [brushDone]: a selection was marked from the menu beside it. */
-    fun markPending(data: SelectionData) {
-        pending.add(data)
+    /**
+     * A painted selection that is an annotation (highlight, underline...) draws itself as soon as it is saved, so the
+     * extract marker must not show under it for the moment in between.
+     */
+    fun hush(data: SelectionData) {
+        hushed.add(data)
         invalidate()
     }
+
 
     private fun handleBrush(e: MotionEvent): Boolean {
         if (!brushing || brushReplay) return false
@@ -1833,11 +2038,13 @@ class DocumentView(context: Context) : View(context) {
 
     fun selectParagraph() {
         val s = sel ?: return
+        s.clearDropped()
         s.text.blockAt(s.start)?.let { s.set(it.start, it.end) }
     }
 
     fun selectWholePage() {
         val s = sel ?: return
+        s.clearDropped()
         s.text.all()?.let { s.set(it.start, it.end) }
     }
 

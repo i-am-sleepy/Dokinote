@@ -11,6 +11,8 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 enum class ScrollMode { CONTINUOUS, PAGED }
 enum class PageTheme { WHITE, SEPIA, NIGHT }
 enum class SortKey { DATE, NAME, SIZE }
+/** How passages already extracted to the notes are marked on the page. */
+enum class ExtractMark { WASH, BAR, CORNERS, BAR_CORNERS, DOTS }
 
 /** All settings. Every property is Compose state and is saved on write. */
 class Prefs(context: Context) {
@@ -59,8 +61,12 @@ class Prefs(context: Context) {
     // Notes (annotation track): the Obsidian vault folder; empty = not chosen yet.
     /** Dotted underline under passages already extracted to the notes. */
     var showMarks: Boolean by bool("showMarks", true)
+    /** The look of that mark: a faint wash behind the text (default), a bar in the margin, corner brackets, both, or dots. */
+    var extractMark: ExtractMark by choice("extractMark", ExtractMark.WASH) { ExtractMark.valueOf(it) }
     /** Strikethrough marks also get a ~~block~~ in the note (off: they live in the PDF and the vault only). */
     var strikeInNotes: Boolean by bool("strikeInNotes", false)
+    /** Ask before deleting a single text (an extract or a row of a note). Whole lists and "delete all" always ask. */
+    var confirmDelete: Boolean by bool("confirmDelete", true)
     /** A list as printed ("1. … 2. …", bullets) extracted as a list becomes one item per printed item. */
     var splitLists: Boolean by bool("splitLists", true)
     /** Colour and strength the annotate brushes were last used with, per mark type (see [Marks]). */

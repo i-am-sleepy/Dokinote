@@ -472,12 +472,16 @@ fun NotePanel(
             }
         }
     }
-    ExtractDialogs(notes, dialogs, all.size, onDelete, onClear, onEdit, onRename) { topic, id ->
-        scope.launch {
-            notes.deleteBlock(topic, id).onFailure { e -> onMessage("Could not delete: ${e.message}") }
-            reload()
-        }
-    }
+    ExtractDialogs(
+        notes, dialogs, all.size, onDelete, onClear, onEdit, onRename,
+        onDeleteBlock = { topic, id ->
+            scope.launch {
+                notes.deleteBlock(topic, id).onFailure { e -> onMessage("Could not delete: ${e.message}") }
+                reload()
+            }
+        },
+        askFirst = prefs.confirmDelete,
+    )
 }
 
 @Composable

@@ -181,6 +181,47 @@ class PageText internal constructor(
         return TextSpan(lineStart[first], lineEnd[last])
     }
 
+    /** The id of the text block that holds [index] (as in [lineBlock]), or -1. */
+    fun blockIdAt(index: Int): Int {
+        val line = lineOf(index)
+        return if (line < 0) -1 else lineBlock[line]
+    }
+
+    /**
+     * The text blocks [span] touches, in reading order: each block's id and the part of it inside [span] (surrounding blanks
+     * trimmed).
+     */
+    fun blocksOf(span: TextSpan): List<Pair<Int, TextSpan>> {
+        val out = ArrayList<Pair<Int, TextSpan>>()
+        forEachSegment(span) { ln, s, e ->
+            val id = lineBlock[ln]
+            val last = out.lastOrNull()
+            if (last != null && last.first == id) out[out.size - 1] = id to TextSpan(last.second.start, e) else out.add(id to TextSpan(s, e))
+        }
+        return out
+    }
+
+    /**
+     * [span] with the blocks whose ids are in [dropped] taken out: what is left, in reading order, as spans (neighbouring
+     * blocks that are kept stay one span; a dropped block between two kept ones splits them). [span] itself when nothing
+     * is dropped.
+     */
+    fun without(span: TextSpan, dropped: Set<Int>): List<TextSpan> {
+        if (dropped.isEmpty()) return listOf(span)
+        val out = ArrayList<TextSpan>()
+        var open: TextSpan? = null
+        for ((id, part) in blocksOf(span)) {
+            if (id in dropped) {
+                open?.let { out.add(it) }
+                open = null
+            } else {
+                open = if (open == null) part else TextSpan(open.start, part.end)
+            }
+        }
+        open?.let { out.add(it) }
+        return out
+    }
+
     /** All the text of the page. */
     fun all(): TextSpan? = if (hasText) TextSpan(lineStart[0], lineEnd[lineCount - 1]) else null
 
