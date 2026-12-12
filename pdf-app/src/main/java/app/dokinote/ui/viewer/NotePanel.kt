@@ -73,7 +73,7 @@ private class Sync {
  * picked up near its top or bottom, and the list must not start moving under them. An edge only counts once the finger has
  * travelled [arm] pixels towards it.
  */
-private class EdgeScroll(private val arm: Float) {
+internal class EdgeScroll(private val arm: Float) {
     private var lowest = 0f // furthest down and up the finger has been, as distances from where the drag began
     private var highest = 0f
     private var up = false

@@ -22,8 +22,11 @@ import com.artifex.mupdf.fitz.Context as MuContext
 
 class PasswordRequired : Exception("Password required")
 
-/** [y] is the target position inside the page, 0 (top) .. 1. [page] is -1 when it cannot be resolved. */
-data class OutlineItem(val title: String, val page: Int, val y: Float, val level: Int)
+/**
+ * [y] is the target position inside the page, 0 (top) .. 1. [page] is -1 when it cannot be resolved. [num] is the entry's
+ * object number in a PDF file (0 when unknown); it lets an edited outline reuse the entry's destination.
+ */
+data class OutlineItem(val title: String, val page: Int, val y: Float, val level: Int, val num: Int = 0)
 
 /** Link area in page-normalised coordinates (0..1, origin top-left). Either [uri] (external) or [page] is set. */
 class PageLink(
@@ -142,20 +145,7 @@ class DocSession private constructor(
         }
     }
 
-    suspend fun outline(): List<OutlineItem> = query { d ->
-        val res = ArrayList<OutlineItem>()
-        fun walk(items: Array<Outline>, level: Int) {
-            for (o in items) {
-                val t = resolve(d, o.uri)
-                res.add(OutlineItem(o.title ?: "", t.page, t.y, level))
-                val down = o.down
-                if (down != null && level < 12) walk(down, level + 1)
-            }
-        }
-        val top: Array<Outline>? = d.loadOutline()
-        if (top != null) walk(top, 0)
-        res
-    }
+    suspend fun outline(): List<OutlineItem> = query { d -> OutlineReader.read(d) }
 
     suspend fun links(page: Int): List<PageLink> = query { d ->
         val p = d.loadPage(page)

@@ -1,6 +1,7 @@
 package app.dokinote
 
 import android.app.Application
+import app.dokinote.annot.OutlineRow
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -47,6 +48,16 @@ class ViewerModel(val ref: DocRef) {
     var stored: DocRef? = null
     var generation = 0
     var closed = false
+
+    /** The outline as the reader has it (edits included); null until the outline screen first reads it. */
+    var outlineRows by mutableStateOf<List<OutlineRow>?>(null)
+    /** False when the file's outline cannot be edited in place (for example an entry could not be found again in the file). */
+    var outlineEditable = true
+    var outlineNextKey = 1L
+    /** The outline as the file has it (to tell whether there is anything to write). */
+    var outlineBase: List<OutlineRow>? = null
+    /** True while an edited outline is being written into the PDF. */
+    var outlineSaving by mutableStateOf(false)
 }
 
 sealed class Screen(val id: Int) {
@@ -63,6 +74,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val recents = stores.recents
     val index = stores.index
     val covers = stores.covers
+    val bookmarks = stores.bookmarks
 
     var hasAccess by mutableStateOf(Storage.hasAccess(app))
         private set

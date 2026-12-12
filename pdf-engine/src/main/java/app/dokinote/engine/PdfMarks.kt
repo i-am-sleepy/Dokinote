@@ -60,8 +60,14 @@ object PdfMarks {
         return if (nm.isString) nm.asString() else null
     }
 
+    /** One write into a PDF at a time (marks and outline edits copy and replace the same file). */
+    internal val writeLock = Any()
+
     /** Blocking; call from a background thread. */
-    fun apply(file: File, adds: List<Add>, removes: List<Remove>): Result {
+    fun apply(file: File, adds: List<Add>, removes: List<Remove>): Result =
+        synchronized(writeLock) { applyLocked(file, adds, removes) }
+
+    private fun applyLocked(file: File, adds: List<Add>, removes: List<Remove>): Result {
         if (adds.isEmpty() && removes.isEmpty()) return Result.Done
         if (!file.isFile) return Result.Skipped("The PDF file is not there any more.")
         val dir = file.absoluteFile.parentFile ?: return Result.Skipped("The PDF has no folder.")

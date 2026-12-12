@@ -10,6 +10,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import java.util.UUID
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -54,6 +55,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import app.dokinote.annot.Annotation
+import app.dokinote.annot.Bookmark
+import app.dokinote.annot.BookmarkOps
 import app.dokinote.annot.Ids
 import app.dokinote.annot.Marks
 import app.dokinote.annot.Merge
@@ -91,7 +94,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Panel { NONE, CONTENTS, OPTIONS, JUMP, DETAILS }
+private enum class Panel { NONE, CONTENTS, BOOKMARKS, OPTIONS, JUMP, DETAILS }
 
 /** In-document search state; the search itself runs in [Reader]. */
 class SearchState {
@@ -317,6 +320,20 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
         focus.clearFocus()
     }
     // Live to Obsidian: the page, selection and dotted marks go into the vault for the Obsidian plugin (see LiveMirror).
+    // The bookmark button: bookmarks the page on screen, or takes its bookmark away.
+    fun toggleBookmark() {
+        val key = model.ref.key
+        val have = vm.bookmarks.list(key)
+        val here = BookmarkOps.at(have, page)
+        if (here != null) {
+            vm.bookmarks.set(key, BookmarkOps.remove(have, setOf(here.id)))
+            Toast.makeText(context, "Bookmark removed", Toast.LENGTH_SHORT).show()
+        } else {
+            vm.bookmarks.set(key, BookmarkOps.add(have, Bookmark(UUID.randomUUID().toString(), "", page, System.currentTimeMillis())))
+            Toast.makeText(context, "Page ${page + 1} bookmarked", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun toggleLive() {
         if (!prefs.liveObsidian && (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory)) {
             pickingVault = true
@@ -549,6 +566,9 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                         onNoteView = { toggleNote() },
                         liveOn = prefs.liveObsidian,
                         onLive = { toggleLive() },
+                        bookmarked = BookmarkOps.at(vm.bookmarks.list(model.ref.key), page) != null,
+                        onBookmark = { toggleBookmark() },
+                        onBookmarks = { panel = Panel.BOOKMARKS },
                     )
                 }
             }
@@ -743,10 +763,13 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
 
     when (panel) {
         Panel.NONE -> Unit
-        Panel.CONTENTS -> ContentsSheet(session, page, onDismiss = { panel = Panel.NONE }) { item ->
-            panel = Panel.NONE
-            view?.goToPage(item.page, item.y)
-        }
+        Panel.CONTENTS, Panel.BOOKMARKS -> OutlineScreen(
+            model = model, session = session, store = vm.bookmarks, page = page, pages = pages,
+            startOnBookmarks = panel == Panel.BOOKMARKS,
+            onGo = { p, y -> view?.goToPage(p, y) },
+            onClose = { panel = Panel.NONE },
+            onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
+        )
         Panel.OPTIONS -> OptionsSheet(prefs) { panel = Panel.NONE }
         Panel.JUMP -> JumpDialog(pages, onDismiss = { panel = Panel.NONE }) {
             panel = Panel.NONE

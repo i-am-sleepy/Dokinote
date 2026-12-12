@@ -96,6 +96,7 @@ fun ViewerTopBar(
     onShare: () -> Unit, onPrint: () -> Unit, onDetails: () -> Unit,
     extractCount: Int = 0, onNoteView: () -> Unit = {},
     liveOn: Boolean = false, onLive: () -> Unit = {},
+    bookmarked: Boolean = false, onBookmark: () -> Unit = {}, onBookmarks: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     TopAppBar(
@@ -110,6 +111,13 @@ fun ViewerTopBar(
         },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.ArrowBack, "Back") } },
         actions = {
+            IconButton(onClick = onBookmark) {
+                Icon(
+                    if (bookmarked) Icons.Bookmark else Icons.BookmarkBorder,
+                    if (bookmarked) "Remove the bookmark from this page" else "Bookmark this page",
+                    tint = if (bookmarked) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                )
+            }
             IconButton(onClick = onSearch) { Icon(Icons.Search, "Search in document") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.MoreVert, "More") }
@@ -119,6 +127,7 @@ fun ViewerTopBar(
                         action()
                     }
                     MenuItem(Icons.Pin, "Go to page") { pick(onJump) }
+                    MenuItem(Icons.Bookmark, "Bookmarks") { pick(onBookmarks) }
                     MenuItem(Icons.Notes, if (extractCount > 0) "Notes ($extractCount)" else "Notes") { pick(onNoteView) }
                     MenuItem(Icons.OpenInNew, if (liveOn) "Live to Obsidian: on" else "Live to Obsidian") { pick(onLive) }
                     MenuItem(Icons.Share, "Share") { pick(onShare) }
@@ -273,59 +282,6 @@ fun SearchBar(search: SearchState, onClose: () -> Unit, onStep: (Int) -> Unit) {
 }
 
 // ---------------------------------------------------------------- sheets and dialogs
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ContentsSheet(session: DocSession, page: Int, onDismiss: () -> Unit, onPick: (OutlineItem) -> Unit) {
-    val outline by produceState<List<OutlineItem>?>(null, session) {
-        value = try {
-            session.outline()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            Text(
-                "Contents", style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-            )
-            val items = outline
-            if (items == null) {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            } else if (items.isEmpty()) {
-                Message(Icons.Toc, "No table of contents", detail = "This document does not include one.")
-            } else {
-                val current = items.indexOfLast { it.page in 0..page }
-                val list = rememberLazyListState(initialFirstVisibleItemIndex = (current - 3).coerceAtLeast(0))
-                LazyColumn(state = list) {
-                    itemsIndexed(items) { i, item ->
-                        val here = i == current
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .background(
-                                    if (here) MaterialTheme.colorScheme.secondaryContainer
-                                    else androidx.compose.ui.graphics.Color.Transparent
-                                )
-                                .clickable(enabled = item.page >= 0) { onPick(item) }
-                                .padding(start = (24 + item.level * 16).dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Text(item.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (item.page >= 0) Text(
-                                "${item.page + 1}", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

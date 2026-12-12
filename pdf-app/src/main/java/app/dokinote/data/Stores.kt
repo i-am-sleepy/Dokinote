@@ -11,6 +11,7 @@ class Stores private constructor(context: Context) {
     val recents = Recents(context)
     val index = FileIndex(context)
     val covers = Thumbnails(context)
+    val bookmarks = BookmarkStore(context)
 
     companion object {
         private var instance: Stores? = null

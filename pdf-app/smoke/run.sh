@@ -119,6 +119,7 @@ ST=/sdcard/Download/dokinote-selftest
 adb shell mkdir -p $ST
 adb push "$OUT/pdfs/selftest/marks.pdf" $ST/ >/dev/null
 adb push "$OUT/pdfs/selftest/locked.pdf" $ST/ >/dev/null
+adb push "$OUT/pdfs/selftest/outline.pdf" $ST/ >/dev/null
 selftest() { adb shell am broadcast -n $PKG/app.dokinote.SelfTestReceiver --es path "$ST/$1" --es step "$2" >/dev/null; sleep 6; }
 MARKS_BAD=0
 mkdir -p "$OUT/marks"
@@ -134,6 +135,16 @@ python3 $HERE/check_marks.py rewritten "$OUT/marks/after_rewrite.pdf" "$OUT/pdfs
 selftest locked.pdf add
 adb pull $ST/locked.pdf "$OUT/marks/locked_after.pdf" >/dev/null
 python3 $HERE/check_marks.py untouched "$OUT/marks/locked_after.pdf" "$OUT/pdfs/selftest/locked.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+# 7b. Outline written into a PDF (PdfOutline): rename, delete, move, change a page, add; then once more on the result; an encrypted PDF is refused.
+selftest outline.pdf outline
+adb pull $ST/outline.pdf "$OUT/marks/outline_after_1.pdf" >/dev/null
+python3 $HERE/check_outline.py edited "$OUT/marks/outline_after_1.pdf" "$OUT/pdfs/selftest/outline.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest outline.pdf outline2
+adb pull $ST/outline.pdf "$OUT/marks/outline_after_2.pdf" >/dev/null
+python3 $HERE/check_outline.py edited2 "$OUT/marks/outline_after_2.pdf" "$OUT/pdfs/selftest/outline.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest locked.pdf outline
+adb pull $ST/locked.pdf "$OUT/marks/locked_after_outline.pdf" >/dev/null
+python3 $HERE/check_outline.py untouched "$OUT/marks/locked_after_outline.pdf" "$OUT/pdfs/selftest/locked.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
 # no leftover temp copy next to the PDFs
 adb shell ls -a $ST > "$OUT/marks_dir.txt" 2>&1
 grep -q "dokinote-tmp" "$OUT/marks_dir.txt" && { echo "FAIL a temp copy is left behind" >> "$OUT/marks.txt"; MARKS_BAD=1; }
@@ -152,5 +163,5 @@ if grep -A1 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q "Process: $PKG" || gre
   exit 1
 fi
 [ -n "$PID" ] || { echo "SMOKE: app not running at the end" | tee -a "$OUT/steps.txt"; exit 1; }
-[ "$MARKS_BAD" = 0 ] || { echo "SMOKE: marks self-test FAILED (see marks.txt)" | tee -a "$OUT/steps.txt"; exit 1; }
-echo "SMOKE: no crash, marks self-test passed" | tee -a "$OUT/steps.txt"
+[ "$MARKS_BAD" = 0 ] || { echo "SMOKE: marks/outline self-test FAILED (see marks.txt)" | tee -a "$OUT/steps.txt"; exit 1; }
+echo "SMOKE: no crash, marks and outline self-tests passed" | tee -a "$OUT/steps.txt"

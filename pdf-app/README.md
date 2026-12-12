@@ -13,6 +13,8 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 | `PageTextLoader` | MuPDF `StructuredText.walk` -> `annot-model` `PageText` (query thread). `DocSession.pageText(page)` caches 8 pages. |
 | `DocSession` | One open document: page sizes (filled in background), outline, links, search (per page), page text, info. Owns a `TileRenderer` and one "query" thread. `DocSession.open(file, password)` blocks; throws `PasswordRequired`. |
 | `TileRenderer` | Worker pool, one MuPDF `Document` per worker. `submit(batch)` replaces pending work and aborts stale jobs. Results arrive on the main thread via `Listener`. |
+| `PdfOutline` | Writes an edited outline (contents list) into a PDF: whole tree as new objects, unchanged entries keep their destination; same copy / verify / atomic-rename pipeline and write lock as `PdfMarks`. `objectNumbers(doc)` maps entries to PDF object numbers. |
+| `OutlineReader` | Reads the outline (title, page, position, level, object number) from an open `Document` or a file. |
 | `PdfMarks` | Writes marks (highlight, underline, strike, squiggly) into a PDF as real annotations: copy next to the file, incremental update on the copy, reopen and verify, atomic rename; skips encrypted/damaged/changed-meanwhile files; only touches `/NM dokinote:<id>`. `hideOurs(page)` hides those annotations in render documents (the viewer paints marks itself). |
 | `Tiles` | `TileKey`, `RenderJob`, `TileCache` (bitmap LRU, never `recycle()`). |
 | `CoverRenderer` | First-page preview for lists (null = password protected). |
@@ -31,7 +33,9 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 | `data/DocActions` | Resolve incoming Uris, share (FileProvider), print. |
 | `ui/viewer/DocumentView.kt` | The document surface (custom View): continuous + paged layout, tiles, pinch/double-tap/fling, scroll handle, search highlights, text selection (section "text selection": long-press, handles, auto-scroll; in the continuous view it runs over page breaks: `Sel` = first page's part + `more` pieces; `currentSelection()` joins them into one `SelectionData` (`rest` = later pages) that becomes ONE record with `Anchor.more`; `editMark(id, spans)` handles likewise; API `selectedText`, `selectParagraph`, `selectWholePage`, `clearSelection`, `onSelectionChanged`, `onSelectionBox` for the menu beside it). Mark handles: `editMark` / `endMarkEdit` reuse the selection and its handles for the tapped mark, `onMarkResize` reports the new extent. Frames (page rectangles on screen) are the one abstraction draw and taps use. |
 | `ui/viewer/ViewerScreen.kt` | Compose chrome around it: bars, immersive mode, search, links, sheets, brush mode wiring (`BrushState`, `openBrush(family)`, bottom ribbon in the bottom stack, side ribbon on the right edge centred above it, `splashes` channel saved in order). |
-| `ui/viewer/ViewerPanels.kt` | Bars, `SelectionPopup` (icon menu beside a selection: copy, extract, paragraph, page, four marks), contents sheet, options sheet, dialogs, password/failed panes. |
+| `ui/viewer/OutlineScreen.kt` | Full-screen Outline + Bookmarks (tabs, search, collapse, edit mode with Add / Edit / Move / Delete / drag). Outline edits live in `ViewerModel.outlineRows` and are written with `PdfOutline` on DONE; bookmarks go straight to `data/Bookmarks.kt` (`BookmarkStore`). `ui/viewer/ListReorder.kt` = shared hold-and-drag reorder for lazy lists. |
+| `data/OutlineWrite.kt` | Engine outline entries <-> editable `OutlineRow`s. |
+| `ui/viewer/ViewerPanels.kt` | Bars, `SelectionPopup` (icon menu beside a selection: copy, extract, paragraph, page, four marks), options sheet, dialogs, password/failed panes. |
 | `ui/home/*` | Home (search, continue reading, folders, all PDFs), folder browser, file rows/cards/actions. |
 | `ui/theme/Theme.kt` | Material 3: wallpaper or custom accent hue, light/dark/true black. |
 | `ui/Icons.kt` | Icons from Material Symbols path data (add by copying the SVG `d`). |
@@ -39,6 +43,7 @@ Process-wide state lives in `data/Stores` (settings, recents, file index, cover 
 ## annot-model (module `annot-model`, pure Kotlin/JVM, shared with the future vault/sync code)
 | File | Role |
 |---|---|
+| `OutlineEdit.kt` | Outline editing on a flat list of `OutlineRow`s (`OutlineOps`: visible/collapse, search, add, edit, delete, move into, swap, current) and bookmarks (`Bookmark`, `BookmarkOps`). Pure, JVM-tested (`OutlineEditTest`). |
 | `Marks.kt` | Mark types, palette, default colours, MuPDF-free helpers and the plain Obsidian twin of each type (`==x==`, `<u>`, inline code for squiggly, `~~x~~` kept out of notes by default; no colours). `Annotation` has `mark`, `color`, `pdf` (pending/written/removed), `inNote`, `opacity` (percent, 0 = old record: 40 % highlight, 100 % lines). Strong palette (yellow, green, cyan, pink, orange, red), `defaultOpacity` (highlight 65), `opacityOf`, `tight(quads)` (shortens each quad along its own height so lines above and below do not overlap; used for painting and for the PDF write, the record keeps the full anchor), colour list helpers (`colorList`, `addRecentColor`, `toggleColor`, `colorName`). |
 | `PageText.kt` | One page's text with per-character quads (page-normalised, top-left origin): `charAt`/`charNear`/`caretAt` hit-tests, `wordAt`, `blockAt`, `quadsOf(span)`, `proseOf(span)` (tidy copy text), `contextOf` (prefix/suffix for anchors); `PageTextBuilder`. Tests: `src/test/.../PageTextTest.kt` (CI: `annot-tests.yml`). |
 

@@ -44,4 +44,18 @@ for i in range(3):
     p.insert_textbox(fitz.Rect(72, 140, 523, 700), LOREM, fontsize=12)
 t.save(st / "marks.pdf")
 t.save(st / "locked.pdf", encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="test", owner_pw="owner")
+# For the outline writer self-test: a contents list with a few explicit positions on the page (kept when the outline is rewritten).
+o = fitz.open()
+for i in range(5):
+    p = o.new_page(width=595, height=842)
+    p.insert_text((72, 100), f"Outline test page {i + 1}", fontsize=24)
+o.set_toc([
+    [1, "Intro", 1, {"kind": fitz.LINK_GOTO, "page": 0, "to": fitz.Point(0, 100), "zoom": 0}],
+    [1, "Cells", 2],
+    [2, "Membrane", 2, {"kind": fitz.LINK_GOTO, "page": 1, "to": fitz.Point(0, 400), "zoom": 0}],
+    [2, "Nucleus", 3],
+    [3, "Pore", 3],
+    [1, "Heart", 4],
+])
+o.save(st / "outline.pdf")
 print("wrote", sorted(x.name for x in out.iterdir()))
