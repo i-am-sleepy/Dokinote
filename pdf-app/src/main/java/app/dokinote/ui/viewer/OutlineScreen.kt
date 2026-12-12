@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -172,7 +173,7 @@ private class BarAction(val icon: ImageVector, val label: String, val enabled: B
  * kept in memory ([ViewerModel.outlineRows]) and written into the PDF when edit mode ends; bookmarks are the app's own and are
  * saved at once.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun OutlineScreen(
     model: ViewerModel,
@@ -623,6 +624,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit, hint: String)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditBar(actions: List<BarAction>) {
     val colors = MaterialTheme.colorScheme
