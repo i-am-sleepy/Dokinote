@@ -17,6 +17,7 @@ object EngProto {
     const val SAVE = 19    // UI -> engine: path, fmt
     const val BASELINE = 25  // UI -> engine: export the unedited document (baseline for the non-destructive save)
     const val BASELINED = 26 // engine -> UI: ok, ms, error
+    const val SELHANDLE = 28 // UI -> engine: move a text selection handle: type (0 start, 1 end), x, y (twips)
     const val PREWARM = 27   // UI -> engine: start LibreOffice now (no reply), so the later OPEN does not wait for it
 
     // com.sun.star.awt.Key values LibreOffice expects for special keys

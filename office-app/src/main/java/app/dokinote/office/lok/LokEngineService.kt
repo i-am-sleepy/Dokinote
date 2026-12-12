@@ -65,6 +65,12 @@ class LokEngineService : Service() {
                 val mod = m.data.getInt("mod")
                 worker.execute { specialKey(code, mod) }
             }
+            EngProto.SELHANDLE -> {
+                val d = Bundle(m.data)
+                worker.execute {
+                    try { doc?.setTextSelection(d.getInt("type"), d.getInt("x"), d.getInt("y")) } catch (t: Throwable) { /* ignore */ }
+                }
+            }
             EngProto.MOUSE -> {
                 val d = Bundle(m.data)
                 worker.execute { mouse(d) }

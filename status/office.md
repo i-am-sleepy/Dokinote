@@ -140,6 +140,12 @@ Updated: 2026-11-28 (A/B on phone confirms CRC cause; 0.0.6 adds zip preflight r
 - Verified on desktop 24.2 with the app's own Kotlin output: boxes read 1-3, 4-7, 8-12, 13-16 like the original PDF; all other parts byte-identical; 33 fixup checks pass.
 - Interaction with the non-destructive save: the merge patches the ORIGINAL paragraphs (original numId kept), so saved files keep the original list definition. If an edit makes LibreOffice rewrite numbering.xml in the "after" export, the merge refuses (part changed) and Save falls back to the plain export with a message; watch for this when users edit list items.
 
+## 2026-12-12 (later still): 0.5.1 selection handles (untested on the phone)
+- User report: long press selects one word only, and there is no handle to extend the selection. Cause: `DocView.onLongPress` only sent a double-click (select word) and the app drew no handles and never called `setTextSelection`.
+- Now: the engine's `TEXT_SELECTION_START` / `_END` callbacks (3 and 4, already forwarded) give the handle positions; `DocView` draws a handle under each end of the selection and lets the user drag it; the drag sends `EngProto.SELHANDLE` (28) -> `Document.setTextSelection(type, x, y)`. The finger holds the handle below the line, the engine is told the point on the line. Long press then moving the finger (after 12 dp) moves the END of the selection to the finger (select several words/lines without handles). Dragging near the top or bottom edge scrolls. Sends are throttled to one per 40 ms.
+- Not tested on the phone: whether the phone's LibreOffice treats `SET_TEXT_SELECTION_END` before the start as a reversed selection; whether the callbacks' rectangle is the caret rectangle at the selection end (assumed: handle at rect.left, rect.bottom). If handles sit in the wrong place, send a screenshot.
+- Still missing (candidates): a small floating menu with Cut / Copy / Paste / Select all.
+
 ## 2026-12-12 (later): 0.5.0 text formatting (font size, colour, highlight) - untested on the phone
 - User decision: build whichever editing feature is easiest first, and every feature must survive a round trip to MS Office and WPS. Chosen: run formatting, because `DocxMerge` already patches run properties.
 - Toolbar: new row above the old one: `A-` (`.uno:Shrink`), `A+` (`.uno:Grow`), `Color` (`.uno:Color`, argument `Color`), `Mark` (`.uno:BackColor`, argument `BackColor`; 15 Word highlight colours + none). Colour pickers are swatch dialogs (`ViewerActivity.pickColor`). Values are -1 for automatic / none, else 0xRRGGBB.

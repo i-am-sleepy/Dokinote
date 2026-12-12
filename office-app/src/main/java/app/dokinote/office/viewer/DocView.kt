@@ -80,6 +80,18 @@ class DocView(context: Context) : View(context) {
     private var caret: RectF? = null
     private var caretOn = true
     private var selection: List<RectF> = emptyList()
+    private var selStart: RectF? = null // handle positions from the engine (twips), valid while a selection exists
+    private var selEnd: RectF? = null
+    private var dragHandle = -1 // 0 = start handle, 1 = end handle, -1 = none
+    private var dragDx = 0f
+    private var dragDy = 0f
+    private var extending = false // finger still down after a long press: moving it extends the selection
+    private var extendActive = false // the finger has moved far enough from where it was held
+    private var extendX = 0f
+    private var extendY = 0f
+    private var lastHandleSentAt = 0L
+    private val density = resources.displayMetrics.density
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 60, 200) }
     private var lastEditAt = 0L
     private var lastTapAt = 0L
     var bottomInset = 20f
@@ -160,7 +172,13 @@ class DocView(context: Context) : View(context) {
             }
 
             override fun onLongPress(e: MotionEvent) {
-                if (!slides && editMode) tapAt(e.x, e.y, true)
+                if (!slides && editMode) {
+                    tapAt(e.x, e.y, true)
+                    extending = true // keep the finger down and move it to select more
+                    extendActive = false
+                    extendX = e.x
+                    extendY = e.y
+                }
             }
         },
     )
@@ -191,6 +209,11 @@ class DocView(context: Context) : View(context) {
         slideReqPart = -1
         caret = null
         selection = emptyList()
+        selStart = null
+        selEnd = null
+        dragHandle = -1
+        extending = false
+        extendActive = false
         editEpoch = 0
     }
 
@@ -288,7 +311,101 @@ class DocView(context: Context) : View(context) {
         }
     }
 
+    // ---- selection handles and long-press-drag (A, 0.5.1)
+
+    private fun handleCenter(r: RectF, ds: Float): Pair<Float, Float> =
+        Pair(r.left * ds - offX, r.bottom * ds - offY + 22f * density)
+
+    /** Which handle (0 start, 1 end) is under the finger, or -1. */
+    private fun handleAt(x: Float, y: Float): Int {
+        if (selection.isEmpty()) return -1
+        val ds = baseFit * zoom
+        val slop = 30f * density
+        var best = -1
+        var bestD = Float.MAX_VALUE
+        for ((i, r) in listOf(selStart, selEnd).withIndex()) {
+            if (r == null) continue
+            val (cx, cy) = handleCenter(r, ds)
+            val d = (x - cx) * (x - cx) + (y - cy) * (y - cy)
+            if (d <= slop * slop && d < bestD) { best = i; bestD = d }
+        }
+        return best
+    }
+
+    private fun sendHandle(type: Int, px: Float, py: Float, force: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - lastHandleSentAt < 40) return
+        lastHandleSentAt = now
+        val ds = baseFit * zoom
+        val x = ((offX + px) / ds - dragDx).toInt()
+        val y = ((offY + py) / ds - dragDy).toInt()
+        lastEditAt = now
+        client?.selectionHandle(type, x, y)
+    }
+
+    /** Moving a finger near the top or bottom edge while selecting scrolls the page. */
+    private fun edgeScroll(py: Float) {
+        val edge = 70f * density
+        if (py > height - edge) scrollBy2(0f, 18f * density) else if (py < edge) scrollBy2(0f, -18f * density)
+    }
+
+    private fun handleTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                extending = false
+                val h = handleAt(e.x, e.y)
+                if (h >= 0) {
+                    val ds = baseFit * zoom
+                    val r = (if (h == 0) selStart else selEnd) ?: return false
+                    dragHandle = h
+                    // the finger holds the handle below the line; the engine is told the point on the line
+                    dragDx = (offX + e.x) / ds - r.left
+                    dragDy = (offY + e.y) / ds - (r.top + r.height() / 2f)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (dragHandle >= 0) {
+                    sendHandle(dragHandle, e.x, e.y, false)
+                    edgeScroll(e.y)
+                    return true
+                }
+                if (extending) {
+                    // after a long press: once the finger has moved a little, the end of the selection follows it
+                    val slop = 12f * density
+                    if (!extendActive && (abs(e.x - extendX) > slop || abs(e.y - extendY) > slop)) extendActive = true
+                    if (extendActive) {
+                        dragDx = 0f
+                        dragDy = 0f
+                        sendHandle(1, e.x, e.y, false)
+                        edgeScroll(e.y)
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (dragHandle >= 0) {
+                    sendHandle(dragHandle, e.x, e.y, true)
+                    dragHandle = -1
+                    scheduleRefresh()
+                    return true
+                }
+                if (extending) {
+                    if (extendActive) {
+                        dragDx = 0f
+                        dragDy = 0f
+                        sendHandle(1, e.x, e.y, true)
+                    }
+                    extending = false
+                    extendActive = false
+                    scheduleRefresh()
+                }
+            }
+        }
+        return false
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (editMode && !slides && handleTouch(e)) return true
         scaleDetector.onTouchEvent(e)
         if (!scaleDetector.isInProgress) gestures.onTouchEvent(e)
         return true
@@ -301,6 +418,8 @@ class DocView(context: Context) : View(context) {
         editMode = on
         if (!on) {
             selection = emptyList()
+            selStart = null
+            selEnd = null
             hideKeyboard()
         } else {
             imm().restartInput(this)
@@ -514,6 +633,15 @@ class DocView(context: Context) : View(context) {
                 }.toList()
                 invalidate()
             }
+            3, 4 -> {
+                val m = rectRe.find(payload)
+                val r = if (m != null) {
+                    val v = m.groupValues
+                    RectF(v[1].toFloat(), v[2].toFloat(), v[1].toFloat() + v[3].toInt(), v[2].toFloat() + v[4].toInt())
+                } else null
+                if (signal == 3) selStart = r else selEnd = r
+                invalidate()
+            }
             5 -> {
                 caretOn = payload != "false"
                 invalidate()
@@ -709,6 +837,16 @@ class DocView(context: Context) : View(context) {
             for (s in selection) {
                 dst.set(s.left * ds - offX, s.top * ds - offY, s.right * ds - offX, s.bottom * ds - offY)
                 canvas.drawRect(dst, selPaint)
+            }
+            if (selection.isNotEmpty()) {
+                for (r in listOf(selStart, selEnd)) {
+                    if (r == null) continue
+                    val hx = r.left * ds - offX
+                    val hy = r.bottom * ds - offY
+                    val rad = 11f * density
+                    canvas.drawRect(hx - 1.5f * density, hy, hx + 1.5f * density, hy + rad, handlePaint)
+                    canvas.drawCircle(hx, hy + rad * 2f, rad, handlePaint)
+                }
             }
             val c = caret
             if (c != null && caretOn) {

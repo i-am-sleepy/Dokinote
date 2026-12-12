@@ -186,6 +186,7 @@ class EngineClient(private val app: Context, private val l: Listener) {
 
     fun text(s: String) = post(EngProto.TEXT) { it.putString("text", s) }
     fun key(code: Int, mod: Int = 0) = post(EngProto.KEY) { it.putInt("key", code); it.putInt("mod", mod) }
+    fun selectionHandle(type: Int, x: Int, y: Int) = post(EngProto.SELHANDLE) { it.putInt("type", type); it.putInt("x", x); it.putInt("y", y) }
     fun mouse(type: Int, x: Int, y: Int, count: Int) = post(EngProto.MOUSE) { it.putInt("type", type); it.putInt("x", x); it.putInt("y", y); it.putInt("count", count) }
     fun uno(cmd: String, args: String = "") = post(EngProto.UNO) { it.putString("cmd", cmd); it.putString("args", args) }
     fun zoom(tw: Int) = post(EngProto.ZOOM) { it.putInt("tw", tw) }
