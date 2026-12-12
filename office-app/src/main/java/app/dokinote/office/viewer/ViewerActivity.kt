@@ -352,23 +352,37 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     }
 
     /** Writes the (edited) document with the engine, then lets the user choose where to keep the copy. The original file is never overwritten. */
+    @Volatile private var saving = false
+    private var saveStartedAt = 0L
+    private val saveTicker = object : Runnable {
+        override fun run() {
+            if (!saving) return
+            showStatus("Saving ... %.0f s".format((SystemClock.elapsedRealtime() - saveStartedAt) / 1000.0), true)
+            main.postDelayed(this, 500)
+        }
+    }
+
     private fun saveCopy() {
         val base = displayName.substringBeforeLast('.', displayName).replace(Regex("[^A-Za-z0-9._-]"), "_")
         val f = File(cacheDir, "saved/${base}_edited.docx")
         f.parentFile?.mkdirs()
         savedFile = f
-        showStatus("Saving ...", true)
+        saving = true
+        saveStartedAt = SystemClock.elapsedRealtime()
+        main.post(saveTicker)
         client.save(f.absolutePath, "docx")
     }
 
     override fun onSaved(ok: Boolean, ms: Double, bytes: Long, error: String?, merged: Boolean, mergeNote: String?) {
+        saving = false
+        main.removeCallbacks(saveTicker)
         if (!ok) {
             showStatus("Save failed: ${error ?: "unknown error"}", true)
             return
         }
         val how = if (merged) "Your original file's data is preserved; only edited paragraphs changed."
         else "Saved with LibreOffice's export (${mergeNote ?: "no reason given"}): data this app does not edit may be dropped."
-        showStatus("Wrote %d KB in %.0f ms. %s Choose where to keep the copy.".format(bytes / 1024, ms, how), !merged)
+        showStatus("Wrote %d KB in %.0f ms (%s). %s Choose where to keep the copy.".format(bytes / 1024, ms, mergeNote ?: "no detail", how), !merged)
         val base = displayName.substringBeforeLast('.', displayName).replace(Regex("[^A-Za-z0-9._-]"), "_")
         createDoc.launch("${base}_edited.docx")
     }

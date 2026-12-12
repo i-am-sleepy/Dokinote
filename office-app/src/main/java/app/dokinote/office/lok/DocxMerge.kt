@@ -68,7 +68,8 @@ object DocxMerge {
                         val r = mergeXml(xo, x0, x1)
                         val merged = r.xml ?: return Result(false, r.note)
                         out.parentFile?.mkdirs()
-                        ZipOutputStream(out.outputStream().buffered()).use { zos ->
+                        ZipOutputStream(out.outputStream().buffered(256 * 1024)).use { zos ->
+                            zos.setLevel(java.util.zip.Deflater.BEST_SPEED) // speed matters here, not the last few percent of size
                             val en = zo.entries()
                             while (en.hasMoreElements()) {
                                 val e = en.nextElement()
@@ -95,29 +96,44 @@ object DocxMerge {
 
     internal class Para(val start: Int, val end: Int)
 
-    private val TAG = Regex("""<(/?)(w:p|mc:Fallback)(?=[\s>/])([^>]*)>""")
+    private fun isWs(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
 
-    /** Paragraph spans in document order, without the copies inside mc:Fallback (which LibreOffice never reads). */
+    /**
+     * Paragraph spans in document order, without the copies inside mc:Fallback (which LibreOffice never reads).
+     * Plain indexOf scanning: the regex version needed about a second per MB on the phone (0.4.5).
+     */
     internal fun scan(xml: String): List<Para> {
         val res = ArrayList<Para>()
         val stack = ArrayList<Int>()
         var fb = 0
-        for (m in TAG.findAll(xml)) {
-            val closing = m.groupValues[1] == "/"
-            if (m.groupValues[2] == "mc:Fallback") {
-                if (closing) fb-- else if (!m.value.endsWith("/>")) fb++
-                continue
+        val n = xml.length
+        var i = xml.indexOf('<')
+        while (i >= 0) {
+            var p = i + 1
+            val closing = p < n && xml[p] == '/'
+            if (closing) p++
+            val isFallback: Boolean
+            val nameEnd: Int
+            if (xml.startsWith("w:p", p)) { isFallback = false; nameEnd = p + 3 }
+            else if (xml.startsWith("mc:Fallback", p)) { isFallback = true; nameEnd = p + 11 }
+            else { i = xml.indexOf('<', i + 1); continue }
+            val after = xml.getOrNull(nameEnd)
+            if (after == null || !(isWs(after) || after == '>' || after == '/')) { i = xml.indexOf('<', i + 1); continue }
+            val gt = xml.indexOf('>', nameEnd)
+            if (gt < 0) break
+            val selfClosing = xml[gt - 1] == '/'
+            if (isFallback) {
+                if (closing) fb-- else if (!selfClosing) fb++
+            } else if (fb == 0) {
+                if (closing) {
+                    if (stack.isNotEmpty()) res.add(Para(stack.removeAt(stack.size - 1), gt + 1))
+                } else if (selfClosing) {
+                    res.add(Para(i, gt + 1))
+                } else {
+                    stack.add(i)
+                }
             }
-            if (fb > 0) continue
-            if (closing) {
-                if (stack.isEmpty()) continue
-                val s = stack.removeAt(stack.size - 1)
-                res.add(Para(s, m.range.last + 1))
-            } else if (m.value.endsWith("/>")) {
-                res.add(Para(m.range.first, m.range.last + 1))
-            } else {
-                stack.add(m.range.first)
-            }
+            i = xml.indexOf('<', gt + 1)
         }
         res.sortBy { it.start }
         return res
@@ -297,64 +313,186 @@ object DocxMerge {
 
     // ---------------------------------------------------------------- paragraph text signature (regex, no DOM)
 
-    private val HEAVY = Regex("""<(/?)(mc:AlternateContent|w:drawing|w:pict|w:object)(?=[\s>/])([^>]*?)(/?)>""")
-    private val SIG_TOKEN = Regex(
-        """<w:t(?:\s[^>]*)?>([^<]*)</w:t>|<w:t(?:\s[^>]*)?/>|<w:tab\s*/>|<w:br(?:\s[^>]*)?/>|<w:cr\s*/>|<w:noBreakHyphen\s*/>|<w:softHyphen\s*/>|<w:drawing/>|<w:(?:fldChar|instrText|delText|footnoteReference|endnoteReference|sym|ptab|pgNum|annotationRef|fldSimple)\b""",
-    )
-
     /** Replaces every outermost drawing/pict/object/AlternateContent block by an empty `<w:drawing/>`. */
     internal fun stripHeavy(s: String): String {
         if (!s.contains("<w:drawing") && !s.contains("<w:pict") && !s.contains("<w:object") && !s.contains("<mc:Alt")) return s
         val sb = StringBuilder()
-        var depth = 0; var pos = 0; var start = 0
-        for (m in HEAVY.findAll(s)) {
-            val closing = m.groupValues[1] == "/"; val selfClosing = m.groupValues[4] == "/"
+        var depth = 0; var pos = 0
+        val n = s.length
+        var i = s.indexOf('<')
+        while (i >= 0) {
+            var p = i + 1
+            val closing = p < n && s[p] == '/'
+            if (closing) p++
+            val nameEnd = when {
+                s.startsWith("mc:AlternateContent", p) -> p + 19
+                s.startsWith("w:drawing", p) -> p + 9
+                s.startsWith("w:pict", p) -> p + 6
+                s.startsWith("w:object", p) -> p + 8
+                else -> -1
+            }
+            val after = if (nameEnd >= 0) s.getOrNull(nameEnd) else null
+            if (after == null || !(isWs(after) || after == '>' || after == '/')) { i = s.indexOf('<', i + 1); continue }
+            val gt = s.indexOf('>', nameEnd)
+            if (gt < 0) break
+            val selfClosing = gt > nameEnd && s[gt - 1] == '/'
             if (depth == 0) {
-                if (closing) continue
-                sb.append(s, pos, m.range.first); start = m.range.first
-                if (selfClosing) { sb.append("<w:drawing/>"); pos = m.range.last + 1; continue }
+                if (closing) { i = s.indexOf('<', gt + 1); continue }
+                sb.append(s, pos, i)
+                if (selfClosing) { sb.append("<w:drawing/>"); pos = gt + 1; i = s.indexOf('<', gt + 1); continue }
                 depth = 1
             } else if (closing) {
                 depth--
-                if (depth == 0) { sb.append("<w:drawing/>"); pos = m.range.last + 1 }
+                if (depth == 0) { sb.append("<w:drawing/>"); pos = gt + 1 }
             } else if (!selfClosing) depth++
+            i = s.indexOf('<', gt + 1)
         }
         if (depth != 0) return s // unbalanced: leave untouched, the DOM check will refuse it
         sb.append(s, pos, s.length)
         return sb.toString()
     }
 
+    private fun isHex(c: Char) = c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
+
     private fun unescape(t: String): String {
         if (t.indexOf('&') < 0) return t
-        return Regex("""&(#x[0-9A-Fa-f]+|#\d+|amp|lt|gt|quot|apos);""").replace(t) { m ->
-            val g = m.groupValues[1]
-            when {
+        val sb = StringBuilder(t.length)
+        var pos = 0
+        var i = t.indexOf('&')
+        while (i >= 0) {
+            val semi = t.indexOf(';', i + 1)
+            if (semi < 0) break
+            val g = t.substring(i + 1, semi)
+            val rep: String? = when {
                 g == "amp" -> "&"; g == "lt" -> "<"; g == "gt" -> ">"; g == "quot" -> "\""; g == "apos" -> "'"
-                g.startsWith("#x") -> String(Character.toChars(g.substring(2).toInt(16)))
-                else -> String(Character.toChars(g.substring(1).toInt()))
+                g.length > 2 && g.startsWith("#x") && g.substring(2).all { isHex(it) } -> String(Character.toChars(g.substring(2).toInt(16)))
+                g.length > 1 && g[0] == '#' && g.substring(1).all { it in '0'..'9' } -> String(Character.toChars(g.substring(1).toInt()))
+                else -> null
+            }
+            if (rep != null) {
+                sb.append(t, pos, i).append(rep)
+                pos = semi + 1
+                i = t.indexOf('&', pos)
+            } else {
+                i = t.indexOf('&', i + 1)
             }
         }
+        if (pos == 0) return t
+        return sb.append(t, pos, t.length).toString()
     }
+
+    /** True when the tag text of s[from, gt) ends with "/>" (gt is the index of '>'). */
+    private fun endsSlash(s: String, gt: Int, from: Int) = gt > from && s[gt - 1] == '/'
 
     /** The paragraph's visible sequence as characters: text, tab, line break, and private-use characters for objects. */
     internal fun quickSig(paraXml: String): String {
-        val s = stripHeavy(paraXml).replace(Regex("""<w:pPr>.*?</w:pPr>""", RegexOption.DOT_MATCHES_ALL), "")
-        val sb = StringBuilder()
-        for (m in SIG_TOKEN.findAll(s)) {
-            val v = m.value
-            when {
-                v.startsWith("<w:t>") || (v.startsWith("<w:t ") && !v.endsWith("/>")) -> sb.append(unescape(m.groupValues[1]))
-                v.startsWith("<w:t") && v.endsWith("/>") && !v.startsWith("<w:tab") -> {}
-                v.startsWith("<w:tab") -> sb.append('\t')
-                v.startsWith("<w:br") -> sb.append(if (v.contains("w:type=\"page\"") || v.contains("w:type=\"column\"")) T_PAGEBREAK else '\n')
-                v.startsWith("<w:cr") -> sb.append('\n')
-                v.startsWith("<w:noBreakHyphen") -> sb.append('\u2011')
-                v.startsWith("<w:softHyphen") -> sb.append('\u00AD')
-                v.startsWith("<w:drawing/>") -> sb.append(T_DRAWING)
-                else -> sb.append(T_OTHER)
+        val h = stripHeavy(paraXml)
+        // drop every <w:pPr>...</w:pPr> (a start tag without a matching end tag stays)
+        var s = h
+        var k = h.indexOf("<w:pPr>")
+        if (k >= 0) {
+            val cut = StringBuilder(h.length)
+            var pos = 0
+            while (k >= 0) {
+                val e = h.indexOf("</w:pPr>", k + 7)
+                if (e < 0) break
+                cut.append(h, pos, k)
+                pos = e + 8
+                k = h.indexOf("<w:pPr>", pos)
             }
+            s = cut.append(h, pos, h.length).toString()
+        }
+        val sb = StringBuilder()
+        val n = s.length
+        var i = s.indexOf('<')
+        while (i >= 0) {
+            if (!s.startsWith("w:", i + 1)) { i = s.indexOf('<', i + 1); continue }
+            val t = i + 3 // after "<w:"
+            var next = i + 1 // where the search for the next '<' resumes when there is no token
+            when (s.getOrNull(t)) {
+                't' -> {
+                    val c = s.getOrNull(t + 1)
+                    if (c == 'a') {
+                        // <w:tab\s*/>
+                        if (s.startsWith("ab", t + 1)) {
+                            var q = t + 3
+                            while (q < n && isWs(s[q])) q++
+                            if (s.startsWith("/>", q)) { sb.append('\t'); next = q + 2 }
+                        }
+                    } else if (c != null && (c == '>' || c == '/' || isWs(c))) {
+                        val gt = if (c == '>') t + 1 else s.indexOf('>', t + 1)
+                        if (gt >= 0) {
+                            var done = false
+                            if (c == '>' || isWs(c)) {
+                                // <w:t(\s[^>]*)?>text</w:t>
+                                val lt = s.indexOf('<', gt + 1)
+                                if (lt >= 0 && s.startsWith("</w:t>", lt)) {
+                                    sb.append(unescape(s.substring(gt + 1, lt)))
+                                    next = lt + 6
+                                    done = true
+                                }
+                            }
+                            if (!done) {
+                                // <w:t(\s[^>]*)?/>  (empty text, nothing appended)
+                                if (c == '/') {
+                                    if (gt == t + 2) next = gt + 1
+                                } else if (c != '>' && s[gt - 1] == '/') {
+                                    next = gt + 1
+                                }
+                            }
+                        }
+                    }
+                }
+                'b' -> if (s.startsWith("br", t)) {
+                    // <w:br(\s[^>]*)?/>
+                    val c = s.getOrNull(t + 2)
+                    if (c != null && (c == '/' || isWs(c))) {
+                        val gt = s.indexOf('>', t + 2)
+                        val ok = gt >= 0 && (if (c == '/') gt == t + 3 else s[gt - 1] == '/')
+                        if (ok) {
+                            val tag = s.substring(i, gt + 1)
+                            sb.append(if (tag.contains("w:type=\"page\"") || tag.contains("w:type=\"column\"")) T_PAGEBREAK else '\n')
+                            next = gt + 1
+                        }
+                    }
+                }
+                'c' -> if (s.startsWith("cr", t)) {
+                    var q = t + 2
+                    while (q < n && isWs(s[q])) q++
+                    if (s.startsWith("/>", q)) { sb.append('\n'); next = q + 2 }
+                }
+                'n' -> if (s.startsWith("noBreakHyphen", t)) {
+                    var q = t + 13
+                    while (q < n && isWs(s[q])) q++
+                    if (s.startsWith("/>", q)) { sb.append('\u2011'); next = q + 2 }
+                }
+                's' -> if (s.startsWith("softHyphen", t)) {
+                    var q = t + 10
+                    while (q < n && isWs(s[q])) q++
+                    if (s.startsWith("/>", q)) { sb.append('\u00AD'); next = q + 2 }
+                } else if (wordAt(s, t, "sym")) { sb.append(T_OTHER); next = t + 3 }
+                'd' -> if (s.startsWith("drawing/>", t)) { sb.append(T_DRAWING); next = t + 9 }
+                    else if (wordAt(s, t, "delText")) { sb.append(T_OTHER); next = t + 7 }
+                'f' -> if (wordAt(s, t, "footnoteReference")) { sb.append(T_OTHER); next = t + 17 }
+                    else if (wordAt(s, t, "fldChar")) { sb.append(T_OTHER); next = t + 7 }
+                    else if (wordAt(s, t, "fldSimple")) { sb.append(T_OTHER); next = t + 9 }
+                'i' -> if (wordAt(s, t, "instrText")) { sb.append(T_OTHER); next = t + 9 }
+                'e' -> if (wordAt(s, t, "endnoteReference")) { sb.append(T_OTHER); next = t + 16 }
+                'p' -> if (wordAt(s, t, "ptab")) { sb.append(T_OTHER); next = t + 4 }
+                    else if (wordAt(s, t, "pgNum")) { sb.append(T_OTHER); next = t + 5 }
+                'a' -> if (wordAt(s, t, "annotationRef")) { sb.append(T_OTHER); next = t + 13 }
+            }
+            if (next < i + 1) next = i + 1
+            i = s.indexOf('<', next)
         }
         return sb.toString()
+    }
+
+    /** True when [word] is at s[t] and is followed by a non-word character (the regex \b). */
+    private fun wordAt(s: String, t: Int, word: String): Boolean {
+        if (!s.startsWith(word, t)) return false
+        val c = s.getOrNull(t + word.length) ?: return true
+        return !(Character.isLetterOrDigit(c) || c == '_')
     }
 
     // ---------------------------------------------------------------- DOM helpers

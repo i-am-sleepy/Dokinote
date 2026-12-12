@@ -274,16 +274,20 @@ class LokEngineService : Service() {
                 val b1 = File(cacheDir, "saved/b1.docx")
                 b1.parentFile?.mkdirs()
                 b1.delete()
+                val tE0 = System.nanoTime()
                 dc.saveAs("file://" + b1.absolutePath, fmt, "")
+                val tE1 = System.nanoTime()
                 val r = DocxMerge.merge(orig, b0, b1, f)
+                val tE2 = System.nanoTime()
+                val split = "export %.0f ms, merge %.0f ms".format((tE1 - tE0) / 1e6, (tE2 - tE1) / 1e6)
                 if (!r.ok || !f.exists() || f.length() == 0L) {
                     f.delete()
                     b1.copyTo(f, overwrite = true)
                     out.putBoolean("merged", false)
-                    out.putString("mergeNote", if (r.ok) "merged file was empty" else r.note)
+                    out.putString("mergeNote", (if (r.ok) "merged file was empty" else r.note) + " | " + split)
                 } else {
                     out.putBoolean("merged", true)
-                    out.putString("mergeNote", r.note)
+                    out.putString("mergeNote", r.note + " | " + split)
                 }
                 b1.delete()
             } else {
