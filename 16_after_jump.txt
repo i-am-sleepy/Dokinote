@@ -1,0 +1,4 @@
+[7,43][713,83]	WebView Browser Tester 113.0.5672.136	
+[0,86][518,170]	https://www.google.com/	
+[518,86][619,170]		Load URL
+[619,86][720,170]		About WebView

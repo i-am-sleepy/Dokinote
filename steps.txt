@@ -1,0 +1,107 @@
+tapped 'sample.pdf' at 212,781
+NOT-FOUND 'Whole page'
+NOT-FOUND 'Copy'
+NOT-FOUND 'Done'
+NOT-FOUND 'Copy'
+NOT-FOUND 'Done'
+NOT-FOUND 'Contents'
+NOT-FOUND 'Options'
+NOT-FOUND 'Search in document'
+NOT-FOUND 'Scroll'
+NOT-FOUND 'White'
+NOT-FOUND 'Sepia'
+NOT-FOUND 'Night'
+NOT-FOUND 'More'
+NOT-FOUND 'Go to page'
+tapped 'Password' at 208,881
+NOT-FOUND 'Settings'
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fitz/__init__.py:17: FutureWarning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+  warnings.warn(
+PASS the original bytes are kept (incremental update)
+PASS the file opens without repair
+PASS 3 pages
+PASS marks present ['dokinote:hl-0001', 'dokinote:sq-0004', 'dokinote:st-0003', 'dokinote:ul-0002']
+PASS dokinote:hl-0001 has type 8
+PASS dokinote:hl-0001 is on page 1
+PASS dokinote:hl-0001 colour (1.0, 0.8392156958580017, 0.0)
+PASS dokinote:hl-0001 author 'Dokinote'
+PASS dokinote:hl-0001 sits where it was asked (71.4,168.4)
+PASS hl has two quads (8 points)
+PASS hl opacity 0.4000000059604645
+PASS hl comment 'a comment on the highlight'
+PASS dokinote:st-0003 has type 11
+PASS dokinote:st-0003 is on page 1
+PASS dokinote:st-0003 colour (1.0, 0.09019608050584793, 0.2666666805744171)
+PASS dokinote:st-0003 author 'Dokinote'
+PASS dokinote:st-0003 sits where it was asked (71.4,168.4)
+PASS dokinote:sq-0004 has type 10
+PASS dokinote:sq-0004 is on page 2
+PASS dokinote:sq-0004 colour (0.0, 0.9019607901573181, 0.4627451002597809)
+PASS dokinote:sq-0004 author 'Dokinote'
+PASS dokinote:sq-0004 sits where it was asked (71.4,168.4)
+PASS dokinote:ul-0002 has type 9
+PASS dokinote:ul-0002 is on page 1
+PASS dokinote:ul-0002 colour (0.16078431904315948, 0.4745098054409027, 1.0)
+PASS dokinote:ul-0002 author 'Dokinote'
+PASS dokinote:ul-0002 sits where it was asked (71.4,168.4)
+PASS page text unchanged
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fitz/__init__.py:17: FutureWarning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+  warnings.warn(
+PASS the original bytes are kept (incremental update)
+PASS the file opens without repair
+PASS 3 pages
+PASS marks present ['dokinote:hl-0001', 'dokinote:sq-0004', 'dokinote:ul-0002']
+PASS dokinote:hl-0001 has type 8
+PASS dokinote:hl-0001 is on page 1
+PASS dokinote:hl-0001 colour (1.0, 0.8392156958580017, 0.0)
+PASS dokinote:hl-0001 author 'Dokinote'
+PASS dokinote:hl-0001 sits where it was asked (71.4,168.4)
+PASS hl has two quads (8 points)
+PASS hl opacity 0.4000000059604645
+PASS hl comment 'a comment on the highlight'
+PASS dokinote:sq-0004 has type 10
+PASS dokinote:sq-0004 is on page 2
+PASS dokinote:sq-0004 colour (0.0, 0.9019607901573181, 0.4627451002597809)
+PASS dokinote:sq-0004 author 'Dokinote'
+PASS dokinote:sq-0004 sits where it was asked (71.4,168.4)
+PASS dokinote:ul-0002 has type 9
+PASS dokinote:ul-0002 is on page 1
+PASS dokinote:ul-0002 colour (0.16078431904315948, 0.4745098054409027, 1.0)
+PASS dokinote:ul-0002 author 'Dokinote'
+PASS dokinote:ul-0002 sits where it was asked (71.4,168.4)
+PASS page text unchanged
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fitz/__init__.py:17: FutureWarning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+  warnings.warn(
+PASS the original bytes are kept (incremental update)
+PASS the file opens without repair
+PASS 3 pages
+PASS marks present ['dokinote:hl-0001', 'dokinote:sq-0004', 'dokinote:ul-0002']
+PASS dokinote:hl-0001 has type 8
+PASS dokinote:hl-0001 is on page 1
+PASS dokinote:hl-0001 colour (1.0, 0.8392156958580017, 0.0)
+PASS dokinote:hl-0001 author 'Dokinote'
+PASS dokinote:hl-0001 sits where it was asked (71.4,168.4)
+PASS hl has two quads (8 points)
+PASS hl opacity 0.4000000059604645
+PASS hl comment 'an edited comment'
+PASS dokinote:sq-0004 has type 10
+PASS dokinote:sq-0004 is on page 2
+PASS dokinote:sq-0004 colour (0.0, 0.9019607901573181, 0.4627451002597809)
+PASS dokinote:sq-0004 author 'Dokinote'
+PASS dokinote:sq-0004 sits where it was asked (71.4,168.4)
+PASS dokinote:ul-0002 has type 9
+PASS dokinote:ul-0002 is on page 1
+PASS dokinote:ul-0002 colour (0.16078431904315948, 0.4745098054409027, 1.0)
+PASS dokinote:ul-0002 author 'Dokinote'
+PASS dokinote:ul-0002 sits where it was asked (71.4,168.4)
+PASS page text unchanged
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fitz/__init__.py:17: FutureWarning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+  warnings.warn(
+PASS the file is byte-for-byte unchanged
+--------- beginning of main
+12-12 03:16:57.437  2296  3785 I DK-SELFTEST: add marks.pdf -> done
+12-12 03:17:03.594  2296  3792 I DK-SELFTEST: remove marks.pdf -> done
+12-12 03:17:09.751  2296  3799 I DK-SELFTEST: rewrite marks.pdf -> done
+12-12 03:17:15.929  2296  3807 I DK-SELFTEST: add locked.pdf -> skipped: This PDF is password protected, so its marks stay in the vault only.
+pid at end: '2296'
+SMOKE: no crash, marks self-test passed

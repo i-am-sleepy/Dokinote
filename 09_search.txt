@@ -1,0 +1,11 @@
+[0,54][638,130]	m	
+[84,169][636,207]	macys	
+[84,268][636,306]	manni l perez	
+[84,367][636,405]	minnesota vikings	
+[84,466][636,504]	mcdonald's	
+[84,565][636,603]	michaels	
+[84,664][636,702]	monday night football	
+[84,763][636,801]	mn vikings	
+[84,862][636,900]	marshalls	
+[84,961][636,999]	mlb	
+[84,1060][636,1092]	milwaukee	
