@@ -113,6 +113,33 @@ key 4; key 4
 tap "Settings"
 shot 21_settings 3
 
+# 6b. The Outline + Bookmarks screen on a PDF that has a contents list (outline.pdf); looked at in the screenshots.
+adb push "$OUT/pdfs/selftest/outline.pdf" /sdcard/Download/outline-ui.pdf >/dev/null
+view outline-ui.pdf
+shot 30_outline_doc 5
+tap "Bookmark this page"
+shot 31_bookmarked 2
+tap "Contents"
+shot 32_outline_screen 3
+tap "Search"
+adb shell input text "mem"
+shot 33_outline_search 2
+key 4; key 4
+tap "EDIT"
+shot 34_outline_edit 2
+tap "Cells"
+shot 35_outline_picked 2
+tap "Add"
+shot 36_outline_add_dialog 2
+tap "Cancel"
+tap "DONE"
+tap "Bookmarks"
+shot 37_bookmarks_tab 2
+tap "EDIT"
+shot 38_bookmarks_edit 2
+tap "DONE"
+key 4; key 4
+
 # 7. Marks written into a PDF (PdfMarks, debug-only receiver): add four, take one out, rewrite one, refuse an encrypted PDF.
 # Each result is checked with PyMuPDF, an independent reader; failures are listed in marks.txt and fail the run.
 ST=/sdcard/Download/dokinote-selftest
