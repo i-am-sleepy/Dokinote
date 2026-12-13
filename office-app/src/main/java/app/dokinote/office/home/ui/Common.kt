@@ -91,10 +91,13 @@ fun CoverThumb(covers: Thumbnails, path: String?, stamp: Long, kind: Kind, modif
     ) {
         val c = cover
         if (c is Cover.Image) {
+            // Wide pictures (slides) are shown whole; tall ones (pages) fill the tile from the top.
+            val wide = c.bitmap.width > c.bitmap.height * 1.2f
             Image(
                 c.bitmap, contentDescription = null,
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = fade.value },
-                contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                contentScale = if (wide) ContentScale.Fit else ContentScale.Crop,
+                alignment = if (wide) Alignment.Center else Alignment.TopCenter,
             )
             Box(
                 Modifier.align(Alignment.BottomStart).padding(4.dp).clip(RoundedCornerShape(4.dp)).background(tint)

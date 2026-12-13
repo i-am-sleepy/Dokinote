@@ -1,6 +1,7 @@
 package app.dokinote.office.home
 
 import android.graphics.Bitmap
+import android.content.Context
 import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
@@ -46,6 +47,29 @@ object CoverCapture {
                 }
             }.start()
         }, if (n == 0) 900L else 700L)
+    }
+
+    /** Saves an already painted picture (the first slide of a deck) as the document's preview. Main thread. */
+    fun save(context: Context, key: String, source: Bitmap) {
+        if (source.isRecycled || source.width <= 0) return
+        val h = (source.height * TARGET_W.toFloat() / source.width).toInt().coerceAtLeast(1)
+        val small = try {
+            Bitmap.createScaledBitmap(source, TARGET_W, h, true)
+        } catch (_: Throwable) {
+            return
+        }
+        val dir = File(context.cacheDir, "covers").apply { mkdirs() }
+        Thread {
+            try {
+                val tmp = File(dir, "$key.cap.tmp")
+                tmp.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+                tmp.renameTo(File(dir, "$key.jpg"))
+                File(dir, "$key.bad").delete()
+            } catch (_: Exception) {
+            } finally {
+                small.recycle()
+            }
+        }.start()
     }
 
     /** The top of the view at about 240 px wide, without the status line the viewer draws at the bottom. */

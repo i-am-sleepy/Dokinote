@@ -1,0 +1,310 @@
+package app.dokinote.office.slides
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import app.dokinote.office.lok.EngProto
+import app.dokinote.office.viewer.EngineClient
+import java.io.File
+import java.util.WeakHashMap
+
+/** What the on-screen controls show. Compose reads these. */
+class SlideState(val count: Int, val fileTitle: String) {
+    var index by mutableIntStateOf(0)
+    var meta by mutableStateOf<List<SlideMeta>?>(null)
+    var chrome by mutableStateOf(true)
+    var slideshow by mutableStateOf(false)
+    var overview by mutableStateOf(false)
+    var notes by mutableStateOf(false)
+    var hud by mutableStateOf(false)
+    var banner by mutableStateOf<String?>(null)
+
+    fun slide(i: Int): SlideMeta? = meta?.getOrNull(i)
+    fun titleOf(i: Int): String = slide(i)?.title?.takeIf { it.isNotEmpty() } ?: "Slide ${i + 1}"
+}
+
+/**
+ * The presentation viewer (Claude B): replaces the document canvas for slide decks. It owns the slide canvas
+ * ([SlideView]), the picture scheduler ([SlideRenderer]) and the controls drawn over it ([SlideChrome.kt]), and sits on top of
+ * the viewer's own views, which stay untouched underneath. The viewer calls [show] when a presentation has been
+ * opened and forwards render answers to [onTile].
+ */
+class SlideUi private constructor(
+    private val activity: ComponentActivity,
+    client: EngineClient,
+    info: EngineClient.DocInfo,
+    private val file: File?,
+    private val fileTitle: String,
+    private val onReport: () -> Unit,
+    private val status: TextView,
+) {
+    val state = SlideState(info.parts, fileTitle)
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var slideViewRef: SlideView
+    private val coverKey: String? = activity.intent?.getStringExtra(app.dokinote.office.home.CoverCapture.EXTRA_KEY)
+    private var coverSaved = false
+    val renderer = SlideRenderer(client, info.parts, info.wTwip, info.hTwip) {
+        if (::slideViewRef.isInitialized) slideViewRef.pictureArrived()
+        saveCover()
+    }
+    private val slideView: SlideView = SlideView(activity, this).also { slideViewRef = it }
+    private val frame = FrameLayout(activity)
+    private val overviewView = ComposeView(activity)
+    private var released = false
+    private var savedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private var lastBanner = ""
+
+    val slideshow: Boolean get() = state.slideshow
+
+    private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            when {
+                state.overview -> setOverview(false)
+                state.slideshow -> exitSlideshow()
+                state.notes -> setNotes(false)
+            }
+        }
+    }
+
+    private val hideHud = Runnable { state.hud = false }
+
+    private val pollStatus = object : Runnable {
+        override fun run() {
+            if (released) return
+            mirrorStatus()
+            main.postDelayed(this, 700)
+        }
+    }
+
+    private fun start() {
+        val content = activity.findViewById<ViewGroup>(android.R.id.content)
+        frame.setBackgroundColor(0xFF000000.toInt())
+        frame.addView(slideView, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(
+            ComposeView(activity).also { v -> v.setContent { SlideTheme { BottomChrome(this, state) } } },
+            FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM),
+        )
+        frame.addView(
+            ComposeView(activity).also { v -> v.setContent { SlideTheme { TopChrome(this, state) } } },
+            FrameLayout.LayoutParams(-1, -2, Gravity.TOP),
+        )
+        frame.addView(
+            ComposeView(activity).also { v -> v.setContent { SlideTheme { Hud(this, state) } } },
+            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END),
+        )
+        overviewView.setContent { SlideTheme { OverviewScreen(this, state) } }
+        overviewView.visibility = View.GONE
+        frame.addView(overviewView, FrameLayout.LayoutParams(-1, -1))
+        content.addView(frame, ViewGroup.LayoutParams(-1, -1))
+
+        activity.onBackPressedDispatcher.addCallback(activity, back)
+        activity.lifecycle.addObserver(
+            LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_DESTROY) release() },
+        )
+        WindowCompat.getInsetsController(activity.window, frame).isAppearanceLightStatusBars = false
+
+        val start = (lastIndex[fileTitle] ?: 0).coerceIn(0, maxOf(0, state.count - 1))
+        slideView.jumpTo(start)
+        loadMeta()
+        main.postDelayed(pollStatus, 700)
+    }
+
+    /** Reads titles, notes, hidden flags and transitions from the file in the background. */
+    private fun loadMeta() {
+        val f = file ?: return
+        Thread {
+            val m = PptxMeta.read(f)
+            val usable = when {
+                m == null -> null
+                m.size == state.count -> m
+                // The engine may not count hidden slides at all.
+                m.count { !it.hidden } == state.count -> m.filter { !it.hidden }
+                else -> null
+            }
+            main.post { if (!released) state.meta = usable }
+        }.start()
+    }
+
+    /** The first slide, once painted, becomes the document's preview on the home screen (once per open). */
+    private fun saveCover() {
+        val key = coverKey
+        if (coverSaved || key == null || released) return
+        val first = renderer.full(0) ?: return
+        coverSaved = true
+        app.dokinote.office.home.CoverCapture.save(activity, key, first.bmp)
+    }
+
+    /** Messages the viewer shows in its own (covered) status line, such as errors, are shown here too. */
+    private fun mirrorStatus() {
+        if (status.visibility != View.VISIBLE) return
+        val t = status.text?.toString().orEmpty()
+        if (t.isEmpty() || t == lastBanner) return
+        if (t.startsWith("Opened in") || t.startsWith("Opening ") || t.startsWith("Reading ") || t.startsWith("Adding fonts")) return
+        lastBanner = t
+        state.banner = t
+        main.postDelayed({ if (state.banner == t) state.banner = null }, 7000)
+    }
+
+    // ------------------------------------------------------------------ used by the slide canvas
+
+    fun slideMeta(i: Int): SlideMeta? = state.slide(i)
+    fun isHidden(i: Int): Boolean = state.slide(i)?.hidden == true
+    fun describe(i: Int): String = "Slide ${i + 1} of ${state.count}. " + state.titleOf(i)
+
+    fun onIndexChanged(i: Int) {
+        state.index = i
+        lastIndex[fileTitle] = i
+    }
+
+    fun toggleChrome() {
+        state.chrome = !state.chrome
+        if (!state.chrome) {
+            state.notes = false
+            updateBack()
+        }
+        bars(!state.chrome)
+    }
+
+    fun showHud() {
+        state.hud = true
+        main.removeCallbacks(hideHud)
+        main.postDelayed(hideHud, 3000)
+    }
+
+    // ------------------------------------------------------------------ used by the controls
+
+    fun close() = activity.finish()
+
+    fun showInfo() = onReport()
+
+    fun pick(i: Int) {
+        setOverview(false)
+        slideView.goTo(i)
+    }
+
+    fun openOverview() = setOverview(true)
+
+    fun setOverview(on: Boolean) {
+        state.overview = on
+        overviewView.visibility = if (on) View.VISIBLE else View.GONE
+        if (on) state.notes = false
+        updateBack()
+    }
+
+    fun toggleNotes() = setNotes(!state.notes)
+
+    fun setNotes(on: Boolean) {
+        state.notes = on
+        updateBack()
+    }
+
+    fun dismissBanner() {
+        state.banner = null
+    }
+
+    fun enterSlideshow() {
+        if (state.slideshow) return
+        state.slideshow = true
+        state.chrome = false
+        state.notes = false
+        state.hud = false
+        setOverview(false)
+        bars(true)
+        savedOrientation = activity.requestedOrientation
+        activity.requestedOrientation = if (renderer.aspect >= 1f) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        // A show never starts on a hidden slide.
+        if (isHidden(slideView.index)) {
+            val next = SlideGeometry.step(slideView.index, 1, state.count, { isHidden(it) }, true)
+            if (next != slideView.index) slideView.jumpTo(next)
+        }
+        slideView.scheduleAuto()
+        updateBack()
+    }
+
+    fun exitSlideshow() {
+        if (!state.slideshow) return
+        state.slideshow = false
+        state.hud = false
+        state.chrome = true
+        activity.requestedOrientation = savedOrientation
+        bars(false)
+        updateBack()
+    }
+
+    private fun updateBack() {
+        back.isEnabled = state.overview || state.slideshow || state.notes
+    }
+
+    private fun bars(hidden: Boolean) {
+        val c = WindowCompat.getInsetsController(activity.window, frame)
+        if (hidden) {
+            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            c.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    fun release() {
+        if (released) return
+        released = true
+        main.removeCallbacksAndMessages(null)
+        back.remove()
+        if (state.slideshow) {
+            activity.requestedOrientation = savedOrientation
+            state.slideshow = false
+        }
+        bars(false)
+        renderer.release()
+        (frame.parent as? ViewGroup)?.removeView(frame)
+        if (live[activity] === this) live.remove(activity)
+    }
+
+    companion object {
+        private val live = WeakHashMap<Activity, SlideUi>()
+        private val lastIndex = HashMap<String, Int>()
+
+        /**
+         * Takes over the screen for a presentation. Returns false for anything else, so the viewer shows it itself.
+         * Called again after the engine was restarted: the old controls are replaced and the slide is kept.
+         */
+        fun show(
+            activity: ComponentActivity,
+            client: EngineClient,
+            info: EngineClient.DocInfo,
+            file: File?,
+            title: String,
+            status: TextView,
+            onReport: () -> Unit,
+        ): Boolean {
+            if (info.type != EngProto.DOCTYPE_PRESENTATION || info.parts <= 0) return false
+            live.remove(activity)?.release()
+            val ui = SlideUi(activity, client, info, file, title, onReport, status)
+            live[activity] = ui
+            ui.start()
+            return true
+        }
+
+        /** True when the engine's answer was for a slide picture. */
+        fun onTile(activity: Activity, id: Int, ok: Boolean): Boolean = live[activity]?.renderer?.onTile(id, ok) ?: false
+    }
+}

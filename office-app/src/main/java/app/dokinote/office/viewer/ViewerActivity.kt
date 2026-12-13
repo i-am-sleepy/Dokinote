@@ -360,7 +360,8 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         opening = false
         baselineAsked = false
         val total = (SystemClock.elapsedRealtime() - openStartedAt) / 1000.0
-        docView.setDoc(info)
+        // office-b hook: presentations are shown by the slide viewer (slides/SlideUi), everything else by DocView
+        if (!app.dokinote.office.slides.SlideUi.show(this, client, info, openedFile, displayName, status, onReport = { showReport() })) docView.setDoc(info)
         val isText = info.type == 0
         isTextDoc = isText
         toolbarBox.visibility = if (isText) View.VISIBLE else View.GONE
@@ -467,7 +468,10 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
 
     override fun onCallback(signal: Int, payload: String) = docView.onCallback(signal, payload)
 
-    override fun onTile(id: Int, slot: Int, ok: Boolean, ms: Double) = docView.onTile(id, slot, ok, ms)
+    override fun onTile(id: Int, slot: Int, ok: Boolean, ms: Double) {
+        if (app.dokinote.office.slides.SlideUi.onTile(this, id, ok)) return // office-b hook: a slide picture
+        docView.onTile(id, slot, ok, ms)
+    }
 
     override fun onEngineDied() {
         val f = openedFile ?: return

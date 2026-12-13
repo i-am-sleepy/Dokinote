@@ -17,3 +17,10 @@ AndroidManifest.xml, office-app/build.gradle.kts (office-b dependency block), re
 
 ## Next
 CI result, fix compile errors, then merge into `track/office` and hand the APK to the user. Then the next task from the user.
+
+## 2026-12-13: slides (presentation viewer), branch `track/office-b`
+Task from the user: nail the pptx view mode, as complete as possible. The home screen is merged into `track/office` (user: "merge now"; the not-built extras are not wanted).
+New package `slides/`: `SlideView` (finger-following pager, pinch / double-tap zoom with sharp re-render of the zoomed part, slide-show mode with tap / keys / clicker keys, the file's own transitions: fade, push, wipe, cover, pull, split, zoom, others as fade), `SlideRenderer` (one engine request at a time, priority: this slide, sharp zoom detail, next/previous, previews), `SlideUi` + `SlideChrome.kt` (top bar, thumbnail strip, all-slides grid, speaker notes, full screen with landscape lock, hidden slides skipped in a show), `PptxMeta` (titles, notes, hidden, transitions, auto-advance from the file), `SlideGeometry`, `SlideTransitions`.
+JVM tests (kotlinc here): PptxMeta 21 checks and SlideGeometry 22 checks pass against a generated 7-slide deck (see tools/slides-tests/). Android parts compile only in CI and are NOT yet verified on a device.
+Shared files touched: `ViewerActivity` (two hook lines, see the board), `home/CoverCapture` + `home/ui/Common` (own files), `docs/THIRD_PARTY.md`.
+Not supported on purpose: object animations and Morph (shown as a plain change; the compatibility dialog already says so), embedded video (poster only), .ppt/.odp metadata (no notes/titles/transitions for old binary formats), pictures cached between opens.

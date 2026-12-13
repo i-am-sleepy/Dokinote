@@ -1,0 +1,507 @@
+package app.dokinote.office.slides
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.GestureDetector
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.VelocityTracker
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import kotlin.math.abs
+import kotlin.math.max
+
+/**
+ * The slide canvas: swipe between slides (the slides follow the finger), pinch and double-tap zoom with pan, and in a
+ * slide show tap to go forward / back with the slide's own transition. Pictures come from [SlideRenderer]; while one is
+ * still being painted the small preview is drawn in its place.
+ */
+class SlideView(context: Context, private val ui: SlideUi) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val gap = 20f * density
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val placeholder = Paint().apply { color = 0xFF1B1D21.toInt() }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF8A8F98.toInt()
+        textAlign = Paint.Align.CENTER
+        textSize = 16f * density
+    }
+    private val rect = RectF()
+
+    var index = 0
+        private set
+    private var zoom = 1f
+    private var tx = 0f
+    private var ty = 0f
+    private var dragX = 0f
+    private var scaling = false
+    private var anim: ValueAnimator? = null
+    private var velocity: VelocityTracker? = null
+    private var hasNext = false
+    private var hasPrev = false
+
+    private class Playing(val from: Int, val to: Int, val tr: SlideTransition) {
+        var t = 0f
+    }
+
+    private var playing: Playing? = null
+
+    private val count get() = ui.renderer.count
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    // ------------------------------------------------------------------ geometry
+
+    private fun fit(): FloatArray = SlideGeometry.fit(width.toFloat(), height.toFloat(), ui.renderer.aspect)
+
+    private fun display(): FloatArray = SlideGeometry.display(width.toFloat(), height.toFloat(), fit(), zoom, tx, ty)
+
+    private fun neighbor(dir: Int): Int = SlideGeometry.step(index, dir, count, { ui.isHidden(it) }, ui.slideshow)
+
+    private fun refocus() {
+        if (width <= 0 || height <= 0 || count == 0) return
+        val px = SlideGeometry.mainPixels(fit()[2], ui.renderer.aspect, 1.25f, MAX_PIXELS)
+        ui.renderer.focus(index, px[0], px[1])
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        zoom = 1f
+        tx = 0f
+        ty = 0f
+        dragX = 0f
+        refocus()
+    }
+
+    // ------------------------------------------------------------------ navigation
+
+    /** Shows [target] at once, without animation. */
+    fun jumpTo(target: Int) {
+        if (count == 0) return
+        stopAnimation()
+        commit(target.coerceIn(0, count - 1))
+    }
+
+    /** Goes to [target]; a neighbouring slide slides in, a far one is shown at once. */
+    fun goTo(target: Int) {
+        if (target == index || target !in 0 until count) return
+        stopAnimation()
+        when (target) {
+            neighbor(1) -> advance(1)
+            neighbor(-1) -> advance(-1)
+            else -> commit(target)
+        }
+    }
+
+    /** One step forward (+1) or back (-1); in a slide show forward steps use the slide's transition. */
+    fun advance(dir: Int) {
+        if (playing != null || count == 0) return
+        stopAnimation()
+        val target = neighbor(dir)
+        if (target == index) return
+        if (zoom > 1.01f) resetZoom()
+        val tr = ui.slideMeta(target)?.transition
+        if (ui.slideshow && dir > 0) {
+            if (tr == null || tr.kind == SlideTransition.Kind.CUT || tr.durationMs <= 0) {
+                commit(target)
+            } else {
+                playTransition(target, tr)
+            }
+        } else {
+            animateDrag(-dir * (width + gap)) { commit(target) }
+        }
+    }
+
+    private fun commit(target: Int) {
+        index = target
+        zoom = 1f
+        tx = 0f
+        ty = 0f
+        dragX = 0f
+        playing = null
+        ui.renderer.clearDetail()
+        refocus()
+        ui.onIndexChanged(index)
+        contentDescription = ui.describe(index)
+        scheduleAuto()
+        invalidate()
+    }
+
+    private fun playTransition(target: Int, tr: SlideTransition) {
+        val p = Playing(index, target, tr)
+        playing = p
+        val a = ValueAnimator.ofFloat(0f, 1f)
+        a.duration = tr.durationMs.toLong()
+        a.interpolator = LinearInterpolator()
+        a.addUpdateListener {
+            p.t = it.animatedValue as Float
+            invalidate()
+        }
+        a.addListener(object : AnimatorListenerAdapter() {
+            private var cancelled = false
+            override fun onAnimationCancel(animation: Animator) {
+                cancelled = true
+            }
+
+            override fun onAnimationEnd(animation: Animator) {
+                anim = null
+                if (playing === p) commit(p.to)
+            }
+        })
+        anim = a
+        a.start()
+    }
+
+    private fun animateDrag(to: Float, end: () -> Unit) {
+        val a = ValueAnimator.ofFloat(dragX, to)
+        val span = width + gap
+        a.duration = (abs(to - dragX) / span * 260f).toLong().coerceIn(90L, 260L)
+        a.interpolator = DecelerateInterpolator(1.6f)
+        a.addUpdateListener {
+            dragX = it.animatedValue as Float
+            invalidate()
+        }
+        a.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                anim = null
+                end()
+            }
+        })
+        anim = a
+        a.start()
+    }
+
+    private fun stopAnimation() {
+        val a = anim
+        anim = null
+        a?.cancel()
+        removeCallbacks(autoTask)
+        val p = playing
+        if (p != null) {
+            playing = null
+            commit(p.to)
+        }
+    }
+
+    // ------------------------------------------------------------------ slide show timing
+
+    private val autoTask = Runnable {
+        if (ui.slideshow && playing == null && dragX == 0f && anim == null) advance(1)
+    }
+
+    fun scheduleAuto() {
+        removeCallbacks(autoTask)
+        if (!ui.slideshow) return
+        val ms = ui.slideMeta(index)?.advanceAfterMs ?: return
+        if (ms > 0 && neighbor(1) != index) postDelayed(autoTask, ms.toLong())
+    }
+
+    // ------------------------------------------------------------------ zoom
+
+    private fun resetZoom() {
+        zoom = 1f
+        tx = 0f
+        ty = 0f
+        ui.renderer.clearDetail()
+        invalidate()
+    }
+
+    private fun zoomTo(newZoom: Float, fx: Float, fy: Float) {
+        val z = SlideGeometry.clampZoom(newZoom)
+        val p = SlideGeometry.zoomAbout(zoom, z, fx, fy, width.toFloat(), height.toFloat(), tx, ty)
+        zoom = z
+        val c = SlideGeometry.clampPan(width.toFloat(), height.toFloat(), fit(), zoom, p[0], p[1])
+        tx = c[0]
+        ty = c[1]
+        invalidate()
+    }
+
+    private fun animateZoom(target: Float, fx: Float, fy: Float) {
+        stopAnimation()
+        val z0 = zoom
+        val tx0 = tx
+        val ty0 = ty
+        val end: FloatArray = if (target <= 1f) {
+            floatArrayOf(0f, 0f)
+        } else {
+            val p = SlideGeometry.zoomAbout(z0, target, fx, fy, width.toFloat(), height.toFloat(), tx0, ty0)
+            SlideGeometry.clampPan(width.toFloat(), height.toFloat(), fit(), target, p[0], p[1])
+        }
+        val a = ValueAnimator.ofFloat(0f, 1f)
+        a.duration = 220
+        a.interpolator = DecelerateInterpolator()
+        a.addUpdateListener {
+            val k = it.animatedValue as Float
+            zoom = z0 + (target - z0) * k
+            tx = tx0 + (end[0] - tx0) * k
+            ty = ty0 + (end[1] - ty0) * k
+            invalidate()
+        }
+        a.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                anim = null
+                if (zoom <= 1.01f) resetZoom() else scheduleDetail()
+            }
+        })
+        anim = a
+        a.start()
+    }
+
+    private val detailTask = Runnable { requestDetailNow() }
+
+    private fun scheduleDetail() {
+        removeCallbacks(detailTask)
+        if (zoom > 1.15f) postDelayed(detailTask, 160)
+    }
+
+    /** Asks for a sharp picture of what is on screen (and a margin around it) once the fingers rest. */
+    private fun requestDetailNow() {
+        if (width <= 0 || zoom <= 1.15f) return
+        val disp = display()
+        val vis = SlideGeometry.visibleRegion(width.toFloat(), height.toFloat(), disp)
+        val region = SlideGeometry.expand(vis, 0.15f)
+        val sw = (region[2] - region[0]) * disp[2]
+        val sh = (region[3] - region[1]) * disp[3]
+        val px = SlideGeometry.regionPixels(sw, sh, 1f, MAX_PIXELS)
+        ui.renderer.requestDetail(index, region, px[0], px[1])
+    }
+
+    // ------------------------------------------------------------------ touch
+
+    private val scaleDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
+                stopAnimation()
+                scaling = true
+                dragX = 0f
+                return true
+            }
+
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                zoomTo(zoom * d.scaleFactor, d.focusX, d.focusY)
+                return true
+            }
+
+            override fun onScaleEnd(d: ScaleGestureDetector) {
+                scaling = false
+                if (zoom < 1.05f) resetZoom() else scheduleDetail()
+            }
+        },
+    )
+
+    private val gestures = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean {
+                hasNext = neighbor(1) != index
+                hasPrev = neighbor(-1) != index
+                return true
+            }
+
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+                if (scaling || playing != null) return false
+                if (zoom > 1.01f) {
+                    removeCallbacks(detailTask)
+                    val c = SlideGeometry.clampPan(width.toFloat(), height.toFloat(), fit(), zoom, tx - dx, ty - dy)
+                    tx = c[0]
+                    ty = c[1]
+                } else {
+                    var next = dragX - dx
+                    if ((next < 0f && !hasNext) || (next > 0f && !hasPrev)) next = dragX - dx * 0.3f
+                    dragX = next
+                }
+                invalidate()
+                return true
+            }
+
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (!ui.slideshow) return false
+                tap(e.x)
+                return true
+            }
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (ui.slideshow) return false
+                tap(e.x)
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (ui.slideshow || playing != null) return false
+                animateZoom(if (zoom > 1.2f) 1f else 2.5f, e.x, e.y)
+                return true
+            }
+
+            override fun onLongPress(e: MotionEvent) {
+                if (ui.slideshow) ui.showHud()
+            }
+        },
+    )
+
+    private fun tap(x: Float) {
+        if (playing != null) return
+        if (ui.slideshow) {
+            if (x < width * 0.3f) advance(-1) else advance(1)
+        } else {
+            ui.toggleChrome()
+        }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (count == 0) return true
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            velocity?.recycle()
+            velocity = VelocityTracker.obtain()
+            removeCallbacks(autoTask)
+            // A settling slide is finished at once so the new touch starts from a clean state.
+            anim?.takeIf { playing == null }?.end()
+        }
+        velocity?.addMovement(e)
+        scaleDetector.onTouchEvent(e)
+        gestures.onTouchEvent(e)
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) endTouch()
+        return true
+    }
+
+    private fun endTouch() {
+        val vt = velocity
+        var vx = 0f
+        if (vt != null) {
+            vt.computeCurrentVelocity(1000)
+            vx = vt.xVelocity
+            vt.recycle()
+        }
+        velocity = null
+        if (scaling || playing != null) return
+        if (zoom > 1.01f) {
+            scheduleDetail()
+            return
+        }
+        if (dragX == 0f) {
+            scheduleAuto()
+            return
+        }
+        val w = width.toFloat()
+        val dir = when {
+            dragX < -w * 0.22f || (vx < -900f && dragX < 0f) -> 1
+            dragX > w * 0.22f || (vx > 900f && dragX > 0f) -> -1
+            else -> 0
+        }
+        val target = if (dir != 0) neighbor(dir) else index
+        if (target != index) {
+            animateDrag(-dir * (w + gap)) { commit(target) }
+        } else {
+            animateDrag(0f) { scheduleAuto() }
+        }
+    }
+
+    // ------------------------------------------------------------------ keys (keyboards, presenter clickers)
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val volume = keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP
+        if (volume && !ui.slideshow) return super.onKeyDown(keyCode, event) // keep the system volume keys outside a show
+        return when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_DOWN,
+            KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { advance(1); true }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PAGE_UP,
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { advance(-1); true }
+            KeyEvent.KEYCODE_MOVE_HOME -> { goTo(0); true }
+            KeyEvent.KEYCODE_MOVE_END -> { goTo(count - 1); true }
+            KeyEvent.KEYCODE_ESCAPE -> if (ui.slideshow) { ui.exitSlideshow(); true } else super.onKeyDown(keyCode, event)
+            else -> super.onKeyDown(keyCode, event)
+        }
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        // Swallow the matching key-up of volume keys used in a show, so the system does not also change the volume.
+        val volume = keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP
+        return if (volume && ui.slideshow) true else super.onKeyUp(keyCode, event)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestFocus()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(autoTask)
+        removeCallbacks(detailTask)
+        anim?.cancel()
+        anim = null
+        super.onDetachedFromWindow()
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(Color.BLACK)
+        if (count == 0 || width <= 0) return
+        val fit = fit()
+        val p = playing
+        when {
+            p != null -> {
+                rect.set(fit[0], fit[1], fit[0] + fit[2], fit[1] + fit[3])
+                SlideTransitions.draw(
+                    canvas, p.tr, rect, ui.renderer.full(p.from)?.bmp ?: ui.renderer.thumb(p.from),
+                    ui.renderer.full(p.to)?.bmp ?: ui.renderer.thumb(p.to), p.t, paint,
+                )
+            }
+            zoom > 1.001f -> drawZoomed(canvas)
+            else -> {
+                for (k in -1..1) {
+                    val i = when (k) {
+                        0 -> index
+                        else -> neighbor(k).takeIf { it != index } ?: continue
+                    }
+                    val off = dragX + k * (width + gap)
+                    if (off >= width || off <= -width) continue
+                    rect.set(fit[0] + off, fit[1], fit[0] + fit[2] + off, fit[1] + fit[3])
+                    drawSlide(canvas, i, rect)
+                }
+            }
+        }
+    }
+
+    private fun drawSlide(canvas: Canvas, i: Int, r: RectF) {
+        val bmp = ui.renderer.full(i)?.bmp ?: ui.renderer.thumb(i)
+        if (bmp != null) {
+            canvas.drawBitmap(bmp, null, r, paint)
+        } else {
+            canvas.drawRect(r, placeholder)
+            canvas.drawText("${i + 1}", r.centerX(), r.centerY() + label.textSize / 3f, label)
+        }
+    }
+
+    private fun drawZoomed(canvas: Canvas) {
+        val d = display()
+        rect.set(d[0], d[1], d[0] + d[2], d[1] + d[3])
+        drawSlide(canvas, index, rect)
+        val det = ui.renderer.detail
+        if (det != null && det.part == index) {
+            val r = det.region
+            rect.set(d[0] + r[0] * d[2], d[1] + r[1] * d[3], d[0] + r[2] * d[2], d[1] + r[3] * d[3])
+            canvas.drawBitmap(det.bmp, null, rect, paint)
+        }
+    }
+
+    /** Called by the renderer when a picture arrived. */
+    fun pictureArrived() {
+        invalidate()
+    }
+
+    private companion object {
+        const val MAX_PIXELS = 2_000_000
+    }
+}
