@@ -65,6 +65,11 @@ class LokEngineService : Service() {
                 val mod = m.data.getInt("mod")
                 worker.execute { specialKey(code, mod) }
             }
+            EngProto.SAVECHOICE -> {
+                val d = Bundle(m.data)
+                val reply = m.replyTo
+                worker.execute { saveChoice(d, reply) }
+            }
             EngProto.COPYTEXT -> {
                 val reply = m.replyTo
                 worker.execute {
@@ -279,6 +284,7 @@ class LokEngineService : Service() {
     private fun save(d: Bundle, reply: Messenger?) {
         val out = Bundle()
         val t0 = System.nanoTime()
+        var decision = false
         try {
             val dc = doc ?: throw IllegalStateException("no document")
             val path = d.getString("path") ?: throw IllegalArgumentException("no path")
@@ -299,9 +305,12 @@ class LokEngineService : Service() {
                 val tE2 = System.nanoTime()
                 val split = "export %.0f ms, merge %.0f ms".format((tE1 - tE0) / 1e6, (tE2 - tE1) / 1e6)
                 if (!r.ok || !f.exists() || f.length() == 0L) {
+                    // Policy: the user decides each time. Keep LibreOffice's export aside until they answer (SAVECHOICE).
                     f.delete()
-                    b1.copyTo(f, overwrite = true)
-                    out.putBoolean("merged", false)
+                    val pend = File(cacheDir, "saved/pending.docx")
+                    pend.delete()
+                    b1.copyTo(pend, overwrite = true)
+                    decision = true
                     out.putString("mergeNote", (if (r.ok) "merged file was empty" else r.note) + " | " + split)
                 } else {
                     out.putBoolean("merged", true)
@@ -321,6 +330,30 @@ class LokEngineService : Service() {
             out.putBoolean("ok", false)
             out.putString("error", t.toString())
         }
+        out.putDouble("ms", (System.nanoTime() - t0) / 1_000_000.0)
+        send(reply, if (decision) EngProto.SAVEDECISION else EngProto.SAVED, out)
+    }
+
+    /** The user answered the question after a merge that was not possible: write LibreOffice's export, or drop it. */
+    private fun saveChoice(d: Bundle, reply: Messenger?) {
+        val out = Bundle()
+        val t0 = System.nanoTime()
+        val pend = File(cacheDir, "saved/pending.docx")
+        try {
+            val path = d.getString("path") ?: throw IllegalArgumentException("no path")
+            if (!d.getBoolean("accept") || !pend.exists()) throw IllegalStateException("not saved")
+            val f = File(path)
+            f.parentFile?.mkdirs()
+            pend.copyTo(f, overwrite = true)
+            out.putBoolean("ok", f.exists() && f.length() > 0)
+            out.putLong("bytes", f.length())
+            out.putBoolean("merged", false)
+            out.putString("mergeNote", d.getString("note") ?: "saved through LibreOffice's export")
+        } catch (t: Throwable) {
+            out.putBoolean("ok", false)
+            out.putString("error", if (d.getBoolean("accept")) t.toString() else "cancelled")
+        }
+        pend.delete()
         out.putDouble("ms", (System.nanoTime() - t0) / 1_000_000.0)
         send(reply, EngProto.SAVED, out)
     }
