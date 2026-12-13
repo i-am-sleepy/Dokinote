@@ -31,6 +31,8 @@ class EngineClient(private val app: Context, private val l: Listener) {
         fun onCallback(signal: Int, payload: String)
         fun onSaved(ok: Boolean, ms: Double, bytes: Long, error: String?, merged: Boolean, mergeNote: String?)
         fun onBaseline(ok: Boolean, ms: Double, error: String?)
+        /** The text of the selection, answering [copyText]. */
+        fun onCopied(text: String) {}
     }
 
     class DocInfo(val type: Int, val parts: Int, val wTwip: Long, val hTwip: Long, val loadMs: Double, val repaired: Boolean, val timing: String = "", val loadSplit: String = "")
@@ -186,6 +188,8 @@ class EngineClient(private val app: Context, private val l: Listener) {
 
     fun text(s: String) = post(EngProto.TEXT) { it.putString("text", s) }
     fun key(code: Int, mod: Int = 0) = post(EngProto.KEY) { it.putInt("key", code); it.putInt("mod", mod) }
+    fun copyText() = post(EngProto.COPYTEXT) {}
+    fun pasteText(text: String) = post(EngProto.PASTE) { it.putString("text", text) }
     fun selectionHandle(type: Int, x: Int, y: Int) = post(EngProto.SELHANDLE) { it.putInt("type", type); it.putInt("x", x); it.putInt("y", y) }
     fun mouse(type: Int, x: Int, y: Int, count: Int) = post(EngProto.MOUSE) { it.putInt("type", type); it.putInt("x", x); it.putInt("y", y); it.putInt("count", count) }
     fun uno(cmd: String, args: String = "") = post(EngProto.UNO) { it.putString("cmd", cmd); it.putString("args", args) }
@@ -264,6 +268,7 @@ class EngineClient(private val app: Context, private val l: Listener) {
             EngProto.TILE -> l.onTile(d.getInt("id"), d.getInt("slot"), d.getBoolean("ok"), d.getLong("ms10") / 100.0)
             EngProto.CB -> l.onCallback(d.getInt("signal"), d.getString("payload") ?: "")
             EngProto.SAVED -> l.onSaved(d.getBoolean("ok"), d.getDouble("ms"), d.getLong("bytes"), d.getString("error"), d.getBoolean("merged"), d.getString("mergeNote"))
+            EngProto.COPIED -> l.onCopied(d.getString("text") ?: "")
             EngProto.BASELINED -> l.onBaseline(d.getBoolean("ok"), d.getDouble("ms"), d.getString("error"))
         }
     }

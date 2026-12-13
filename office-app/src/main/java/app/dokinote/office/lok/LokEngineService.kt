@@ -32,7 +32,7 @@ class LokEngineService : Service() {
     private var big: ByteBuffer? = null
     private var currentPart = -1
     @Volatile private var uiReply: Messenger? = null
-    private val forwarded = setOf(0, 1, 2, 3, 4, 5, 13, 16)
+    private val forwarded = setOf(0, 1, 2, 3, 4, 5, 8, 13, 16) // 8 = state changes (bold, alignment ...)
     private val docCb = Document.MessageCallback { signal, payload ->
         if (signal in forwarded) {
             val b = Bundle()
@@ -64,6 +64,18 @@ class LokEngineService : Service() {
                 val code = m.data.getInt("key")
                 val mod = m.data.getInt("mod")
                 worker.execute { specialKey(code, mod) }
+            }
+            EngProto.COPYTEXT -> {
+                val reply = m.replyTo
+                worker.execute {
+                    val b = Bundle()
+                    b.putString("text", try { doc?.getTextSelection("text/plain;charset=utf-8") ?: "" } catch (t: Throwable) { "" })
+                    send(reply, EngProto.COPIED, b)
+                }
+            }
+            EngProto.PASTE -> {
+                val d = Bundle(m.data)
+                worker.execute { try { doc?.paste("text/plain;charset=utf-8", d.getString("text") ?: "") } catch (t: Throwable) { /* ignore */ } }
             }
             EngProto.SELHANDLE -> {
                 val d = Bundle(m.data)

@@ -17,6 +17,9 @@ object EngProto {
     const val SAVE = 19    // UI -> engine: path, fmt
     const val BASELINE = 25  // UI -> engine: export the unedited document (baseline for the non-destructive save)
     const val BASELINED = 26 // engine -> UI: ok, ms, error
+    const val COPYTEXT = 29  // UI -> engine: read the selected text (reply COPIED)
+    const val COPIED = 30    // engine -> UI: text
+    const val PASTE = 31     // UI -> engine: paste plain text (text)
     const val SELHANDLE = 28 // UI -> engine: move a text selection handle: type (0 start, 1 end), x, y (twips)
     const val PREWARM = 27   // UI -> engine: start LibreOffice now (no reply), so the later OPEN does not wait for it
 
