@@ -1,0 +1,40 @@
+package app.dokinote.office.ui.kit
+
+import android.content.Context
+import androidx.compose.runtime.mutableStateOf
+
+/** Which edge the vertical ribbon sits on (left-handed users). */
+enum class RibbonSide { RIGHT, LEFT }
+
+/**
+ * Settings of the editing screen only (the look of the whole app, theme / accent / wallpaper colours, is the home
+ * screen's `Prefs`, so both screens always match). Each property is Compose state and is saved on write.
+ */
+class EditorPrefs(context: Context) {
+    private val sp = context.applicationContext.getSharedPreferences("office-editor", Context.MODE_PRIVATE)
+
+    private val side = mutableStateOf(runCatching { RibbonSide.valueOf(sp.getString("ribbonSide", "RIGHT")!!) }.getOrDefault(RibbonSide.RIGHT))
+    var ribbonSide: RibbonSide
+        get() = side.value
+        set(v) { side.value = v; sp.edit().putString("ribbonSide", v.name).apply() }
+
+    private val recent = mutableStateOf(sp.getString("recentColors", "") ?: "")
+    private val fav = mutableStateOf(sp.getString("favoriteColors", "") ?: "")
+
+    /** Colours (#rrggbb) used lately / kept as favourites; comma separated in storage. */
+    var recentColors: List<String>
+        get() = recent.value.split(',').filter { it.isNotBlank() }
+        set(v) { recent.value = v.joinToString(","); sp.edit().putString("recentColors", recent.value).apply() }
+    var favoriteColors: List<String>
+        get() = fav.value.split(',').filter { it.isNotBlank() }
+        set(v) { fav.value = v.joinToString(","); sp.edit().putString("favoriteColors", fav.value).apply() }
+
+    fun addRecent(hex: String) {
+        recentColors = (listOf(hex.lowercase()) + recentColors.filter { !it.equals(hex, true) }).take(14)
+    }
+
+    fun toggleFavorite(hex: String) {
+        val h = hex.lowercase()
+        favoriteColors = if (favoriteColors.any { it.equals(h, true) }) favoriteColors.filter { !it.equals(h, true) } else (favoriteColors + h).take(14)
+    }
+}

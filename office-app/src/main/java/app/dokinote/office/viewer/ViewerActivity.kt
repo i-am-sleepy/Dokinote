@@ -23,8 +23,9 @@ import androidx.activity.enableEdgeToEdge
 import app.dokinote.office.ui.editor.EditorActions
 import app.dokinote.office.ui.editor.EditorScreen
 import app.dokinote.office.ui.editor.EditorState
-import app.dokinote.office.ui.kit.OfficeTheme
-import app.dokinote.office.ui.kit.UiPrefs
+import app.dokinote.office.home.data.Stores
+import app.dokinote.office.home.ui.OfficeTheme
+import app.dokinote.office.ui.kit.EditorPrefs
 import androidx.activity.result.contract.ActivityResultContracts
 import app.dokinote.office.compat.CompatAnalyzer
 import app.dokinote.office.compat.CompatReport
@@ -50,7 +51,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener, EditorActions
     private var report: CompatReport? = null
     private var pendingFile: File? = null
     private val ui = EditorState()
-    private lateinit var prefs: UiPrefs
+    private lateinit var prefs: EditorPrefs
     private var pendingCut = false
     private var savedFile: File? = null
 
@@ -117,10 +118,11 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener, EditorActions
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
         docView = DocView(this)
-        prefs = UiPrefs(this)
+        prefs = EditorPrefs(this)
+        val appPrefs = Stores.get(this).prefs
         setContent {
-            OfficeTheme(prefs) {
-                EditorScreen(ui, prefs, docView, this@ViewerActivity, onInset = { docView.bottomInset = it })
+            OfficeTheme(appPrefs) {
+                EditorScreen(ui, prefs, appPrefs, docView, this@ViewerActivity, onInset = { docView.bottomInset = it })
             }
         }
         client = EngineClient(applicationContext, this)

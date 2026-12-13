@@ -26,11 +26,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import app.dokinote.office.home.data.Prefs
+import app.dokinote.office.home.data.ThemeMode
+import app.dokinote.office.home.ui.isDark
+import app.dokinote.office.ui.kit.EditorPrefs
 import app.dokinote.office.ui.kit.RibbonSide
-import app.dokinote.office.ui.kit.ThemeMode
-import app.dokinote.office.ui.kit.UiPrefs
-import app.dokinote.office.ui.kit.isDark
-import app.dokinote.office.ui.kit.toneColor
 
 @Composable
 private fun <T> Segmented(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
@@ -65,7 +65,7 @@ private fun SwitchRow(label: String, value: Boolean, onChange: (Boolean) -> Unit
 
 /** Look and feel: theme, colours and which edge the vertical ribbon sits on. */
 @Composable
-fun OptionsWindow(prefs: UiPrefs, onDismiss: () -> Unit) {
+fun OptionsWindow(prefs: EditorPrefs, appPrefs: Prefs, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -73,17 +73,16 @@ fun OptionsWindow(prefs: UiPrefs, onDismiss: () -> Unit) {
                 Text("Appearance", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 Segmented(
                     "Theme", listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark"),
-                    prefs.themeMode,
-                ) { prefs.themeMode = it }
-                if (isDark(prefs)) SwitchRow("True black", prefs.trueBlack) { prefs.trueBlack = it }
-                if (Build.VERSION.SDK_INT >= 31) SwitchRow("Wallpaper colors", prefs.wallpaperColors) { prefs.wallpaperColors = it }
-                if (Build.VERSION.SDK_INT < 31 || !prefs.wallpaperColors) {
+                    appPrefs.themeMode,
+                ) { appPrefs.themeMode = it }
+                if (Build.VERSION.SDK_INT >= 31) SwitchRow("Wallpaper colors", appPrefs.wallpaperColors) { appPrefs.wallpaperColors = it }
+                if (Build.VERSION.SDK_INT < 31 || !appPrefs.wallpaperColors) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Accent color", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                            Box(Modifier.size(24.dp).clip(CircleShape).background(toneColor(prefs.accentHue, 48.0, 50.0)))
+                            Box(Modifier.size(24.dp).clip(CircleShape).background(Color.hsv(appPrefs.accentHue, 0.55f, 0.85f)))
                         }
-                        Slider(value = prefs.accentHue, onValueChange = { prefs.accentHue = it }, valueRange = 0f..360f)
+                        Slider(value = appPrefs.accentHue, onValueChange = { appPrefs.accentHue = it }, valueRange = 0f..360f)
                     }
                 }
                 Text("Ribbons", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)

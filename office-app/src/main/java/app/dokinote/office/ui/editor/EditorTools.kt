@@ -29,7 +29,7 @@ import app.dokinote.office.ui.kit.Hex
 import app.dokinote.office.ui.kit.Icons
 import app.dokinote.office.ui.kit.RibbonButton
 import app.dokinote.office.ui.kit.RibbonDivider
-import app.dokinote.office.ui.kit.UiPrefs
+import app.dokinote.office.ui.kit.EditorPrefs
 import app.dokinote.office.ui.kit.WindowButton
 
 private fun paint(hex: String) = Color(0xFF000000.toInt() or Hex.rgb(hex))
@@ -38,7 +38,7 @@ private fun sizeLabel(pt: Float): String = if (pt % 1f == 0f) pt.toInt().toStrin
 
 /** Character formatting: bold, italic, underline, strike, size, colours, super/subscript. */
 @Composable
-internal fun TextTools(ui: EditorState, prefs: UiPrefs, a: EditorActions, hint: HintSide) {
+internal fun TextTools(ui: EditorState, prefs: EditorPrefs, a: EditorActions, hint: HintSide) {
     RibbonButton("Bold", onClick = { a.uno(".uno:Bold") }, selected = ui.bold, hint = hint) { Icon(Icons.FormatBold, null) }
     RibbonButton("Italic", onClick = { a.uno(".uno:Italic") }, selected = ui.italic, hint = hint) { Icon(Icons.FormatItalic, null) }
     RibbonButton("Underline", onClick = { a.uno(".uno:Underline") }, selected = ui.underline, hint = hint) { Icon(Icons.FormatUnderlined, null) }
@@ -139,7 +139,7 @@ private fun SizeWindow(current: Float, onPick: (Float) -> Unit) {
 
 @Composable
 private fun ColorChooser(
-    prefs: UiPrefs, current: String, noneLabel: String,
+    prefs: EditorPrefs, current: String, noneLabel: String,
     onPick: (String) -> Unit, onCommit: (String) -> Unit, onNone: () -> Unit,
 ) {
     Column {

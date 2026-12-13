@@ -54,12 +54,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.dokinote.office.home.data.Prefs
 import app.dokinote.office.ui.kit.HintSide
 import app.dokinote.office.ui.kit.Icons
 import app.dokinote.office.ui.kit.RibbonButton
 import app.dokinote.office.ui.kit.RibbonDivider
 import app.dokinote.office.ui.kit.RibbonSide
-import app.dokinote.office.ui.kit.UiPrefs
+import app.dokinote.office.ui.kit.EditorPrefs
 import app.dokinote.office.viewer.DocView
 
 private val ribbonShape = RoundedCornerShape(24.dp)
@@ -81,7 +82,8 @@ private val EditTab.icon: ImageVector
 @Composable
 fun EditorScreen(
     ui: EditorState,
-    prefs: UiPrefs,
+    prefs: EditorPrefs,
+    appPrefs: Prefs,
     docView: DocView,
     actions: EditorActions,
     onInset: (Float) -> Unit,
@@ -91,7 +93,7 @@ fun EditorScreen(
     val density = LocalDensity.current
     var ribbonHeight by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().background(colors.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        TopBar(ui, prefs, actions)
+        TopBar(ui, prefs, appPrefs, actions)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(factory = { docView }, modifier = Modifier.fillMaxSize())
             if (ui.working) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
@@ -124,7 +126,7 @@ fun EditorScreen(
             }
             extras()
         }
-        AnimatedVisibility(visible = !ui.editing, enter = fadeIn(), exit = fadeOut()) { ReadingBar(ui, prefs, actions) }
+        AnimatedVisibility(visible = !ui.editing, enter = fadeIn(), exit = fadeOut()) { ReadingBar(ui, prefs, appPrefs, actions) }
     }
     LaunchedEffect(ui.editing) {
         if (!ui.editing) {
@@ -155,7 +157,7 @@ private fun StatusCard(ui: EditorState, actions: EditorActions) {
 }
 
 @Composable
-private fun TopBar(ui: EditorState, prefs: UiPrefs, actions: EditorActions) {
+private fun TopBar(ui: EditorState, prefs: EditorPrefs, appPrefs: Prefs, actions: EditorActions) {
     var menu by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -202,7 +204,7 @@ private fun TopBar(ui: EditorState, prefs: UiPrefs, actions: EditorActions) {
             }
         }
     }
-    if (options) OptionsWindow(prefs) { options = false }
+    if (options) OptionsWindow(prefs, appPrefs) { options = false }
 }
 
 @Composable
@@ -221,7 +223,7 @@ private fun BarAction(icon: ImageVector, label: String, active: Boolean = false,
 
 /** The bottom bar while reading: Edit, the compatibility report and Options. */
 @Composable
-private fun ReadingBar(ui: EditorState, prefs: UiPrefs, actions: EditorActions) {
+private fun ReadingBar(ui: EditorState, prefs: EditorPrefs, appPrefs: Prefs, actions: EditorActions) {
     var options by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -233,12 +235,12 @@ private fun ReadingBar(ui: EditorState, prefs: UiPrefs, actions: EditorActions) 
             BarAction(Icons.Tune, "Options") { options = true }
         }
     }
-    if (options) OptionsWindow(prefs) { options = false }
+    if (options) OptionsWindow(prefs, appPrefs) { options = false }
 }
 
 /** The floating horizontal ribbon: the tabs, then minimize and done. */
 @Composable
-private fun EditRibbon(ui: EditorState, prefs: UiPrefs, actions: EditorActions) {
+private fun EditRibbon(ui: EditorState, prefs: EditorPrefs, actions: EditorActions) {
     Surface(shape = ribbonShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 6.dp) {
         Row(Modifier.animateContentSize().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!ui.minimized) {
@@ -261,7 +263,7 @@ private fun EditRibbon(ui: EditorState, prefs: UiPrefs, actions: EditorActions) 
 }
 
 @Composable
-private fun SideRibbon(ui: EditorState, prefs: UiPrefs, actions: EditorActions) {
+private fun SideRibbon(ui: EditorState, prefs: EditorPrefs, actions: EditorActions) {
     val hint = if (prefs.ribbonSide == RibbonSide.LEFT) HintSide.RIGHT else HintSide.LEFT
     Surface(shape = ribbonShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 6.dp) {
         Column(
