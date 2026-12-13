@@ -550,7 +550,7 @@ object DocxMerge {
     }
 
     /** Run properties besides b/i/u that the editor can change. Each is kept as its attributes, e.g. "val=FF0000". */
-    private val EXT_PROPS = listOf("sz", "szCs", "color", "highlight", "shd")
+    private val EXT_PROPS = listOf("sz", "szCs", "color", "highlight", "shd", "strike", "vertAlign")
 
     private fun propOf(rPr: Element?, name: String): String? {
         val e = rPr?.let { child(it, name) } ?: return null

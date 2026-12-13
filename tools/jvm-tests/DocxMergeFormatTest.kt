@@ -156,4 +156,15 @@ fun main() {
     check("moving an item to another list: refused", r.xml == null, r.note)
     r = DocxMerge.mergeXml(oL, b0L, head + p("Item one" to lo, pPr = "<w:pStyle w:val=\"List\"/>") + tail)
     check("taking an item out of its list: refused", r.xml == null, r.note)
+
+    // strikethrough and super / subscript
+    r = DocxMerge.mergeXml(o, b0, head + p("Hello " to lo, "world" to "<w:strike/>$lo<w:vertAlign w:val=\"superscript\"/>", " today" to lo) + tail)
+    m = r.xml ?: ""
+    check("strikethrough + superscript: merged", r.xml != null, r.note)
+    check("strike and vertAlign present, in schema order", runs(m).getOrElse(1) { "" }.let { it.contains("<w:strike/>") && it.contains("w:val=\"superscript\"") } && inOrder(m), runs(m).getOrElse(1) { "" })
+    val oS = head + "<w:p w14:paraId=\"S1\"><w:r><w:rPr><w:strike/><w:sz w:val=\"24\"/></w:rPr><w:t>Hello world today</w:t></w:r></w:p>" + tail
+    val b0S = head + p("Hello world today" to "<w:strike/><w:sz w:val=\"24\"/>") + tail
+    r = DocxMerge.mergeXml(oS, b0S, head + p("Hello " to "<w:strike/><w:sz w:val=\"24\"/>", "world" to "<w:sz w:val=\"24\"/>", " today" to "<w:strike/><w:sz w:val=\"24\"/>") + tail)
+    m = r.xml ?: ""
+    check("strikethrough removed from one word", r.xml != null && !runs(m)[1].contains("strike") && runs(m)[0].contains("<w:strike/>"), r.note)
 }
