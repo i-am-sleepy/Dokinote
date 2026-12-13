@@ -149,6 +149,15 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener, EditorActions
         if (!sticky) main.postDelayed(hideStatus, holdMs)
     }
 
+    private fun queryName(uri: Uri): String? =
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        } catch (e: Exception) {
+            null
+        }
+
     @Volatile private var copyMs = 0L
     @Volatile private var compatMs = 0L
     @Volatile private var fontListMs = 0L

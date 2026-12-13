@@ -101,7 +101,7 @@ fun EditorScreen(
             StatusCard(ui, actions)
 
             val left = prefs.ribbonSide == RibbonSide.LEFT
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = ui.editing && !ui.minimized,
                 modifier = Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
                     .padding(bottom = with(density) { ribbonHeight.toDp() }, start = 6.dp, end = 6.dp),
@@ -111,7 +111,7 @@ fun EditorScreen(
                 SideRibbon(ui, prefs, actions)
             }
 
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = ui.editing,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically { it } + fadeIn(),
