@@ -14,7 +14,18 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import app.dokinote.office.ui.editor.EditorActions
+import app.dokinote.office.ui.editor.EditorScreen
+import app.dokinote.office.ui.editor.EditorState
+import app.dokinote.office.home.data.Stores
+import app.dokinote.office.home.ui.OfficeTheme
+import app.dokinote.office.ui.kit.EditorPrefs
 import androidx.activity.result.contract.ActivityResultContracts
 import app.dokinote.office.compat.CompatAnalyzer
 import app.dokinote.office.compat.CompatReport
@@ -27,9 +38,8 @@ import java.io.File
  * [DocView]. While opening it shows elapsed time; after 90 s it gives up (a damaged file can block the engine). If the
  * engine process is killed (for example by Android under memory pressure) the document is reopened once.
  */
-class ViewerActivity : ComponentActivity(), EngineClient.Listener {
+class ViewerActivity : ComponentActivity(), EngineClient.Listener, EditorActions {
     private lateinit var docView: DocView
-    private lateinit var status: TextView
     private lateinit var client: EngineClient
     private val main = Handler(Looper.getMainLooper())
 
@@ -40,13 +50,9 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     private var displayName = ""
     private var report: CompatReport? = null
     private var pendingFile: File? = null
-    private lateinit var infoButton: TextView
-    private lateinit var toolbar: LinearLayout
-    private lateinit var toolbarBox: LinearLayout
-    private lateinit var formatRowView: LinearLayout
-    private lateinit var paraRowView: LinearLayout
-    private var isTextDoc = false
-    private lateinit var editBtn: TextView
+    private val ui = EditorState()
+    private lateinit var prefs: EditorPrefs
+    private var pendingCut = false
     private var savedFile: File? = null
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -61,7 +67,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         } else if (uris.isEmpty()) {
             startOpen(f)
         } else {
-            status.text = "Adding fonts ..."
+            showStatus("Adding fonts ...", true)
             Thread {
                 val r = FontInstaller.install(this, uris)
                 runOnUiThread {
@@ -96,7 +102,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         override fun run() {
             if (!opening) return
             val s = (SystemClock.elapsedRealtime() - openStartedAt) / 1000
-            status.text = "Opening $displayName ... ${s}s"
+            ui.status = "Opening $displayName ... ${s}s"
             if (s >= OPEN_TIMEOUT_S) {
                 opening = false
                 client.kill()
@@ -110,85 +116,15 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        enableEdgeToEdge()
         docView = DocView(this)
-        status = TextView(this)
-        status.setTextColor(0xFFFFFFFF.toInt())
-        status.setBackgroundColor(0xAA000000.toInt())
-        status.textSize = 14f
-        status.setPadding(24, 20, 24, 20)
-        status.setOnClickListener { status.visibility = TextView.GONE }
-        val root = FrameLayout(this)
-        root.addView(docView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        root.addView(status, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
-        infoButton = TextView(this)
-        infoButton.text = "i"
-        infoButton.setTextColor(0xFFFFFFFF.toInt())
-        infoButton.setBackgroundColor(0x88000000.toInt())
-        infoButton.textSize = 18f
-        infoButton.gravity = Gravity.CENTER
-        infoButton.visibility = TextView.GONE
-        infoButton.setOnClickListener { showReport() }
-        val lp = FrameLayout.LayoutParams(96, 96, Gravity.BOTTOM or Gravity.END)
-        lp.setMargins(0, 0, 24, 280)
-        root.addView(infoButton, lp)
-        toolbar = LinearLayout(this)
-        toolbar.orientation = LinearLayout.HORIZONTAL
-        toolbar.setBackgroundColor(0xEE202124.toInt())
-        toolbar.visibility = View.GONE
-        val formatRow = LinearLayout(this)
-        formatRow.orientation = LinearLayout.HORIZONTAL
-        fun bar(label: String, target: LinearLayout = toolbar, onClick: () -> Unit): TextView {
-            val t = TextView(this)
-            t.text = label
-            t.setTextColor(0xFFFFFFFF.toInt())
-            t.textSize = 14f
-            t.gravity = Gravity.CENTER
-            t.setPadding(10, 26, 10, 26)
-            t.setOnClickListener { onClick() }
-            target.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            return t
+        prefs = EditorPrefs(this)
+        val appPrefs = Stores.get(this).prefs
+        setContent {
+            OfficeTheme(appPrefs) {
+                EditorScreen(ui, prefs, appPrefs, docView, this@ViewerActivity, onInset = { docView.bottomInset = it })
+            }
         }
-        editBtn = bar("Edit") { toggleEdit() }
-        bar("B") { docView.uno(".uno:Bold") }
-        bar("I") { docView.uno(".uno:Italic") }
-        bar("U") { docView.uno(".uno:Underline") }
-        bar("Undo") { docView.uno(".uno:Undo") }
-        bar("Redo") { docView.uno(".uno:Redo") }
-        bar("Save") { saveCopy() }
-        bar("Aa") { toggleRow(formatRowView) }
-        bar("¶") { toggleRow(paraRowView) }
-        // second row: text formatting. LibreOffice does the formatting; DocxMerge carries it into the original file.
-        bar("A-", formatRow) { docView.uno(".uno:Shrink") }
-        bar("A+", formatRow) { docView.uno(".uno:Grow") }
-        bar("Color", formatRow) { pickColor("Text color", TEXT_COLORS) { rgb -> docView.uno(".uno:Color", colorArg("Color", rgb)) } }
-        bar("Mark", formatRow) { pickColor("Highlight", HIGHLIGHT_COLORS) { rgb -> docView.uno(".uno:BackColor", colorArg("BackColor", rgb)) } }
-        // third row: paragraph formatting (hidden until the paragraph button is tapped)
-        val paraRow = LinearLayout(this)
-        paraRow.orientation = LinearLayout.HORIZONTAL
-        bar("Left", paraRow) { docView.uno(".uno:LeftPara") }
-        bar("Center", paraRow) { docView.uno(".uno:CenterPara") }
-        bar("Right", paraRow) { docView.uno(".uno:RightPara") }
-        bar("Full", paraRow) { docView.uno(".uno:JustifyPara") }
-        bar("Ind+", paraRow) { docView.uno(".uno:IncrementIndent") }
-        bar("Ind-", paraRow) { docView.uno(".uno:DecrementIndent") }
-        bar("Line", paraRow) {
-            AlertDialog.Builder(this).setTitle("Line spacing")
-                .setItems(arrayOf("1.0", "1.5", "2.0")) { _, which -> docView.uno(arrayOf(".uno:SpacePara1", ".uno:SpacePara15", ".uno:SpacePara2")[which]) }
-                .setNegativeButton("Cancel", null).show()
-        }
-        paraRow.visibility = View.GONE
-        formatRowView = formatRow
-        paraRowView = paraRow
-        toolbarBox = LinearLayout(this)
-        toolbarBox.orientation = LinearLayout.VERTICAL
-        toolbarBox.setBackgroundColor(0xEE202124.toInt())
-        toolbarBox.visibility = View.GONE
-        toolbarBox.addView(paraRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        toolbarBox.addView(formatRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        toolbarBox.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        toolbar.visibility = View.VISIBLE
-        root.addView(toolbarBox, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        setContentView(root)
         client = EngineClient(applicationContext, this)
         docView.attach(client)
         // Start the engine and read the font list now: both run while the file is picked, copied and checked.
@@ -205,49 +141,10 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         super.onDestroy()
     }
 
-    private fun toggleRow(row: LinearLayout) {
-        row.visibility = if (row.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        updateInset()
-    }
-
-    /** Keeps the end of the page and the caret clear of the toolbar rows that are showing. */
-    private fun updateInset() {
-        val rows = 1 + (if (formatRowView.visibility == View.VISIBLE) 1 else 0) + (if (paraRowView.visibility == View.VISIBLE) 1 else 0)
-        docView.bottomInset = if (isTextDoc) 50f + rows * 110f else 20f
-    }
-
-    /** JSON argument for a UNO command that takes one colour (RGB as a long; -1 = automatic / none). */
-    private fun colorArg(param: String, rgb: Int) = "{\"$param\":{\"type\":\"long\",\"value\":\"$rgb\"}}"
-
-    /** A grid of colour swatches; calls [onPick] with 0xRRGGBB, or -1 for the "automatic / none" entry. */
-    private fun pickColor(title: String, entries: List<Pair<String, Int>>, onPick: (Int) -> Unit) {
-        val dlg = AlertDialog.Builder(this).setTitle(title).setNegativeButton("Cancel", null).create()
-        val col = LinearLayout(this)
-        col.orientation = LinearLayout.VERTICAL
-        col.setPadding(24, 16, 24, 8)
-        var row: LinearLayout? = null
-        for ((i, e) in entries.withIndex()) {
-            if (i % 4 == 0) { row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; col.addView(row) }
-            val t = TextView(this)
-            t.contentDescription = e.first
-            t.gravity = Gravity.CENTER
-            t.textSize = 13f
-            t.setTextColor(0xFF000000.toInt())
-            if (e.second == -1) { t.text = e.first; t.setBackgroundColor(0xFFDDDDDD.toInt()) } else t.setBackgroundColor(0xFF000000.toInt() or e.second)
-            val lp = LinearLayout.LayoutParams(0, 120, 1f)
-            lp.setMargins(6, 6, 6, 6)
-            t.setOnClickListener { dlg.dismiss(); onPick(e.second) }
-            row!!.addView(t, lp)
-        }
-        dlg.setView(col)
-        dlg.show()
-    }
-
-    private val hideStatus = Runnable { status.visibility = TextView.GONE }
+    private val hideStatus = Runnable { ui.status = null }
 
     private fun showStatus(text: String, sticky: Boolean, holdMs: Long = 2500) {
-        status.text = text
-        status.visibility = TextView.VISIBLE
+        ui.status = text
         main.removeCallbacks(hideStatus) // an older message must not hide this one early
         if (!sticky) main.postDelayed(hideStatus, holdMs)
     }
@@ -274,8 +171,9 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
 
     private fun importUri(uri: Uri) {
         displayName = queryName(uri) ?: uri.lastPathSegment ?: "document"
-        status.text = "Reading $displayName ..."
-        status.visibility = TextView.VISIBLE
+        ui.title = displayName
+        ui.busy = true
+        showStatus("Reading $displayName ...", true)
         importStartedAt = SystemClock.elapsedRealtime()
         analysisDone = false
         openedInfo = null
@@ -323,7 +221,8 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
      */
     private fun afterAnalysis(f: File, r: CompatReport?) {
         report = r
-        infoButton.visibility = if (r != null) TextView.VISIBLE else TextView.GONE
+        ui.hasReport = r != null
+        ui.problems = r?.problems()?.size ?: 0
         if (openedInfo != null) showOpenReport() // the document was faster than the check: update the timing text
         val missing = r?.missingFonts() ?: emptyList()
         if (r == null || missing.isEmpty()) return
@@ -339,7 +238,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
             .show()
     }
 
-    private fun showReport() {
+    override fun showReport() {
         val r = report ?: return
         AlertDialog.Builder(this).setTitle("What this document needs").setMessage(r.text()).setPositiveButton("Close", null).show()
     }
@@ -361,11 +260,18 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         baselineAsked = false
         val total = (SystemClock.elapsedRealtime() - openStartedAt) / 1000.0
         // office-b hook: presentations are shown by the slide viewer (slides/SlideUi), everything else by DocView
-        if (!app.dokinote.office.slides.SlideUi.show(this, client, info, openedFile, displayName, status, onReport = { showReport() })) docView.setDoc(info)
+        if (!app.dokinote.office.slides.SlideUi.show(this, client, info, openedFile, displayName, status = { ui.status }, onReport = { showReport() })) docView.setDoc(info)
         val isText = info.type == 0
-        isTextDoc = isText
-        toolbarBox.visibility = if (isText) View.VISIBLE else View.GONE
-        updateInset()
+        ui.isText = isText
+        ui.opened = true
+        ui.busy = false
+        ui.title = displayName
+        ui.subtitle = when (info.type) {
+            0 -> "Text document"
+            1 -> "Spreadsheet (view only)"
+            2 -> "Presentation, ${info.parts} slides (view only)"
+            else -> "Drawing (view only)"
+        }
         app.dokinote.office.home.CoverCapture.schedule(docView, intent?.getStringExtra(app.dokinote.office.home.CoverCapture.EXTRA_KEY)) // office-b hook: first page becomes the home-screen preview
         openedInfo = info
         openedTotal = total
@@ -399,17 +305,19 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
 
     override fun onOpenFailed(message: String) {
         opening = false
+        ui.busy = false
         showStatus("Could not open: $message", true)
     }
 
     private var baselineAsked = false
 
-    private fun toggleEdit() {
+    override fun toggleEdit() {
         val on = !docView.editMode
         if (on && !baselineAsked && displayName.endsWith(".docx", ignoreCase = true)) {
             // Before the first edit the engine exports the document as loaded, so Save can merge only what changed
             // into the original file. Editing starts when it answers (onBaseline).
             baselineAsked = true
+            ui.preparing = true
             showStatus("Preparing to edit ...", true)
             client.baseline()
             return
@@ -418,6 +326,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     }
 
     override fun onBaseline(ok: Boolean, ms: Double, error: String?) {
+        ui.preparing = false
         applyEditMode(true)
         if (ok) showStatus("Editing is on (preparing took %.1f s). Tap the text to place the cursor.".format(ms / 1000), false)
         if (!ok) showStatus("Editing is on, but this file cannot be saved non-destructively (${error ?: "unknown"}). Saving will use LibreOffice's own export.", true)
@@ -425,8 +334,9 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
 
     private fun applyEditMode(on: Boolean) {
         docView.setEditMode(on)
-        editBtn.text = if (on) "Done" else "Edit"
-        editBtn.setBackgroundColor(if (on) 0xFF3367D6.toInt() else 0)
+        ui.editing = on
+        ui.preparing = false
+        ui.subtitle = if (on) "Editing" else "Text document"
         if (on) showStatus("Edit mode: tap the text to place the cursor, long-press to select a word.", false)
     }
 
@@ -441,12 +351,15 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         }
     }
 
+    override fun save() = saveCopy()
+
     private fun saveCopy() {
         val base = displayName.substringBeforeLast('.', displayName).replace(Regex("[^A-Za-z0-9._-]"), "_")
         val f = File(cacheDir, "saved/${base}_edited.docx")
         f.parentFile?.mkdirs()
         savedFile = f
         saving = true
+        ui.saving = true
         saveStartedAt = SystemClock.elapsedRealtime()
         main.post(saveTicker)
         client.save(f.absolutePath, "docx")
@@ -454,6 +367,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
 
     override fun onSaved(ok: Boolean, ms: Double, bytes: Long, error: String?, merged: Boolean, mergeNote: String?) {
         saving = false
+        ui.saving = false
         main.removeCallbacks(saveTicker)
         if (!ok) {
             showStatus("Save failed: ${error ?: "unknown error"}", true)
@@ -466,7 +380,63 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
         createDoc.launch("${base}_edited.docx")
     }
 
-    override fun onCallback(signal: Int, payload: String) = docView.onCallback(signal, payload)
+    override fun onCallback(signal: Int, payload: String) {
+        if (signal == 8) onState(payload) else docView.onCallback(signal, payload)
+    }
+
+    /** STATE_CHANGED from the engine: ".uno:Bold=true", ".uno:FontHeight=12" ... drives the ribbon buttons' selected look. */
+    private fun onState(p: String) {
+        val i = p.indexOf('=')
+        if (i < 0) return
+        val cmd = p.substring(0, i).removePrefix(".uno:").removePrefix("uno:")
+        val v = p.substring(i + 1)
+        val on = v == "true"
+        when (cmd) {
+            "Bold" -> ui.bold = on
+            "Italic" -> ui.italic = on
+            "Underline" -> ui.underline = on
+            "Strikeout" -> ui.strike = on
+            "SuperScript" -> ui.superscript = on
+            "SubScript" -> ui.subscript = on
+            "LeftPara" -> if (on) ui.align = 0
+            "CenterPara" -> if (on) ui.align = 1
+            "RightPara" -> if (on) ui.align = 2
+            "JustifyPara" -> if (on) ui.align = 3
+            "FontHeight" -> Regex("[0-9]+(\\.[0-9]+)?").find(v)?.value?.toFloatOrNull()?.let { ui.fontSize = it }
+        }
+    }
+
+    // ---------------------------------------------------------------- EditorActions (the Compose screen calls these)
+
+    override fun back() { finish() }
+
+    override fun uno(cmd: String, args: String) { docView.uno(cmd, args) }
+
+    override fun dismissStatus() {
+        main.removeCallbacks(hideStatus)
+        ui.status = null
+    }
+
+    override fun copy(cut: Boolean) {
+        pendingCut = cut
+        client.copyText()
+    }
+
+    override fun onCopied(text: String) {
+        if (text.isEmpty()) {
+            showStatus("Select some text first", false)
+            return
+        }
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Dokinote", text))
+        if (pendingCut) docView.uno(".uno:Cut")
+        showStatus(if (pendingCut) "Cut" else "Copied", false)
+    }
+
+    override fun paste() {
+        val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        if (text.isEmpty()) showStatus("The clipboard has no text", false) else client.pasteText(text)
+    }
 
     override fun onTile(id: Int, slot: Int, ok: Boolean, ms: Double) {
         if (app.dokinote.office.slides.SlideUi.onTile(this, id, ok)) return // office-b hook: a slide picture
@@ -487,17 +457,6 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener {
     }
 
     companion object {
-        private val TEXT_COLORS = listOf(
-            "Automatic" to -1, "Black" to 0x000000, "Dark red" to 0xC00000, "Red" to 0xFF0000, "Orange" to 0xFFC000, "Green" to 0x00B050,
-            "Light blue" to 0x00B0F0, "Blue" to 0x0070C0, "Dark blue" to 0x002060, "Purple" to 0x7030A0, "Gray" to 0x7F7F7F, "White" to 0xFFFFFF,
-        )
-
-        /** The fifteen colours of Word's highlight palette, plus "none". */
-        private val HIGHLIGHT_COLORS = listOf(
-            "No highlight" to -1, "Yellow" to 0xFFFF00, "Bright green" to 0x00FF00, "Turquoise" to 0x00FFFF, "Pink" to 0xFF00FF, "Blue" to 0x0000FF,
-            "Red" to 0xFF0000, "Dark blue" to 0x000080, "Teal" to 0x008080, "Green" to 0x008000, "Violet" to 0x800080, "Dark red" to 0x800000,
-            "Dark yellow" to 0x808000, "Dark gray" to 0x808080, "Light gray" to 0xC0C0C0, "Black" to 0x000000,
-        )
 
         const val OPEN_TIMEOUT_S = 90L
     }

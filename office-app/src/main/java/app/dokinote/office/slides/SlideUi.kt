@@ -8,7 +8,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.getValue
@@ -54,7 +53,7 @@ class SlideUi private constructor(
     private val file: File?,
     private val fileTitle: String,
     private val onReport: () -> Unit,
-    private val status: TextView,
+    private val status: () -> String?,
 ) {
     val state = SlideState(info.parts, fileTitle)
     private val main = Handler(Looper.getMainLooper())
@@ -152,10 +151,9 @@ class SlideUi private constructor(
         app.dokinote.office.home.CoverCapture.save(activity, key, first.bmp)
     }
 
-    /** Messages the viewer shows in its own (covered) status line, such as errors, are shown here too. */
+    /** Messages the viewer shows in its own (covered) status card, such as errors, are shown here too. */
     private fun mirrorStatus() {
-        if (status.visibility != View.VISIBLE) return
-        val t = status.text?.toString().orEmpty()
+        val t = status().orEmpty()
         if (t.isEmpty() || t == lastBanner) return
         if (t.startsWith("Opened in") || t.startsWith("Opening ") || t.startsWith("Reading ") || t.startsWith("Adding fonts")) return
         lastBanner = t
@@ -293,7 +291,7 @@ class SlideUi private constructor(
             info: EngineClient.DocInfo,
             file: File?,
             title: String,
-            status: TextView,
+            status: () -> String?,
             onReport: () -> Unit,
         ): Boolean {
             if (info.type != EngProto.DOCTYPE_PRESENTATION || info.parts <= 0) return false
