@@ -64,7 +64,7 @@ Functions:
   all caps / small caps .uno:CaseMapAllCaps (SmallCaps)                             <w:caps/> / <w:smallCaps/>
   double strikethrough .uno:DoubleStrikeout                                          <w:dstrike/>
   underline styles     .uno:UnderlineDouble / UnderlineDotted ...                     <w:u w:val="double|dotted|dash|wave ..."/>
-  character spacing    .uno:FontWork? no: Format > Character > Position: CharKerning  <w:spacing w:val="..."/>
+  character spacing    CharKerning property (the command is to be confirmed with the UNO script)  <w:spacing w:val="..."/>
   shadow / outline     .uno:Shadowed / .uno:OutlineFont                               <w:shadow/> / <w:outline/>
   clear formatting     .uno:ResetAttributes                                           removes the direct run properties
 Merge:   make EVERY run property (all children of w:rPr) tracked, not only b i u sz color highlight shd strike vertAlign:
