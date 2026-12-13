@@ -142,7 +142,7 @@ private fun ColorChooser(
     prefs: EditorPrefs, current: String, noneLabel: String,
     onPick: (String) -> Unit, onCommit: (String) -> Unit, onNone: () -> Unit,
 ) {
-    Column {
+    Column(Modifier.width(284.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).clickable { onNone() }
                 .padding(horizontal = 18.dp, vertical = 12.dp),

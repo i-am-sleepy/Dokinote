@@ -13,6 +13,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -241,12 +246,18 @@ fun SideWindow(onDismiss: () -> Unit, side: HintSide = HintSide.LEFT, content: @
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
+        val maxH = (LocalConfiguration.current.screenHeightDp - 48).dp
+        val maxW = (LocalConfiguration.current.screenWidthDp - 72).dp
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 3.dp,
             shadowElevation = 8.dp,
-        ) { content() }
+            modifier = Modifier.widthIn(max = maxW).heightIn(max = maxH),
+        ) {
+            // a window never grows past the screen; if its content is taller it scrolls
+            Box(Modifier.verticalScroll(rememberScrollState())) { content() }
+        }
     }
 }
 
