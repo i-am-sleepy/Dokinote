@@ -23,7 +23,8 @@ object SlideTransitions {
         c.clipRect(r)
         when (tr.kind) {
             SlideTransition.Kind.CUT -> bitmap(c, to, r, 0f, 0f, paint)
-            SlideTransition.Kind.FADE -> {
+            // MORPH is normally drawn by MorphScene; if it ever arrives here it is shown as a fade.
+            SlideTransition.Kind.FADE, SlideTransition.Kind.MORPH -> {
                 bitmap(c, from, r, 0f, 0f, paint)
                 paint.alpha = (255 * k).toInt()
                 bitmap(c, to, r, 0f, 0f, paint)
