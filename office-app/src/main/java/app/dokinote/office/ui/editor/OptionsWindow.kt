@@ -90,6 +90,7 @@ fun OptionsWindow(prefs: EditorPrefs, appPrefs: Prefs, onDismiss: () -> Unit) {
                     "Vertical ribbon side", listOf(RibbonSide.RIGHT to "Right", RibbonSide.LEFT to "Left"),
                     prefs.ribbonSide,
                 ) { prefs.ribbonSide = it }
+                SwitchRow("Show render statistics", prefs.showStats) { prefs.showStats = it }
                 Text(
                     "Long-press a ribbon button to see its name.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

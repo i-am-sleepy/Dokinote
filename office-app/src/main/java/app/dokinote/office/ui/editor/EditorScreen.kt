@@ -129,6 +129,10 @@ fun EditorScreen(
         }
         AnimatedVisibility(visible = !ui.editing, enter = fadeIn(), exit = fadeOut()) { ReadingBar(ui, prefs, appPrefs, actions) }
     }
+    LaunchedEffect(prefs.showStats) {
+        docView.showStats = prefs.showStats
+        docView.invalidate()
+    }
     LaunchedEffect(ui.editing) {
         if (!ui.editing) {
             ribbonHeight = 0
