@@ -3,6 +3,7 @@ package app.dokinote.engine
 import android.util.Log
 import com.artifex.mupdf.fitz.Document
 import com.artifex.mupdf.fitz.Outline
+import com.artifex.mupdf.fitz.PDFDocument
 import com.artifex.mupdf.fitz.PDFObject
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
@@ -20,6 +21,17 @@ import java.nio.file.StandardCopyOption
  * survives; an entry made or moved to another page here points to the top of its page.
  */
 object PdfOutline {
+    /**
+     * A new numbered object holding an empty dictionary, returned as an indirect reference. (The Java binding's `addObject`
+     * hands back the object it was given, not a reference to it, which made the entries point at each other directly and
+     * sent MuPDF into endless recursion.)
+     */
+    private fun newObject(pdf: PDFDocument): PDFObject {
+        val ref = pdf.createObject()
+        ref.writeObject(pdf.newDictionary())
+        return ref
+    }
+
     private fun step(text: String) {
         Log.i("DK-OUTLINE", text)
     }
@@ -148,10 +160,10 @@ object PdfOutline {
             }
 
             step("old outline checked")
-            val outlines = pdf.addObject(pdf.newDictionary())
+            val outlines = newObject(pdf)
             step("outlines made, indirect=${outlines.isIndirect}")
             outlines.put("Type", pdf.newName("Outlines"))
-            val refs = Array(n) { pdf.addObject(pdf.newDictionary()) }
+            val refs = Array(n) { newObject(pdf) }
             step("entry objects made")
             for (i in 0 until n) {
                 val e = entries[i]
