@@ -18,6 +18,12 @@ class EditorPrefs(context: Context) {
         get() = side.value
         set(v) { side.value = v; sp.edit().putString("ribbonSide", v.name).apply() }
 
+    private val stats = mutableStateOf(sp.getBoolean("showStats", false))
+    /** Draws the zoom / tile statistics over the page (for finding rendering problems). */
+    var showStats: Boolean
+        get() = stats.value
+        set(v) { stats.value = v; sp.edit().putBoolean("showStats", v).apply() }
+
     private val recent = mutableStateOf(sp.getString("recentColors", "") ?: "")
     private val fav = mutableStateOf(sp.getString("favoriteColors", "") ?: "")
 

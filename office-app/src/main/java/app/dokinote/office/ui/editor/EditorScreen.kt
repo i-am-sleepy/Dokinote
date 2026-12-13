@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
@@ -94,8 +95,8 @@ fun EditorScreen(
     var ribbonHeight by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().background(colors.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing)) {
         TopBar(ui, prefs, appPrefs, actions)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(factory = { docView }, modifier = Modifier.fillMaxSize())
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            AndroidView(factory = { docView }, modifier = Modifier.fillMaxSize().clipToBounds())
             if (ui.working) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
 
             StatusCard(ui, actions)
@@ -127,6 +128,10 @@ fun EditorScreen(
             extras()
         }
         AnimatedVisibility(visible = !ui.editing, enter = fadeIn(), exit = fadeOut()) { ReadingBar(ui, prefs, appPrefs, actions) }
+    }
+    LaunchedEffect(prefs.showStats) {
+        docView.showStats = prefs.showStats
+        docView.invalidate()
     }
     LaunchedEffect(ui.editing) {
         if (!ui.editing) {

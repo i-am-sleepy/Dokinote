@@ -43,6 +43,9 @@ class DocView(context: Context) : View(context) {
     private var info: EngineClient.DocInfo? = null
     private var slides = false
 
+    /** The zoom / tile counter drawn at the bottom of the page (a developer aid, off by default; Options turns it on). */
+    var showStats = false
+
     // text documents
     private var docW = 1f
 
@@ -784,6 +787,7 @@ class DocView(context: Context) : View(context) {
         canvas.drawColor(if (slides) Color.BLACK else gray)
         if (info == null) return
         if (slides) drawSlide(canvas) else drawPages(canvas)
+        if (!showStats && !slides) return
         val txt = if (slides) {
             "slide ${curSlide + 1} / ${info?.parts}"
         } else {
