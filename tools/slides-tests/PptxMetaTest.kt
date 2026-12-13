@@ -23,7 +23,7 @@ fun main(args: Array<String>) {
     check("wipe dir u moves up", m[2].transition?.kind == Kind.WIPE && m[2].transition?.dy == -1 && m[2].transition?.dx == 0)
     check("auto-advance 3000 ms read", m[2].advanceAfterMs == 3000, "${m[2].advanceAfterMs}")
     check("others have no auto-advance", m[0].advanceAfterMs == null && m[1].advanceAfterMs == null)
-    check("morph uses its fallback (fade), not the unknown choice", m[3].transition?.kind == Kind.FADE && m[3].transition?.name == "fade" && m[3].transition?.approximated == false, "${m[3].transition?.name}")
+    check("morph is kept (not replaced by its plain fade fallback)", m[3].transition?.kind == Kind.MORPH && m[3].transition?.name == "morph" && m[3].transition!!.durationMs >= 700, "${m[3].transition?.kind} ${m[3].transition?.durationMs}")
     check("split vert in", m[4].transition?.kind == Kind.SPLIT && m[4].transition?.horizontal == false && m[4].transition?.outwards == false)
     check("fast = 500 ms", m[4].transition?.durationMs == 500, "${m[4].transition?.durationMs}")
     check("zoom out, explicit p14:dur 900", m[5].transition?.kind == Kind.ZOOM && m[5].transition?.outwards == true && m[5].transition?.durationMs == 900, "${m[5].transition?.durationMs}")

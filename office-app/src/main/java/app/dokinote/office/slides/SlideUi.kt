@@ -67,6 +67,7 @@ class SlideUi private constructor(
     private val slideView: SlideView = SlideView(activity, this).also { slideViewRef = it }
     private val frame = FrameLayout(activity)
     private val overviewView = ComposeView(activity)
+    val media = SlideMedia(activity, frame, file, { slideViewRef.invalidate() }, { state.banner = it })
     private var released = false
     private var savedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private var lastBanner = ""
@@ -138,7 +139,12 @@ class SlideUi private constructor(
                 m.count { !it.hidden } == state.count -> m.filter { !it.hidden }
                 else -> null
             }
-            main.post { if (!released) state.meta = usable }
+            main.post {
+                if (!released) {
+                    state.meta = usable
+                    slideViewRef.invalidate()
+                }
+            }
         }.start()
     }
 
@@ -164,6 +170,11 @@ class SlideUi private constructor(
     // ------------------------------------------------------------------ used by the slide canvas
 
     fun slideMeta(i: Int): SlideMeta? = state.slide(i)
+    fun mediaShapes(i: Int): List<ShapeBox> =
+        state.slide(i)?.shapes?.filter { it.kind == ShapeKind.VIDEO || it.kind == ShapeKind.AUDIO }.orEmpty()
+
+    fun toggleMedia(s: ShapeBox, rect: android.graphics.RectF) = media.toggle(s, rect)
+    fun stopMedia() = media.stop()
     fun isHidden(i: Int): Boolean = state.slide(i)?.hidden == true
     fun describe(i: Int): String = "Slide ${i + 1} of ${state.count}. " + state.titleOf(i)
 
@@ -272,6 +283,7 @@ class SlideUi private constructor(
             state.slideshow = false
         }
         bars(false)
+        media.release()
         renderer.release()
         (frame.parent as? ViewGroup)?.removeView(frame)
         if (live[activity] === this) live.remove(activity)

@@ -24,8 +24,26 @@ class SlideTransition(
     /** The effect is approximated by a fade. */
     val approximated: Boolean = false,
 ) {
-    enum class Kind { CUT, FADE, PUSH, WIPE, COVER, PULL, SPLIT, ZOOM }
+    enum class Kind { CUT, FADE, PUSH, WIPE, COVER, PULL, SPLIT, ZOOM, MORPH }
 }
+
+enum class ShapeKind { SHAPE, PICTURE, GROUP, TABLE, VIDEO, AUDIO }
+
+/**
+ * An object on a slide, positioned as fractions (0..1) of the slide. [key] is what makes two objects "the same" on
+ * two slides besides their name: the picture file, or the text. [media] is the zip path of an embedded video / audio.
+ */
+class ShapeBox(
+    val name: String,
+    val kind: ShapeKind,
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    val rotation: Float,
+    val key: String,
+    val media: String?,
+)
 
 /** What the engine does not tell us about a slide, read from the file itself. */
 class SlideMeta(
@@ -35,6 +53,8 @@ class SlideMeta(
     val transition: SlideTransition?,
     /** Auto-advance after this many ms in a slide show (kiosk decks); null = on tap only. */
     val advanceAfterMs: Int?,
+    /** Positioned top-level objects (those that carry their own position), for morph and for media buttons. */
+    val shapes: List<ShapeBox> = emptyList(),
 )
 
 /**
@@ -48,6 +68,7 @@ object PptxMeta {
     private const val NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     private const val NS_MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
     private const val NS_P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+    private const val NS_P159 = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"
     private const val MAX_SLIDES = 600
     private const val MAX_PART_BYTES = 2_000_000L
 
@@ -64,7 +85,8 @@ object PptxMeta {
     private fun readZip(zip: ZipFile): List<SlideMeta>? {
         val presentation = bytes(zip, "ppt/presentation.xml") ?: return null
         val rels = relationships(bytes(zip, "ppt/_rels/presentation.xml.rels"))
-        val order = parseSlideList(presentation)
+        val pres = parseSlideList(presentation)
+        val order = pres.ids
         if (order.isEmpty()) return null
         val out = ArrayList<SlideMeta>()
         for (rid in order.take(MAX_SLIDES)) {
@@ -75,15 +97,15 @@ object PptxMeta {
                 out.add(SlideMeta("", false, "", null, null))
                 continue
             }
-            val s = parseSlide(slideXml)
-            var notes = ""
             val slideRels = relationships(bytes(zip, relsPathOf(path)))
+            val s = parseSlide(slideXml, slideRels, path.substringBeforeLast('/') + "/", pres.cx, pres.cy)
+            var notes = ""
             val notesRel = slideRels.values.firstOrNull { it.type.endsWith("/notesSlide") }
             if (notesRel != null) {
                 val notesPath = resolve(path.substringBeforeLast('/') + "/", notesRel.target)
                 bytes(zip, notesPath)?.let { notes = parseNotes(it) }
             }
-            out.add(SlideMeta(s.title, s.hidden, notes, s.transition, s.advanceAfterMs))
+            out.add(SlideMeta(s.title, s.hidden, notes, s.transition, s.advanceAfterMs, s.shapes))
         }
         return out
     }
@@ -96,7 +118,7 @@ object PptxMeta {
         return zip.getInputStream(e).use { it.readBytes() }
     }
 
-    private class Rel(val type: String, val target: String)
+    private class Rel(val type: String, val target: String, val external: Boolean = false)
 
     private fun relationships(xml: ByteArray?): Map<String, Rel> {
         if (xml == null) return emptyMap()
@@ -105,7 +127,7 @@ object PptxMeta {
             override fun startElement(uri: String?, localName: String?, qName: String?, a: Attributes) {
                 if (localName == "Relationship") {
                     val id = a.getValue("Id") ?: return
-                    map[id] = Rel(a.getValue("Type") ?: "", a.getValue("Target") ?: return)
+                    map[id] = Rel(a.getValue("Type") ?: "", a.getValue("Target") ?: return, a.getValue("TargetMode") == "External")
                 }
             }
         })
@@ -144,17 +166,26 @@ object PptxMeta {
         reader.parse(InputSource(ByteArrayInputStream(xml) as InputStream))
     }
 
-    private fun parseSlideList(xml: ByteArray): List<String> {
+    private class PresInfo(val ids: List<String>, val cx: Long, val cy: Long)
+
+    private fun parseSlideList(xml: ByteArray): PresInfo {
         val ids = ArrayList<String>()
+        var cx = 0L
+        var cy = 0L
         try {
             sax(xml, object : DefaultHandler() {
                 override fun startElement(uri: String?, localName: String?, qName: String?, a: Attributes) {
-                    if (localName == "sldId" && uri == NS_P) a.getValue(NS_R, "id")?.let { ids.add(it) }
+                    if (uri != NS_P) return
+                    if (localName == "sldId") a.getValue(NS_R, "id")?.let { ids.add(it) }
+                    if (localName == "sldSz") {
+                        cx = a.getValue("cx")?.toLongOrNull() ?: 0L
+                        cy = a.getValue("cy")?.toLongOrNull() ?: 0L
+                    }
                 }
             })
         } catch (_: Exception) {
         }
-        return ids
+        return PresInfo(ids, cx, cy)
     }
 
     private class SlideParse {
@@ -162,9 +193,25 @@ object PptxMeta {
         var hidden = false
         var transition: SlideTransition? = null
         var advanceAfterMs: Int? = null
+        val shapes = ArrayList<ShapeBox>()
     }
 
-    private fun parseSlide(xml: ByteArray): SlideParse {
+    private class ShapeRec(var kind: ShapeKind, val depth: Int) {
+        var name = ""
+        var x = 0L
+        var y = 0L
+        var cx = 0L
+        var cy = 0L
+        var hasOff = false
+        var hasExt = false
+        var rot = 0f
+        var blip: String? = null
+        var mediaRid: String? = null
+        var mediaRid2: String? = null
+        val text = StringBuilder()
+    }
+
+    private fun parseSlide(xml: ByteArray, rels: Map<String, Rel>, slideDir: String, sldW: Long, sldH: Long): SlideParse {
         val r = SlideParse()
         var plain: SlideTransition? = null
         var fallback: SlideTransition? = null
@@ -189,10 +236,61 @@ object PptxMeta {
                 val titleText = StringBuilder()
                 var firstTitleDone = false
                 var paraOpen = false
+                val stack = ArrayList<String>()
+                var rec: ShapeRec? = null
+
+                private fun trackStart(uri: String?, ln: String, a: Attributes) {
+                    val parent = stack.lastOrNull()
+                    stack.add(ln)
+                    val cur = rec
+                    if (cur == null) {
+                        if (uri == NS_P && parent == "spTree") {
+                            val kind = when (ln) {
+                                "sp", "graphicFrame" -> ShapeKind.SHAPE
+                                "pic" -> ShapeKind.PICTURE
+                                "grpSp" -> ShapeKind.GROUP
+                                else -> null
+                            }
+                            if (kind != null) rec = ShapeRec(kind, stack.size)
+                        }
+                        return
+                    }
+                    when {
+                        uri == NS_P && ln == "cNvPr" && cur.name.isEmpty() -> cur.name = a.getValue("name") ?: ""
+                        ln == "xfrm" && !cur.hasOff -> cur.rot = (a.getValue("rot")?.toFloatOrNull() ?: 0f) / 60000f
+                        uri == NS_A && ln == "off" && !cur.hasOff -> {
+                            cur.x = a.getValue("x")?.toLongOrNull() ?: 0L
+                            cur.y = a.getValue("y")?.toLongOrNull() ?: 0L
+                            cur.hasOff = true
+                        }
+                        uri == NS_A && ln == "ext" && cur.hasOff && !cur.hasExt && a.getValue("cx") != null -> {
+                            cur.cx = a.getValue("cx")?.toLongOrNull() ?: 0L
+                            cur.cy = a.getValue("cy")?.toLongOrNull() ?: 0L
+                            cur.hasExt = true
+                        }
+                        uri == NS_A && ln == "blip" -> if (cur.blip == null) cur.blip = a.getValue(NS_R, "embed")
+                        uri == NS_A && ln == "videoFile" -> { cur.kind = ShapeKind.VIDEO; cur.mediaRid = a.getValue(NS_R, "link") }
+                        uri == NS_A && ln == "audioFile" -> { cur.kind = ShapeKind.AUDIO; cur.mediaRid = a.getValue(NS_R, "link") }
+                        uri == NS_P14 && ln == "media" -> cur.mediaRid2 = a.getValue(NS_R, "embed")
+                        uri == NS_A && ln == "tbl" -> cur.kind = ShapeKind.TABLE
+                    }
+                }
+
+                private fun trackEnd() {
+                    val cur = rec
+                    if (cur != null && stack.size == cur.depth) {
+                        rec = null
+                        if (cur.hasOff && cur.hasExt && sldW > 0 && sldH > 0 && cur.cx > 0 && cur.cy > 0) {
+                            r.shapes.add(finishShape(cur, rels, slideDir, sldW, sldH))
+                        }
+                    }
+                    if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+                }
 
                 override fun startElement(uri: String?, localName: String?, qName: String?, a: Attributes) {
                     depth++
                     val ln = localName ?: return
+                    trackStart(uri, ln, a)
                     when {
                         depth == 1 && ln == "sld" -> r.hidden = a.getValue("show") == "0"
                         uri == NS_MC && ln == "Choice" -> inChoice++
@@ -238,10 +336,13 @@ object PptxMeta {
 
                 override fun characters(ch: CharArray, start: Int, length: Int) {
                     if (inText && shapeIsTitle && !firstTitleDone) text.append(ch, start, length)
+                    val cur = rec
+                    if (inText && cur != null && cur.kind == ShapeKind.SHAPE) cur.text.append(ch, start, length)
                 }
 
                 override fun endElement(uri: String?, localName: String?, qName: String?) {
                     val ln = localName
+                    if (ln != null) trackEnd()
                     when {
                         uri == NS_A && ln == "t" -> inText = false
                         uri == NS_MC && ln == "Choice" -> inChoice--
@@ -267,13 +368,40 @@ object PptxMeta {
         } catch (_: Exception) {
             // keep whatever was read
         }
-        r.transition = plain ?: fallback ?: choice
+        // Morph is kept even though the file also offers a plain fade for old programs.
+        r.transition = plain ?: choice?.takeIf { it.kind == SlideTransition.Kind.MORPH } ?: fallback ?: choice
         r.advanceAfterMs = plainAdv ?: fallbackAdv ?: choiceAdv
         return r
     }
 
+    private val VIDEO_EXT = setOf("mp4", "m4v", "mov", "wmv", "avi", "mpg", "mpeg", "webm", "mkv", "3gp")
+
+    private fun finishShape(cur: ShapeRec, rels: Map<String, Rel>, slideDir: String, sldW: Long, sldH: Long): ShapeBox {
+        val picRel = cur.blip?.let { rels[it] }?.takeIf { !it.external }
+        val picKey = picRel?.let { "img:" + resolve(slideDir, it.target) } ?: ""
+        val mediaRel = cur.mediaRid?.let { rels[it] }?.takeIf { !it.external }
+            ?: cur.mediaRid2?.let { rels[it] }?.takeIf { !it.external }
+        val media = mediaRel?.let { resolve(slideDir, it.target) }
+        var kind = cur.kind
+        if (media != null && kind != ShapeKind.VIDEO && kind != ShapeKind.AUDIO) {
+            kind = if (media.substringAfterLast('.', "").lowercase() in VIDEO_EXT) ShapeKind.VIDEO else ShapeKind.AUDIO
+        }
+        // A "video" that only links to a web address cannot be played here (no internet): it stays a picture.
+        if ((kind == ShapeKind.VIDEO || kind == ShapeKind.AUDIO) && media == null) kind = ShapeKind.PICTURE
+        val key = when (kind) {
+            ShapeKind.SHAPE -> cur.text.toString().lowercase().replace(Regex("\\s+"), " ").trim().take(80)
+            ShapeKind.PICTURE, ShapeKind.VIDEO, ShapeKind.AUDIO -> picKey
+            else -> ""
+        }
+        return ShapeBox(
+            cur.name, kind, cur.x.toFloat() / sldW, cur.y.toFloat() / sldH,
+            cur.cx.toFloat() / sldW, cur.cy.toFloat() / sldH, cur.rot, key, media,
+        )
+    }
+
     private fun buildTransition(uri: String?, name: String, a: Attributes, spd: String, dur: Int): SlideTransition {
-        val ms = (if (dur > 0) dur else when (spd) { "slow" -> 1000; "med" -> 750; else -> 500 }).coerceIn(250, 1400)
+        val raw = if (dur > 0) dur else when (spd) { "slow" -> 1000; "med" -> 750; else -> 500 }
+        val ms = raw.coerceIn(250, 1400)
         fun dir(): Pair<Int, Int> {
             val d = a.getValue("dir") ?: "l"
             var dx = 0
@@ -290,6 +418,7 @@ object PptxMeta {
         }
         return when (name) {
             "cut" -> SlideTransition(SlideTransition.Kind.CUT, durationMs = 0, name = name)
+            "morph" -> SlideTransition(SlideTransition.Kind.MORPH, durationMs = raw.coerceIn(700, 2000), name = name)
             "fade" -> SlideTransition(SlideTransition.Kind.FADE, durationMs = ms, name = name)
             "push" -> dir().let { SlideTransition(SlideTransition.Kind.PUSH, it.first, it.second, durationMs = ms, name = name) }
             "wipe" -> dir().let { SlideTransition(SlideTransition.Kind.WIPE, it.first, it.second, durationMs = ms, name = name) }

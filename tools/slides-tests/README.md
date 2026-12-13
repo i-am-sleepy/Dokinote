@@ -8,3 +8,9 @@
     kotlinc $S/SlideGeometry.kt GeometryTest.kt -include-runtime -d geo.jar && java -jar geo.jar
 
 Both print PASS/FAIL lines and `ALL PASS`.
+
+Morph and media (objects as fractions of the slide, matching, embedded movie):
+
+    python3 gen2.py                                  # writes deck2.pptx
+    kotlinc $S/PptxMeta.kt $S/MorphPlanner.kt MorphTest.kt -include-runtime -d morph.jar && java -jar morph.jar deck2.pptx
+    python3 morph_proto.py                           # contact sheet of the morph compositing steps on synthetic slides (needs PIL, numpy)

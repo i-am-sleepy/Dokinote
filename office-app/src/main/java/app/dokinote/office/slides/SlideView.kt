@@ -48,7 +48,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     private var hasNext = false
     private var hasPrev = false
 
-    private class Playing(val from: Int, val to: Int, val tr: SlideTransition) {
+    private class Playing(val from: Int, val to: Int, val tr: SlideTransition, val scene: MorphScene? = null) {
         var t = 0f
     }
 
@@ -76,6 +76,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        ui.stopMedia()
         zoom = 1f
         tx = 0f
         ty = 0f
@@ -123,6 +124,8 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     }
 
     private fun commit(target: Int) {
+        playing?.scene?.release()
+        ui.stopMedia()
         index = target
         zoom = 1f
         tx = 0f
@@ -137,8 +140,22 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         invalidate()
     }
 
-    private fun playTransition(target: Int, tr: SlideTransition) {
-        val p = Playing(index, target, tr)
+    private fun playTransition(target: Int, trIn: SlideTransition) {
+        var tr = trIn
+        var scene: MorphScene? = null
+        if (tr.kind == SlideTransition.Kind.MORPH) {
+            val f = ui.renderer.full(index)?.bmp
+            val t2 = ui.renderer.full(target)?.bmp
+            if (f != null && t2 != null) {
+                val pairs = MorphPlanner.plan(ui.slideMeta(index)?.shapes.orEmpty(), ui.slideMeta(target)?.shapes.orEmpty())
+                scene = MorphScene.build(f, t2, pairs)
+            }
+            // No matching objects (or a picture is late): the best a flat picture can do is a slow fade.
+            if (scene == null) {
+                tr = SlideTransition(SlideTransition.Kind.FADE, durationMs = tr.durationMs.coerceAtMost(1000), name = tr.name, approximated = true)
+            }
+        }
+        val p = Playing(index, target, tr, scene)
         playing = p
         val a = ValueAnimator.ofFloat(0f, 1f)
         a.duration = tr.durationMs.toLong()
@@ -282,6 +299,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
+                ui.stopMedia()
                 stopAnimation()
                 scaling = true
                 dragX = 0f
@@ -311,6 +329,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
 
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
                 if (scaling || playing != null) return false
+                ui.stopMedia()
                 if (zoom > 1.01f) {
                     removeCallbacks(detailTask)
                     val c = SlideGeometry.clampPan(width.toFloat(), height.toFloat(), fit(), zoom, tx - dx, ty - dy)
@@ -327,13 +346,13 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
 
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 if (!ui.slideshow) return false
-                tap(e.x)
+                tap(e.x, e.y)
                 return true
             }
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 if (ui.slideshow) return false
-                tap(e.x)
+                tap(e.x, e.y)
                 return true
             }
 
@@ -349,8 +368,13 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         },
     )
 
-    private fun tap(x: Float) {
+    private fun tap(x: Float, y: Float) {
         if (playing != null) return
+        val clip = mediaAt(x, y)
+        if (clip != null) {
+            ui.toggleMedia(clip.first, clip.second)
+            return
+        }
         if (ui.slideshow) {
             if (x < width * 0.3f) advance(-1) else advance(1)
         } else {
@@ -436,6 +460,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        playing?.scene?.release()
         removeCallbacks(autoTask)
         removeCallbacks(detailTask)
         anim?.cancel()
@@ -451,6 +476,10 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         val fit = fit()
         val p = playing
         when {
+            p != null && p.scene != null -> {
+                rect.set(fit[0], fit[1], fit[0] + fit[2], fit[1] + fit[3])
+                p.scene.draw(canvas, rect, p.t, paint)
+            }
             p != null -> {
                 rect.set(fit[0], fit[1], fit[0] + fit[2], fit[1] + fit[3])
                 SlideTransitions.draw(
@@ -469,6 +498,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
                     if (off >= width || off <= -width) continue
                     rect.set(fit[0] + off, fit[1], fit[0] + fit[2] + off, fit[1] + fit[3])
                     drawSlide(canvas, i, rect)
+                    if (k == 0 && dragX == 0f) drawMedia(canvas, floatArrayOf(rect.left, rect.top, rect.width(), rect.height()))
                 }
             }
         }
@@ -494,6 +524,60 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
             rect.set(d[0] + r[0] * d[2], d[1] + r[1] * d[3], d[0] + r[2] * d[2], d[1] + r[3] * d[3])
             canvas.drawBitmap(det.bmp, null, rect, paint)
         }
+        drawMedia(canvas, d)
+    }
+
+    // ------------------------------------------------------------------ video / audio buttons
+
+    private val mediaFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3000000.toInt() }
+    private val mediaInk = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val mediaPath = android.graphics.Path()
+
+    private fun shapeRect(s: ShapeBox, d: FloatArray) =
+        RectF(d[0] + s.x * d[2], d[1] + s.y * d[3], d[0] + (s.x + s.w) * d[2], d[1] + (s.y + s.h) * d[3])
+
+    /** A play button over every video / audio clip of the slide on screen (not over one that is playing as video). */
+    private fun drawMedia(canvas: Canvas, d: FloatArray) {
+        val clips = ui.mediaShapes(index)
+        if (clips.isEmpty()) return
+        val media = ui.media
+        for (c in clips) {
+            val active = media.active === c
+            if (active && media.videoShown) continue
+            val r = shapeRect(c, d)
+            val rad = (minOf(r.width(), r.height()) * 0.28f).coerceIn(16f * density, 34f * density)
+            val cx = r.centerX()
+            val cy = r.centerY()
+            canvas.drawCircle(cx, cy, rad, mediaFill)
+            when {
+                active && media.preparing -> {
+                    canvas.drawText("…", cx, cy + rad * 0.3f, mediaInk.also { it.textAlign = Paint.Align.CENTER; it.textSize = rad * 0.9f })
+                }
+                active && media.playing -> {
+                    val bar = rad * 0.16f
+                    canvas.drawRect(cx - bar * 1.8f, cy - rad * 0.4f, cx - bar * 0.5f, cy + rad * 0.4f, mediaInk)
+                    canvas.drawRect(cx + bar * 0.5f, cy - rad * 0.4f, cx + bar * 1.8f, cy + rad * 0.4f, mediaInk)
+                }
+                else -> {
+                    mediaPath.reset()
+                    mediaPath.moveTo(cx - rad * 0.28f, cy - rad * 0.42f)
+                    mediaPath.lineTo(cx - rad * 0.28f, cy + rad * 0.42f)
+                    mediaPath.lineTo(cx + rad * 0.48f, cy)
+                    mediaPath.close()
+                    canvas.drawPath(mediaPath, mediaInk)
+                }
+            }
+        }
+    }
+
+    private fun mediaAt(x: Float, y: Float): Pair<ShapeBox, RectF>? {
+        if (zoom <= 1.001f && dragX != 0f) return null
+        val d = if (zoom > 1.001f) display() else fit().let { floatArrayOf(it[0], it[1], it[2], it[3]) }
+        for (c in ui.mediaShapes(index)) {
+            val r = shapeRect(c, d)
+            if (r.contains(x, y)) return c to r
+        }
+        return null
     }
 
     /** Called by the renderer when a picture arrived. */
