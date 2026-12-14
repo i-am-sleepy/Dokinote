@@ -14,3 +14,8 @@ Morph and media (objects as fractions of the slide, matching, embedded movie):
     python3 gen2.py                                  # writes deck2.pptx
     kotlinc $S/PptxMeta.kt $S/MorphPlanner.kt MorphTest.kt -include-runtime -d morph.jar && java -jar morph.jar deck2.pptx
     python3 morph_proto.py                           # contact sheet of the morph compositing steps on synthetic slides (needs PIL, numpy)
+
+Animation engine (`slides/anim/*`, plain Kotlin; JSON in the format LibreOffice exports, see sd/source/ui/unoidl/unomodel.cxx AnimationsExporter):
+
+    A=$S/anim
+    kotlinc $A/MiniJson.kt $A/AnimTree.kt $A/AnimExpr.kt $A/AnimPlayer.kt AnimTest.kt -include-runtime -d anim.jar && java -jar anim.jar
