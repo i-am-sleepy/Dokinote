@@ -57,7 +57,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     private var playing: Playing? = null
 
     // ------------------------------------------------------------------ animations in a slide show
-    private var anim: SlideAnim? = null
+    private var slideAnim: SlideAnim? = null
     private var backwardNav = false
     private val animPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val animRect = RectF()
@@ -503,7 +503,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
                 )
             }
             zoom > 1.001f -> drawZoomed(canvas)
-            anim.let { it != null && it.index == index && ui.slideshow } && dragX == 0f -> drawAnim(canvas, anim!!, fit)
+            slideAnim.let { it != null && it.index == index && ui.slideshow } && dragX == 0f -> drawAnim(canvas, slideAnim!!, fit)
             else -> {
                 for (k in -1..1) {
                     val i = when (k) {
@@ -601,11 +601,11 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
 
     private fun wantsAnim(i: Int) = ui.slideshow && ui.animationAvailable(i)
 
-    private fun animPending(): Boolean = wantsAnim(index) && (anim?.index != index)
+    private fun animPending(): Boolean = wantsAnim(index) && (slideAnim?.index != index)
 
     private fun clearAnim() {
-        anim?.layers?.recycle()
-        anim = null
+        slideAnim?.layers?.recycle()
+        slideAnim = null
     }
 
     private fun requestAnim(atEnd: Boolean) {
@@ -627,7 +627,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
             return
         }
         clearAnim()
-        anim = a
+        slideAnim = a
         if (atEnd && a.player.stepCount > 0) {
             a.step = a.player.stepCount - 1
             a.t = FOREVER_T
@@ -653,7 +653,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
 
     /** A click / key inside a slide with animations plays the next step (or finishes the running one). True when it was used. */
     private fun stepAnimation(dir: Int): Boolean {
-        val a = anim ?: return false
+        val a = slideAnim ?: return false
         if (a.index != index) return false
         removeCallbacks(autoTask)
         if (dir > 0) {
