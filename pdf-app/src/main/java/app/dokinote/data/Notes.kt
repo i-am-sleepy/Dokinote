@@ -11,6 +11,8 @@ import app.dokinote.annot.Ids
 import app.dokinote.annot.Marks
 import app.dokinote.annot.ListItem
 import app.dokinote.annot.NoteMarkdown.Outcome
+import app.dokinote.annot.PageMap
+import app.dokinote.annot.PageRemap
 import app.dokinote.annot.PageText
 import app.dokinote.annot.Quote
 import app.dokinote.annot.Rev
@@ -149,6 +151,8 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         private set
 
     private val lock = Mutex()
+    /** Set once the pages of the PDF were changed: this object belongs to the old file and writes nothing more into it. */
+    @Volatile private var frozen = false
     /** Writing marks into the PDF can take a while; it must not hold up saving the next mark (only [lock] does that). */
     private val pdfLock = Mutex()
     @Volatile private var doc: DocRecord? = null
@@ -371,6 +375,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
      */
     suspend fun syncPdf(): Result<Int> = pdfLock.withLock {
         withContext(Dispatchers.IO) {
+            if (frozen) return@withContext Result.success(0)
             try {
                 // 1. What is to be written. The vault lock is held for this look only, so saving marks goes on meanwhile.
                 val (s, d, marks) = lock.withLock {
@@ -440,6 +445,57 @@ class DocNotes(private val session: DocSession, private val name: String, privat
             } catch (e: Exception) {
                 pdfNote = "Could not write marks into the PDF: ${e.message}"
                 Result.failure(e)
+            }
+        }
+    }
+
+    /** Called as soon as the PDF's pages were changed: from now on this object writes nothing more into the file. */
+    fun freeze() {
+        frozen = true
+    }
+
+    /** What a page change did to the notes: records moved to their new pages, kept as plain text, deleted. */
+    class PageReport(val moved: Int, val kept: Int, val dropped: Int)
+
+    /**
+     * The pages of this PDF were changed (see `PageRemap`): the extracts and marks follow their pages, the record gets the new
+     * fingerprint and page count (so the PDF is found again), links in the notes are written anew. Records on removed pages
+     * stay as plain text in the notes ([keepText]) or go with their blocks. This object writes nothing more into the PDF.
+     */
+    suspend fun pagesChanged(map: PageMap, fingerprint: Fingerprint, newPages: Int, keepText: Boolean): Result<PageReport> = pdfLock.withLock {
+        lock.withLock {
+            withContext(Dispatchers.IO) {
+                frozen = true
+                try {
+                    val s = store() ?: return@withContext Result.success(PageReport(0, 0, 0))
+                    val d = doc ?: return@withContext Result.success(PageReport(0, 0, 0))
+                    val by = prefs.deviceId
+                    val all = s.readAnnotations(d.id)
+                    val out = PageRemap.annotations(all, map, by)
+                    val keep = ArrayList<Annotation>()
+                    val fin = LinkedHashMap<String, Annotation>()
+                    for (a in out.moved) fin[a.id] = a
+                    var current = all.map { fin[it.id] ?: it }
+                    val changed = LinkedHashMap<String, Annotation>()
+                    var dropped = 0
+                    for (g in out.gone) {
+                        if (keepText && g.role != "item") {
+                            keep.add(g)
+                            continue
+                        }
+                        dropped++
+                        for (c in Edits.delete(current, g.id, by)) changed[c.id] = c
+                        current = current.map { changed[it.id] ?: it }
+                    }
+                    for ((id, c) in changed) fin[id] = c
+                    val saved = s.pagesChanged(d.copy(fingerprint = fingerprint.value, pages = newPages), name, fin.values.toList(), keep, emptyList(), by)
+                    doc = saved.doc
+                    Result.success(PageReport(out.moved.count { it.kind == "extract" }, keep.size, dropped))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
             }
         }
     }

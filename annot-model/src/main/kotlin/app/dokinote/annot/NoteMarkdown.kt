@@ -590,6 +590,19 @@ object NoteMarkdown {
         .trim()
 
     /**
+     * Keeps the text of the block of [id] but cuts it from the PDF: its page link becomes plain "p.N (page removed)", and the
+     * block stays as a left-over (its hash is rewritten so it does not count as edited by the user). Null when the block is
+     * missing or the user edited it (their edit is not touched).
+     */
+    fun detach(note: String, id: String): String? {
+        val b = parseBlocks(note).firstOrNull { it.id == id } ?: return null
+        if (bodyHash(b.body) != b.hash) return null
+        val body = b.body.replace(Regex("\\[(p\\.[^\\]]*)]\\(dokinote://[^)]*\\)")) { "${it.groupValues[1]} (page removed)" }
+        if (body == b.body) return note
+        return note.substring(0, b.start) + Rendered(b.id, b.rev, b.page, b.offset, body).full + note.substring(b.end)
+    }
+
+    /**
      * Removes the block of [id] (and one blank line after it). Null when it is missing, or when the user edited it and
      * [force] is false (a deletion the user asked for in the app passes force = true and keeps a copy of the edit).
      */

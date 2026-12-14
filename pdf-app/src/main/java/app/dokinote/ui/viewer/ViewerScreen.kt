@@ -94,7 +94,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Panel { NONE, CONTENTS, BOOKMARKS, OPTIONS, JUMP, DETAILS }
+private enum class Panel { NONE, CONTENTS, BOOKMARKS, OPTIONS, JUMP, DETAILS, PAGES, EDIT_PAGES, EXTRACT_PAGES }
 
 /** In-document search state; the search itself runs in [Reader]. */
 class SearchState {
@@ -569,6 +569,9 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
                         bookmarked = BookmarkOps.at(vm.bookmarks.list(model.ref.key), page) != null,
                         onBookmark = { toggleBookmark() },
                         onBookmarks = { panel = Panel.BOOKMARKS },
+                        onPages = { panel = Panel.PAGES },
+                        onEditPages = { panel = Panel.EDIT_PAGES },
+                        onExtractPages = { panel = Panel.EXTRACT_PAGES },
                     )
                 }
             }
@@ -767,6 +770,17 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
             model = model, session = session, store = vm.bookmarks, page = page, pages = pages,
             startOnBookmarks = panel == Panel.BOOKMARKS,
             onGo = { p, y -> view?.goToPage(p, y) },
+            onClose = { panel = Panel.NONE },
+            onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
+        )
+        Panel.PAGES, Panel.EDIT_PAGES, Panel.EXTRACT_PAGES -> PagesScreen(
+            vm = vm, model = model, session = session, notes = notes, page = page,
+            start = when (panel) {
+                Panel.EDIT_PAGES -> PagesMode.EDIT
+                Panel.EXTRACT_PAGES -> PagesMode.EXTRACT
+                else -> PagesMode.BROWSE
+            },
+            onGo = { p -> view?.goToPage(p) },
             onClose = { panel = Panel.NONE },
             onMessage = { msg -> Toast.makeText(context, msg, Toast.LENGTH_LONG).show() },
         )

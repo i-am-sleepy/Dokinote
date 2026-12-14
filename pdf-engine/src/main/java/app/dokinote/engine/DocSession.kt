@@ -66,6 +66,16 @@ class DocSession private constructor(
         (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4),
     )
 
+    /** Small page pictures for the page grid; made when first used, freed with the session. */
+    private var thumbsInstance: PageThumbs? = null
+    val thumbs: PageThumbs
+        get() = synchronized(this) {
+            thumbsInstance ?: PageThumbs(password).also {
+                thumbsInstance = it
+                if (closed) it.close()
+            }
+        }
+
     private val queryThread = Executors.newSingleThreadExecutor { r -> Thread(r, "doc-query").apply { isDaemon = true } }
     private val queryDispatcher = queryThread.asCoroutineDispatcher()
     private var queryDoc: Document? = null // query thread only
@@ -254,6 +264,7 @@ class DocSession private constructor(
         closed = true
         onSizesChanged = null
         renderer.close()
+        synchronized(this) { thumbsInstance?.close() }
         queryThread.execute {
             try { queryDoc?.destroy() } catch (_: Throwable) {}
             queryDoc = null
@@ -264,6 +275,31 @@ class DocSession private constructor(
 
     companion object {
         private const val TEXT_CACHE = 8
+
+        /**
+         * The first and last page text of a file, without opening a whole session (the fingerprint of a PDF whose pages were just
+         * changed). Blocking.
+         */
+        fun fingerprintTexts(file: File, password: String?): Pair<String, String> {
+            val d = Document.openDocument(file.absolutePath)
+            try {
+                if (d.needsPassword() && !d.authenticatePassword(password ?: "")) throw PasswordRequired()
+                if (d.isReflowable()) d.layout(ReflowLayout.W, ReflowLayout.H, ReflowLayout.EM)
+                val n = d.countPages()
+                fun text(i: Int): String {
+                    val p = d.loadPage(i)
+                    try {
+                        return PageTextLoader.load(p, i).text
+                    } finally {
+                        p.destroy()
+                    }
+                }
+                val first = text(0)
+                return first to (if (n > 1) text(n - 1) else first)
+            } finally {
+                d.destroy()
+            }
+        }
 
         /** Blocking. Throws [PasswordRequired] when the document needs a (new) password. */
         fun open(file: File, password: String?): DocSession {

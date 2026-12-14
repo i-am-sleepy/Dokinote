@@ -220,6 +220,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         model.state = DocState.Ready(session)
     }
 
+    /**
+     * The file of an open document was changed under it (its pages were edited): closes the old session and opens the file
+     * again at [page]. What is cached about the old file (the outline the reader holds) is dropped.
+     */
+    fun reload(model: ViewerModel, page: Int) {
+        (model.state as? DocState.Ready)?.session?.close()
+        model.page = page
+        model.offset = 0f
+        model.outlineRows = null
+        model.outlineBase = null
+        model.outlineEditable = true
+        model.outlineNextKey = 1L
+        model.stored?.let { recents.savePosition(it.key, page, 0f) }
+        load(model, null)
+    }
+
     /** Returns false when there is nothing to go back to. */
     fun back(): Boolean {
         if (stack.size <= 1) return false

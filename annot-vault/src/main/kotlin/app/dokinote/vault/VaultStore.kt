@@ -298,6 +298,29 @@ class VaultStore(val root: File) {
         return saved
     }
 
+    // ------------------------------------------------------------------ pages of the PDF changed
+
+    /**
+     * The pages of a PDF were changed (deleted, moved, turned; see `PageRemap`). [newDoc] carries the new fingerprint and page
+     * count and is written first, so the PDF is found again. [moved] are written with their new pages and projected again (the
+     * page links in the notes follow). [keep] are records whose page was removed but whose text stays in the notes: the block
+     * is cut from the PDF (`NoteMarkdown.detach`) and the record deleted. [drop] are records (already marked deleted) that go
+     * with their blocks.
+     */
+    fun pagesChanged(newDoc: DocRecord, pdfName: String, moved: List<Annotation>, keep: List<Annotation>, drop: List<Annotation>, by: String): Saved {
+        writeDoc(newDoc)
+        for (a in keep) {
+            val note = noteFileOf(newDoc, a.topic)?.takeIf { it.isFile }
+            if (note != null) {
+                val text = note.readText(Charsets.UTF_8)
+                val cut = NoteMarkdown.detach(text, a.id)
+                if (cut != null && cut != text) writeAtomic(note, cut)
+            }
+            writeAnnotation(a.copy(deleted = true, rev = a.next(by)))
+        }
+        return save(newDoc, pdfName, moved + drop)
+    }
+
     // ------------------------------------------------------------------ topic notes
 
     private fun topicFile(id: String) = File(File(dk, "notes"), "$id.json")
