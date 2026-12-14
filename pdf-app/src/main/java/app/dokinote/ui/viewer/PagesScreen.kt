@@ -654,7 +654,7 @@ private fun MoveToDialog(count: Int, pages: Int, onDismiss: () -> Unit, onMove: 
 }
 
 /** The pages of another PDF as a grid to pick from; [onAdd] gets the picked pages (0-based, in order). */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ImportPicker(
     session: DocSession, file: File, name: String, count: Int, where: String,
