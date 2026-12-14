@@ -54,24 +54,23 @@ Status:         not started / in progress / done (version)
 | View | zoom, page layout, ruler, navigation pane | zoom by pinch; rest not started |
 | Calc / Impress | spreadsheet and slide editing | out of scope until Writer is in good shape |
 
-## Strip 1: Home > Font (specified, to build next)
+## Strip 1: Home > Font (built in 0.7.0, untested on the phone)
 
-```
-### Home > Font
-Functions:
-  font name            .uno:CharFontName (args CharFontName.FamilyName)            <w:rFonts w:ascii w:hAnsi w:eastAsia w:cs>
-  case                 .uno:ChangeCaseToUpper / ToLower / SentenceCase / CapitalizeEveryWord / ToggleCase   changes the TEXT (a text edit)
-  all caps / small caps .uno:CaseMapAllCaps (SmallCaps)                             <w:caps/> / <w:smallCaps/>
-  double strikethrough .uno:DoubleStrikeout                                          <w:dstrike/>
-  underline styles     .uno:UnderlineDouble / UnderlineDotted ...                     <w:u w:val="double|dotted|dash|wave ..."/>
-  character spacing    CharKerning property (the command is to be confirmed with the UNO script)  <w:spacing w:val="..."/>
-  shadow / outline     .uno:Shadowed / .uno:OutlineFont                               <w:shadow/> / <w:outline/>
-  clear formatting     .uno:ResetAttributes                                           removes the direct run properties
-Merge:   make EVERY run property (all children of w:rPr) tracked, not only b i u sz color highlight shd strike vertAlign:
-         `EXT_PROPS` becomes the whole schema list; clear formatting then falls out (all removed).
-Phone UI: Text tab, grouped: Font name (window with a searchable list: the document's fonts first, then installed, recent fonts),
-         Case (window with 5 choices), Effects (window: small caps, all caps, double strike, shadow, outline), Underline style
-         (window), Spacing (window with expanded / condensed / normal), Clear formatting (button).
-Tests:   merge tests per property, real MRCP.docx via UNO script, font list = FontScan names with original case.
-Status:  not started (waiting for the user's confirmation of the choices below)
-```
+What it does (commands verified with desktop LibreOffice 24.2 through a UNO script on the real MRCP.docx):
+
+| Function | Command | Written into the original as |
+|---|---|---|
+| font name (searchable list, each name in its own font, document fonts first, recent, all installed) | `.uno:CharFontName` (`CharFontName.FamilyName`) | `<w:rFonts>` replaced by LibreOffice's attributes (theme attributes of that run go away so the new name wins); a font the original's `fontTable.xml` lacks is added there, charset hint changes are ignored |
+| size (list, larger, smaller) | `.uno:FontHeight`, `.uno:Grow`, `.uno:Shrink` | `<w:sz>` |
+| bold, italic, underline | `.uno:Bold`, `.uno:Italic`, `.uno:Underline` | `<w:b>`, `<w:i>`, `<w:u>` |
+| underline styles: double, dotted | `.uno:UnderlineDouble`, `.uno:UnderlineDotted` | `<w:u w:val="double|dotted">` |
+| strikethrough, superscript, subscript | `.uno:Strikeout`, `.uno:SuperScript`, `.uno:SubScript` | `<w:strike>`, `<w:vertAlign>` |
+| small capitals, shadow, outline | `.uno:SmallCaps`, `.uno:Shadowed`, `.uno:OutlineFont` | `<w:smallCaps>`, `<w:shadow>`, `<w:outline>` |
+| case: UPPERCASE, lowercase, Sentence, Capitalize Each Word, tOGGLE | `.uno:ChangeCaseToUpper` / `ToLower` / `ToSentenceCase` / `ToTitleCase` / `ToToggleCase` | a text edit (the formatting of the original runs is kept) |
+| character spacing (-1, -0.5, 0, +1, +3 pt) | `.uno:Spacing` (`Spacing` in 1/100 mm) | `<w:spacing w:val>` (twips) |
+| text colour, highlight | `.uno:Color`, `.uno:BackColor` | `<w:color>`, `<w:shd>` |
+| clear formatting | `.uno:ResetAttributes` | every run property removed (all of them are compared) |
+
+Merge: `EXT_PROPS` is now every child of `w:rPr` except the style reference, b, i, u (35 names), so ANY run property change is carried and clear formatting works.
+
+Not possible with LibreOffice commands (checked): double strikethrough (`.uno:DoubleStrikeout` does nothing), all capitals as a property (`.uno:Caps`, `.uno:UpperCase` do nothing; use "UPPERCASE" which changes the text), underline styles other than double / dotted (`.uno:UnderlineDash` did nothing). Not built: underline colour, text effects (glow, reflection), character scale, kerning, emboss / engrave.

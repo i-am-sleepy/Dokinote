@@ -18,6 +18,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,25 +41,47 @@ private fun paint(hex: String) = Color(0xFF000000.toInt() or Hex.rgb(hex))
 
 private fun sizeLabel(pt: Float): String = if (pt % 1f == 0f) pt.toInt().toString() else "%.1f".format(pt)
 
-/** Character formatting: bold, italic, underline, strike, size, colours, super/subscript. */
+/** The Font strip: font name, size, bold / italic / underline, effects, case, spacing, colours, clear formatting. */
 @Composable
 internal fun TextTools(ui: EditorState, prefs: EditorPrefs, a: EditorActions, hint: HintSide) {
-    RibbonButton("Bold", onClick = { a.uno(".uno:Bold") }, selected = ui.bold, hint = hint) { Icon(Icons.FormatBold, null) }
-    RibbonButton("Italic", onClick = { a.uno(".uno:Italic") }, selected = ui.italic, hint = hint) { Icon(Icons.FormatItalic, null) }
-    RibbonButton("Underline", onClick = { a.uno(".uno:Underline") }, selected = ui.underline, hint = hint) { Icon(Icons.FormatUnderlined, null) }
-    RibbonButton("Strikethrough", onClick = { a.uno(".uno:Strikeout") }, selected = ui.strike, hint = hint) { Icon(Icons.FormatStrikethrough, null) }
-    Box(Modifier.padding(vertical = 3.dp)) { RibbonDivider(24.dp, 1.dp) }
-    RibbonButton("Larger text", onClick = { a.uno(".uno:Grow") }, hint = hint) { Icon(Icons.TextIncrease, null) }
+    var fontDialog by remember { mutableStateOf(false) }
+    RibbonButton(
+        if (ui.fontName.isEmpty()) "Font" else "Font: ${ui.fontName}", onClick = { fontDialog = true }, hint = hint,
+    ) { Text("Aa", style = MaterialTheme.typography.labelLarge) }
     WindowButton(
         label = "Font size", hint = hint,
-        icon = { Text(if (ui.fontSize > 0f) sizeLabel(ui.fontSize) else "Aa", style = MaterialTheme.typography.labelLarge, maxLines = 1) },
+        icon = { Text(if (ui.fontSize > 0f) sizeLabel(ui.fontSize) else "Pt", style = MaterialTheme.typography.labelLarge, maxLines = 1) },
     ) { close ->
         SizeWindow(ui.fontSize) { pt ->
             a.uno(".uno:FontHeight", fontHeightArg(pt))
             close()
         }
     }
+    RibbonButton("Larger text", onClick = { a.uno(".uno:Grow") }, hint = hint) { Icon(Icons.TextIncrease, null) }
     RibbonButton("Smaller text", onClick = { a.uno(".uno:Shrink") }, hint = hint) { Icon(Icons.TextDecrease, null) }
+    Box(Modifier.padding(vertical = 3.dp)) { RibbonDivider(24.dp, 1.dp) }
+    RibbonButton("Bold", onClick = { a.uno(".uno:Bold") }, selected = ui.bold, hint = hint) { Icon(Icons.FormatBold, null) }
+    RibbonButton("Italic", onClick = { a.uno(".uno:Italic") }, selected = ui.italic, hint = hint) { Icon(Icons.FormatItalic, null) }
+    RibbonButton("Underline", onClick = { a.uno(".uno:Underline") }, selected = ui.underline, hint = hint) { Icon(Icons.FormatUnderlined, null) }
+    WindowButton(label = "Effects and underline style", hint = hint, icon = { Icon(Icons.FormatStrikethrough, null) }) { _ -> EffectsWindow(ui, a) }
+    WindowButton(label = "Change case", hint = hint, icon = { Text("aA", style = MaterialTheme.typography.labelLarge) }) { close ->
+        ChoiceWindow(
+            listOf(
+                "UPPERCASE" to ".uno:ChangeCaseToUpper", "lowercase" to ".uno:ChangeCaseToLower", "Sentence case" to ".uno:ChangeCaseToSentenceCase",
+                "Capitalize Each Word" to ".uno:ChangeCaseToTitleCase", "tOGGLE cASE" to ".uno:ChangeCaseToToggleCase",
+            ),
+        ) { cmd -> a.uno(cmd); close() }
+    }
+    WindowButton(label = "Character spacing", hint = hint, icon = { Text("A↔A", style = MaterialTheme.typography.labelSmall, maxLines = 1) }) { close ->
+        Column(Modifier.width(210.dp).padding(vertical = 8.dp)) {
+            listOf("Very tight (-1 pt)" to -35, "Tight (-0.5 pt)" to -18, "Normal" to 0, "Loose (+1 pt)" to 35, "Very loose (+3 pt)" to 106).forEach { (label, v) ->
+                Text(
+                    label, style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.fillMaxWidth().clickable { a.uno(".uno:Spacing", spacingArg(v)); close() }.padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+            }
+        }
+    }
     Box(Modifier.padding(vertical = 3.dp)) { RibbonDivider(24.dp, 1.dp) }
     WindowButton(
         label = "Text color", hint = hint,
@@ -85,8 +112,52 @@ internal fun TextTools(ui: EditorState, prefs: EditorPrefs, a: EditorActions, hi
         )
     }
     Box(Modifier.padding(vertical = 3.dp)) { RibbonDivider(24.dp, 1.dp) }
-    RibbonButton("Superscript", onClick = { a.uno(".uno:SuperScript") }, selected = ui.superscript, hint = hint) { Icon(Icons.Superscript, null) }
-    RibbonButton("Subscript", onClick = { a.uno(".uno:SubScript") }, selected = ui.subscript, hint = hint) { Icon(Icons.Subscript, null) }
+    RibbonButton("Clear formatting", onClick = { a.uno(".uno:ResetAttributes") }, hint = hint) { Icon(Icons.FormatClear, null) }
+    if (fontDialog) FontPickerDialog(ui, prefs, a) { fontDialog = false }
+}
+
+@Composable
+private fun ChoiceWindow(items: List<Pair<String, String>>, onPick: (String) -> Unit) {
+    Column(Modifier.width(230.dp).padding(vertical = 8.dp)) {
+        items.forEach { (label, cmd) ->
+            Text(
+                label, style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.fillMaxWidth().clickable { onPick(cmd) }.padding(horizontal = 20.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EffectRow(icon: ImageVector?, label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(22.dp)) else Box(Modifier.size(22.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** Strikethrough, super / subscript, small capitals, shadow, outline, and the underline styles. */
+@Composable
+private fun EffectsWindow(ui: EditorState, a: EditorActions) {
+    Column(Modifier.width(250.dp).padding(vertical = 8.dp)) {
+        EffectRow(Icons.FormatStrikethrough, "Strikethrough", ui.strike) { a.uno(".uno:Strikeout") }
+        EffectRow(Icons.Superscript, "Superscript", ui.superscript) { a.uno(".uno:SuperScript") }
+        EffectRow(Icons.Subscript, "Subscript", ui.subscript) { a.uno(".uno:SubScript") }
+        EffectRow(null, "Small capitals", ui.flags["SmallCaps"] == true) { a.uno(".uno:SmallCaps") }
+        EffectRow(null, "Shadow", ui.flags["Shadowed"] == true) { a.uno(".uno:Shadowed") }
+        EffectRow(null, "Outline", ui.flags["OutlineFont"] == true) { a.uno(".uno:OutlineFont") }
+        Text(
+            "Underline style", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        EffectRow(Icons.FormatUnderlined, "Single", false) { a.uno(".uno:Underline") }
+        EffectRow(null, "Double", ui.flags["UnderlineDouble"] == true) { a.uno(".uno:UnderlineDouble") }
+        EffectRow(null, "Dotted", ui.flags["UnderlineDotted"] == true) { a.uno(".uno:UnderlineDotted") }
+    }
 }
 
 /** Alignment, indent and line spacing. */

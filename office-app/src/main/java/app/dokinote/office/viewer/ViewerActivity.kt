@@ -222,6 +222,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener, EditorActions
     private fun afterAnalysis(f: File, r: CompatReport?) {
         report = r
         ui.hasReport = r != null
+        ui.docFonts = r?.fonts?.map { it.name } ?: emptyList()
         ui.problems = r?.problems()?.size ?: 0
         if (openedInfo != null) showOpenReport() // the document was faster than the check: update the timing text
         val missing = r?.missingFonts() ?: emptyList()
@@ -419,6 +420,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener, EditorActions
         val cmd = p.substring(0, i).removePrefix(".uno:").removePrefix("uno:")
         val v = p.substring(i + 1)
         val on = v == "true"
+        if (v == "true" || v == "false") ui.flags[cmd] = on
         when (cmd) {
             "Bold" -> ui.bold = on
             "Italic" -> ui.italic = on
@@ -430,6 +432,7 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener, EditorActions
             "CenterPara" -> if (on) ui.align = 1
             "RightPara" -> if (on) ui.align = 2
             "JustifyPara" -> if (on) ui.align = 3
+            "CharFontName" -> ui.fontName = v
             "FontHeight" -> Regex("[0-9]+(\\.[0-9]+)?").find(v)?.value?.toFloatOrNull()?.let { ui.fontSize = it }
         }
     }
@@ -439,6 +442,8 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener, EditorActions
     override fun back() { finish() }
 
     override fun uno(cmd: String, args: String) { docView.uno(cmd, args) }
+
+    override fun fontFamilies(): List<Pair<String, String>> = app.dokinote.office.compat.FontCatalog.families().map { it.name to it.path }
 
     override fun dismissStatus() {
         main.removeCallbacks(hideStatus)

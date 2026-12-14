@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -272,7 +273,7 @@ private fun SideRibbon(ui: EditorState, prefs: EditorPrefs, actions: EditorActio
     val hint = if (prefs.ribbonSide == RibbonSide.LEFT) HintSide.RIGHT else HintSide.LEFT
     Surface(shape = ribbonShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp, shadowElevation = 6.dp) {
         Column(
-            Modifier.padding(4.dp).animateContentSize(),
+            Modifier.padding(4.dp).animateContentSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {

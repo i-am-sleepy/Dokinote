@@ -16,11 +16,16 @@ import java.nio.ByteOrder
  * first run only new or changed fonts are read.
  */
 object FontScan {
-    class Result(val names: Set<String>, val files: Int, val reused: Int)
+    /** A font family as the font file spells it (original case), and a file to draw a preview with. */
+    class Family(val name: String, val path: String)
 
-    private class Entry(val path: String, val size: Long, val mtime: Long, val names: List<String>)
+    class Result(val names: Set<String>, val files: Int, val reused: Int, val families: List<Family> = emptyList())
 
-    private const val MAGIC = 0x464E4332 // 'FNC2'
+    private class Entry(val path: String, val size: Long, val mtime: Long, val names: List<String>, val families: List<String>)
+
+    private class Both(val names: List<String>, val families: List<String>)
+
+    private const val MAGIC = 0x464E4333 // 'FNC3' (names and families)
     private const val MAX_NAME_TABLE = 2 * 1024 * 1024
 
     fun isFontFile(name: String): Boolean {
@@ -39,6 +44,7 @@ object FontScan {
             }
         }
         val out = HashSet<String>()
+        val fams = LinkedHashMap<String, Family>()
         val fresh = ArrayList<Entry>()
         var reused = 0
         for (d in dirs) {
@@ -48,14 +54,15 @@ object FontScan {
                 val size = f.length()
                 val mtime = f.lastModified()
                 val e = old[f.path]
-                val names = if (e != null && e.size == size && e.mtime == mtime) {
+                val both = if (e != null && e.size == size && e.mtime == mtime) {
                     reused++
-                    e.names
+                    Both(e.names, e.families)
                 } else {
-                    readNames(f)
+                    readBoth(f)
                 }
-                fresh.add(Entry(f.path, size, mtime, names))
-                out.addAll(names)
+                fresh.add(Entry(f.path, size, mtime, both.names, both.families))
+                out.addAll(both.names)
+                for (fam in both.families) fams.putIfAbsent(fam.lowercase(), Family(fam, f.path))
             }
         }
         if (cacheFile != null && (reused != fresh.size || old.size != fresh.size)) {
@@ -65,7 +72,7 @@ object FontScan {
                 // the cache only saves time; ignore a failed write
             }
         }
-        return Result(out, fresh.size, reused)
+        return Result(out, fresh.size, reused, fams.values.sortedBy { it.name.lowercase() })
     }
 
     private fun readCache(f: File, salt: String, into: MutableMap<String, Entry>) {
@@ -82,7 +89,11 @@ object FontScan {
                 if (k < 0 || k > 10_000) return
                 val names = ArrayList<String>(k)
                 for (j in 0 until k) names.add(s.readUTF())
-                into[path] = Entry(path, size, mtime, names)
+                val kf = s.readInt()
+                if (kf < 0 || kf > 10_000) return
+                val fam = ArrayList<String>(kf)
+                for (j in 0 until kf) fam.add(s.readUTF())
+                into[path] = Entry(path, size, mtime, names, fam)
             }
         }
     }
@@ -100,6 +111,8 @@ object FontScan {
                 s.writeLong(e.mtime)
                 s.writeInt(e.names.size)
                 for (n in e.names) s.writeUTF(n)
+                s.writeInt(e.families.size)
+                for (n in e.families) s.writeUTF(n)
             }
         }
         if (!tmp.renameTo(f)) {
@@ -109,8 +122,12 @@ object FontScan {
     }
 
     /** Lower-case family (id 1), typographic family (16) and full name (4) of every font in the file. */
-    fun readNames(f: File): List<String> {
+    fun readNames(f: File): List<String> = readBoth(f).names
+
+    /** Names for matching (lower case, all of them) and the family names as the font spells them (for a font list). */
+    private fun readBoth(f: File): Both {
         val out = LinkedHashSet<String>()
+        val families = LinkedHashSet<String>()
         try {
             RandomAccessFile(f, "r").use { r ->
                 val fileLen = r.length()
@@ -157,6 +174,8 @@ object FontScan {
                     val nb = ByteBuffer.wrap(nt).order(ByteOrder.BIG_ENDIAN)
                     val count = nb.getShort(2).toInt() and 0xFFFF
                     val strOff = nb.getShort(4).toInt() and 0xFFFF
+                    var fam1: String? = null
+                    var fam16: String? = null
                     for (i in 0 until count) {
                         val rec = 6 + i * 12
                         if (rec + 12 > len) break
@@ -173,14 +192,19 @@ object FontScan {
                                 String(nt, s0, sl, Charsets.ISO_8859_1)
                             }
                             val t = s.trim()
-                            if (t.isNotEmpty()) out.add(t.lowercase())
+                            if (t.isNotEmpty()) {
+                                out.add(t.lowercase())
+                                if (nameId == 1 && (fam1 == null || platform == 3)) fam1 = t
+                                if (nameId == 16 && (fam16 == null || platform == 3)) fam16 = t
+                            }
                         }
                     }
+                    (fam16 ?: fam1)?.let { families.add(it) }
                 }
             }
         } catch (e: Exception) {
             // unreadable or unusual font file: use whatever was read
         }
-        return out.toList()
+        return Both(out.toList(), families.toList())
     }
 }

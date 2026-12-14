@@ -22,7 +22,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.6.2-save-policy-tiles"
+        versionName = "0.7.0-font-strip"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
