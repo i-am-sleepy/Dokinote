@@ -33,6 +33,8 @@ class EngineClient(private val app: Context, private val l: Listener) {
         fun onBaseline(ok: Boolean, ms: Double, error: String?)
         /** The text of the selection, answering [copyText]. */
         fun onCopied(text: String) {}
+        /** The edit could not be merged into the original file; the user has to choose ([saveChoice]). */
+        fun onSaveDecision(note: String, ms: Double) {}
     }
 
     class DocInfo(val type: Int, val parts: Int, val wTwip: Long, val hTwip: Long, val loadMs: Double, val repaired: Boolean, val timing: String = "", val loadSplit: String = "")
@@ -188,6 +190,7 @@ class EngineClient(private val app: Context, private val l: Listener) {
 
     fun text(s: String) = post(EngProto.TEXT) { it.putString("text", s) }
     fun key(code: Int, mod: Int = 0) = post(EngProto.KEY) { it.putInt("key", code); it.putInt("mod", mod) }
+    fun saveChoice(path: String, accept: Boolean, note: String) = post(EngProto.SAVECHOICE) { it.putString("path", path); it.putBoolean("accept", accept); it.putString("note", note) }
     fun copyText() = post(EngProto.COPYTEXT) {}
     fun pasteText(text: String) = post(EngProto.PASTE) { it.putString("text", text) }
     fun selectionHandle(type: Int, x: Int, y: Int) = post(EngProto.SELHANDLE) { it.putInt("type", type); it.putInt("x", x); it.putInt("y", y) }
@@ -277,6 +280,7 @@ class EngineClient(private val app: Context, private val l: Listener) {
             EngProto.TILE -> l.onTile(d.getInt("id"), d.getInt("slot"), d.getBoolean("ok"), d.getLong("ms10") / 100.0)
             EngProto.CB -> l.onCallback(d.getInt("signal"), d.getString("payload") ?: "")
             EngProto.SAVED -> l.onSaved(d.getBoolean("ok"), d.getDouble("ms"), d.getLong("bytes"), d.getString("error"), d.getBoolean("merged"), d.getString("mergeNote"))
+            EngProto.SAVEDECISION -> l.onSaveDecision(d.getString("mergeNote") ?: "", d.getDouble("ms"))
             EngProto.COPIED -> l.onCopied(d.getString("text") ?: "")
             EngProto.BASELINED -> l.onBaseline(d.getBoolean("ok"), d.getDouble("ms"), d.getString("error"))
         }

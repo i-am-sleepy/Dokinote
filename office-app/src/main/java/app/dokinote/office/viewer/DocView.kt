@@ -29,6 +29,12 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+/** Above this scroll speed (px/s) the page asks for coarse tiles and fewer of them at a time. */
+private const val FAST_SCROLL = 2200f
+
+/** A tile that arrives for the first time fades in over this many milliseconds. */
+private const val FADE_MS = 140L
+
 /**
  * Own document view: continuous scroll + pinch zoom for text documents (256 px tiles from the engine, LRU bitmap cache,
  * coarser/finer cached tiles drawn as a stand-in while the right ones are being painted), one slide at a time for
@@ -64,7 +70,13 @@ class DocView(context: Context) : View(context) {
     private var levelIdx = 0
     private var fallbackOrder: List<Int> = emptyList()
 
-    private val cache = object : LruCache<Long, Bitmap>(64 * 1024 * 1024) {
+    /** Half of the app's memory class (64 to 192 MB): more tiles stay around, so scrolling back does not re-render. */
+    private fun cacheBytes(): Int {
+        val am = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        return am.memoryClass.coerceIn(128, 384) / 2 * 1024 * 1024
+    }
+
+    private val cache = object : LruCache<Long, Bitmap>(cacheBytes()) {
         override fun sizeOf(key: Long, value: Bitmap): Int = value.byteCount
     }
     private val inflight = HashMap<Int, Long>()
@@ -75,6 +87,22 @@ class DocView(context: Context) : View(context) {
     private var nextId = 1
     private var editEpoch = 0
     private var lastTileMs = 0.0
+
+    // ---- smoother tiles (0.6.2): scroll velocity, fade-in, coverage and latency statistics
+    private var velY = 0f // px/s, positive = moving down the document
+    private var lastMoveAt = 0L
+    private val arrivedAt = HashMap<Long, Long>() // tile key -> time a NEW tile arrived (for the fade-in)
+    private val reqAt = HashMap<Int, Long>()
+    private var latAvg = 0.0
+    private var latMax = 0.0
+    private var latN = 0
+    private var engAvg = 0.0
+    private var covExact = 1f
+    private var covFallback = 0f
+    private var covBlank = 0f
+    private var settleSince = 0L
+    private var settleMs = 0L
+    private val settle = Runnable { pump(); invalidate() }
     private var tilesReceived = 0
 
     // editing
@@ -280,9 +308,22 @@ class DocView(context: Context) : View(context) {
         offY = offY.coerceIn(0f, max(0f, docH * ds - height))
     }
 
+    private fun noteMove(dy: Float) {
+        val now = SystemClock.uptimeMillis()
+        val dt = (now - lastMoveAt).coerceIn(1L, 100L)
+        val inst = dy * 1000f / dt
+        velY = if (now - lastMoveAt > 150) inst else velY * 0.6f + inst * 0.4f
+        lastMoveAt = now
+        removeCallbacks(settle)
+        postDelayed(settle, 280) // when the page stops, ask for the sharp tiles of the final position
+    }
+
+    private fun currentVel(): Float = if (SystemClock.uptimeMillis() - lastMoveAt > 250) 0f else velY
+
     private fun scrollBy2(dx: Float, dy: Float) {
         offX += dx
         offY += dy
+        noteMove(dy)
         clampScroll()
         pump()
         invalidate()
@@ -306,8 +347,10 @@ class DocView(context: Context) : View(context) {
 
     override fun computeScroll() {
         if (scroller.computeScrollOffset()) {
+            val before = offY
             offX = scroller.currX.toFloat()
             offY = scroller.currY.toFloat()
+            noteMove(offY - before)
             clampScroll()
             pump()
             postInvalidateOnAnimation()
@@ -571,6 +614,14 @@ class DocView(context: Context) : View(context) {
 
     fun onTile(id: Int, slot: Int, ok: Boolean, ms: Double) {
         lastTileMs = ms
+        reqAt.remove(id)?.let {
+            val lat = (SystemClock.uptimeMillis() - it).toDouble()
+            if (latN >= 100) { latN = 0; latMax = 0.0 }
+            latN++
+            latAvg += (lat - latAvg) / 20.0
+            if (lat > latMax) latMax = lat
+            engAvg += (ms - engAvg) / 20.0
+        }
         val c = client ?: return
         if (slot >= 0) {
             val key = inflight.remove(id)
@@ -580,7 +631,10 @@ class DocView(context: Context) : View(context) {
                 if (ok) {
                     val bmp = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
                     c.readSlot(slot, bmp)
+                    val isNew = cache.get(key) == null
                     cache.put(key, bmp)
+                    if (isNew) arrivedAt[key] = SystemClock.uptimeMillis()
+                    if (arrivedAt.size > 400) arrivedAt.keys.retainAll(cache.snapshot().keys)
                     tileEpoch[key] = ep
                     tilesReceived++
                     if (tileEpoch.size > 800) tileEpoch.keys.retainAll(cache.snapshot().keys)
@@ -700,11 +754,13 @@ class DocView(context: Context) : View(context) {
             return
         }
         var guard = 0
-        while (freeSlots.isNotEmpty() && inflight.size < 6 && guard++ < 8) {
+        val maxIn = if (abs(currentVel()) > FAST_SCROLL) 3 else 6 // a fling makes queued tiles stale at once
+        while (freeSlots.isNotEmpty() && inflight.size < maxIn && guard++ < 8) {
             val k = nextWanted() ?: return
             val slot = freeSlots.removeFirst()
             val id = nextId++
             inflight[id] = k
+            reqAt[id] = SystemClock.uptimeMillis()
             inflightEpoch[id] = editEpoch
             pending.add(k)
             val lvl = (k shr 56).toInt()
@@ -717,7 +773,9 @@ class DocView(context: Context) : View(context) {
 
     /** Closest tile (to the view centre) among the visible ones plus a one-tile margin that is missing, stale or not requested. */
     private fun nextWanted(): Long? {
-        val lvl = levelIdx
+        val vel = currentVel()
+        // while flinging, ask for coarse tiles (4x fewer); the sharp ones follow when the page rests
+        val lvl = if (abs(vel) > FAST_SCROLL && levelIdx > 0) max(0, levelIdx - 2) else levelIdx
         val tw = tileTwips[lvl]
         val ds = baseFit * zoom
         val left = offX / ds
@@ -726,10 +784,17 @@ class DocView(context: Context) : View(context) {
         val bottom = (offY + height) / ds
         val maxCol = max(0, ceil(docW / tw).toInt() - 1)
         val maxRow = max(0, ceil(docH / tw).toInt() - 1)
-        val c0 = max(0, floor(left / tw).toInt() - 1)
-        val c1 = min(maxCol, floor(right / tw).toInt() + 1)
-        val r0 = max(0, floor(top / tw).toInt() - 1)
-        val r1 = min(maxRow, floor(bottom / tw).toInt() + 1)
+        // look ahead in the direction of travel (more when faster), a little behind, and further around when idle
+        val ahead = if (vel == 0f) 2 else ceil(abs(vel) * 0.7f / (tw * ds)).toInt().coerceIn(1, 5)
+        val back = if (vel == 0f) 2 else 1
+        val vc0 = max(0, floor(left / tw).toInt())
+        val vc1 = min(maxCol, floor(right / tw).toInt())
+        val vr0 = max(0, floor(top / tw).toInt())
+        val vr1 = min(maxRow, floor(bottom / tw).toInt())
+        val c0 = max(0, vc0 - 1)
+        val c1 = min(maxCol, vc1 + 1)
+        val r0 = max(0, vr0 - (if (vel < 0) ahead else back))
+        val r1 = min(maxRow, vr1 + (if (vel > 0) ahead else back))
         val cx = (left + right) / 2f / tw
         val cy = (top + bottom) / 2f / tw
         var best: Long? = null
@@ -741,7 +806,8 @@ class DocView(context: Context) : View(context) {
                 if (cache.get(k) != null && (tileEpoch[k] ?: 0) >= editEpoch) continue
                 val dx = c + 0.5f - cx
                 val dy = r + 0.5f - cy
-                val d = dx * dx + dy * dy
+                var d = dx * dx + dy * dy
+                if (c < vc0 || c > vc1 || r < vr0 || r > vr1) d += 100f // what is on screen comes before what is next to it
                 if (d < bestD) {
                     bestD = d
                     best = k
@@ -791,9 +857,17 @@ class DocView(context: Context) : View(context) {
         val txt = if (slides) {
             "slide ${curSlide + 1} / ${info?.parts}"
         } else {
-            "zoom %.1f  tiles %d  last tile %.0f ms%s".format(zoom, tilesReceived, lastTileMs, if (editMode) "  EDIT" else "")
+            ("zoom %.1f L%d  tiles %d  request-to-tile avg %.0f / max %.0f ms  engine avg %.0f ms\n" +
+                "sharp %d%%  blurry %d%%  blank %d%%  last time to sharp %d ms%s").format(
+                zoom, levelIdx, tilesReceived, latAvg, latMax, engAvg,
+                (covExact * 100).toInt(), (covFallback * 100).toInt(), (covBlank * 100).toInt(), settleMs, if (editMode) "  EDIT" else "",
+            )
         }
-        canvas.drawText(txt, 16f, height - bottomInset, label)
+        var ty = height - bottomInset - 40f * (txt.count { it == '\n' })
+        for (line in txt.split('\n')) {
+            canvas.drawText(line, 16f, ty, label)
+            ty += 40f
+        }
     }
 
     private fun drawSlide(canvas: Canvas) {
@@ -824,18 +898,46 @@ class DocView(context: Context) : View(context) {
         val r0 = max(0, floor(top / tw).toInt())
         val r1 = min(maxRow, floor(bottom / tw).toInt())
         val size = tw * ds
+        val now = SystemClock.uptimeMillis()
+        var exact = 0
+        var fallback = 0
+        var blank = 0
+        var fading = false
         for (r in r0..r1) {
             for (c in c0..c1) {
                 val dx = c * tw * ds - offX
                 val dy = r * tw * ds - offY
-                val b = cache.get(key(lvl, c, r))
+                val k = key(lvl, c, r)
+                val b = cache.get(k)
                 if (b != null) {
                     dst.set(dx, dy, dx + size + 0.5f, dy + size + 0.5f)
-                    canvas.drawBitmap(b, null, dst, paint)
-                } else {
-                    drawFallback(canvas, c, r, tw, ds)
-                }
+                    val at = arrivedAt[k]
+                    val age = if (at != null) now - at else FADE_MS
+                    if (age < FADE_MS) {
+                        // a tile that has just arrived fades in over the blurry stand-in instead of popping
+                        drawFallback(canvas, c, r, tw, ds)
+                        paint.alpha = (255L * age / FADE_MS).toInt().coerceIn(0, 255)
+                        canvas.drawBitmap(b, null, dst, paint)
+                        paint.alpha = 255
+                        fading = true
+                    } else {
+                        if (at != null) arrivedAt.remove(k)
+                        canvas.drawBitmap(b, null, dst, paint)
+                    }
+                    exact++
+                } else if (drawFallback(canvas, c, r, tw, ds)) fallback++ else blank++
             }
+        }
+        if (fading) postInvalidateOnAnimation()
+        val n = max(1, exact + fallback + blank).toFloat()
+        covExact = covExact * 0.9f + exact / n * 0.1f
+        covFallback = covFallback * 0.9f + fallback / n * 0.1f
+        covBlank = covBlank * 0.9f + blank / n * 0.1f
+        if (fallback + blank > 0) {
+            if (settleSince == 0L) settleSince = now
+        } else if (settleSince != 0L) {
+            settleMs = now - settleSince
+            settleSince = 0L
         }
         if (editMode) {
             for (s in selection) {
@@ -862,7 +964,7 @@ class DocView(context: Context) : View(context) {
     }
 
     /** Fills a missing tile from cached tiles of other levels (scaled), so scrolling and zooming never show holes of nothing. */
-    private fun drawFallback(canvas: Canvas, c: Int, r: Int, tw: Int, ds: Float) {
+    private fun drawFallback(canvas: Canvas, c: Int, r: Int, tw: Int, ds: Float): Boolean {
         val x0 = c.toLong() * tw
         val y0 = r.toLong() * tw
         for (j in fallbackOrder) {
@@ -892,7 +994,8 @@ class DocView(context: Context) : View(context) {
                     drew = true
                 }
             }
-            if (drew) return
+            if (drew) return true
         }
+        return false
     }
 }

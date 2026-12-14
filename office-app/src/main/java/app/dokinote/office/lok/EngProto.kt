@@ -17,6 +17,8 @@ object EngProto {
     const val SAVE = 19    // UI -> engine: path, fmt
     const val BASELINE = 25  // UI -> engine: export the unedited document (baseline for the non-destructive save)
     const val BASELINED = 26 // engine -> UI: ok, ms, error
+    const val SAVECHOICE = 32   // UI -> engine: path, accept: finish the pending lossy save (copy LibreOffice's export to path) or drop it
+    const val SAVEDECISION = 33 // engine -> UI: mergeNote, ms: the edit cannot be merged into the original, the user must choose
     const val COPYTEXT = 29  // UI -> engine: read the selected text (reply COPIED)
     const val COPIED = 30    // engine -> UI: text
     const val PASTE = 31     // UI -> engine: paste plain text (text)

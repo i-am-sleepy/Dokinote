@@ -365,11 +365,39 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener, EditorActions
         client.save(f.absolutePath, "docx")
     }
 
+    override fun onSaveDecision(note: String, ms: Double) {
+        saving = false
+        ui.saving = false
+        main.removeCallbacks(saveTicker)
+        dismissStatus()
+        val f = savedFile ?: return
+        AlertDialog.Builder(this)
+            .setTitle("Can't keep your original file")
+            .setMessage(
+                "This edit can't be saved into your original file without losing something (reason: $note).\n\n" +
+                    "Saving through LibreOffice's export keeps the text and the formatting it understands, but may drop what this app does not edit (for example WPS-specific data).",
+            )
+            .setCancelable(false)
+            .setPositiveButton("Save with LibreOffice") { _, _ ->
+                saving = true
+                ui.saving = true
+                saveStartedAt = SystemClock.elapsedRealtime()
+                main.post(saveTicker)
+                client.saveChoice(f.absolutePath, true, note)
+            }
+            .setNegativeButton("Don't save") { _, _ ->
+                client.saveChoice(f.absolutePath, false, note)
+                showStatus("Not saved. Your edits are still open.", false, 4000)
+            }
+            .show()
+    }
+
     override fun onSaved(ok: Boolean, ms: Double, bytes: Long, error: String?, merged: Boolean, mergeNote: String?) {
         saving = false
         ui.saving = false
         main.removeCallbacks(saveTicker)
         if (!ok) {
+            if (error == "cancelled") return
             showStatus("Save failed: ${error ?: "unknown error"}", true)
             return
         }
