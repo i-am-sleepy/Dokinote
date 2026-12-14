@@ -92,7 +92,7 @@ class PageEditTest {
         assertTrue(PagePlan.of(3).map(3).identity)
         // added pages at the end do not change old pages
         assertTrue(PagePlan.of(3).insert(3, listOf(PageSource.Blank(BlankPage(1f, 1f)))).map(3).identity)
-        assertEquals("Delete 1 page, turn 1, change the order", p.describe(5))
+        assertEquals("Delete 1 page, turn 1 page, change the order", p.describe(5))
     }
 
     @Test

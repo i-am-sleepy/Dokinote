@@ -576,4 +576,25 @@ class VaultStoreTest {
         v.save(s1.doc, "my.pdf", changed)
         assertTrue(noteOf(root).contains("first point and more"), noteOf(root))
     }
+
+    @Test
+    fun marksOnAPdfWithNotesSwitchedOffKeepTheirRecordButMakeNoNote() {
+        val root = tmp()
+        val v = VaultStore(root)
+        val doc = v.newDoc("My Book", fp(), 10, "/sdcard/Books/my.pdf").copy(noNotes = true)
+        v.writeDoc(doc)
+        val m = extract(doc.id, 2, 5, "Some words").copy(mark = "highlight", color = "yellow", pdf = "pending", inNote = false)
+        val saved = v.save(doc, "my.pdf", listOf(m))
+        assertEquals(Outcome.UNCHANGED, saved.outcomes[m.id])
+        assertEquals("", saved.doc.note)
+        assertFalse(File(root, "PDF Notes").exists() && File(root, "PDF Notes").listFiles().orEmpty().isNotEmpty(), "no note is made")
+        val back = v.readAnnotations(doc.id).single()
+        assertEquals("highlight", back.mark)
+        assertFalse(back.inNote)
+        assertTrue(v.readDoc(doc.id)!!.noNotes)
+        // taking it away again leaves no note either
+        v.save(saved.doc, "my.pdf", listOf(Edits.delete(listOf(back), m.id, "dev").single()))
+        assertTrue(v.readAnnotations(doc.id).none { !it.deleted })
+        assertFalse(File(root, "PDF Notes").exists() && File(root, "PDF Notes").listFiles().orEmpty().isNotEmpty())
+    }
 }

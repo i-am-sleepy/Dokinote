@@ -115,7 +115,6 @@ object PdfPages {
             val pdf = doc.asPDF() ?: return Edited("This is not a PDF, so its pages cannot be changed.", true)
             if (pdf.wasRepaired()) return Edited("This PDF is damaged (it had to be repaired to open), so its pages were not changed.", true)
             val incremental = pdf.canBeSavedIncrementally()
-            pdf.setPageTreeCache(false)
             val n = pdf.countPages()
             val slots = plan.slots
             val origs = slots.mapNotNull { (it.source as? PageSource.Original)?.index }
@@ -287,7 +286,6 @@ object PdfPages {
         try {
             val pdf = doc.asPDF() ?: return "The changed copy is not a PDF any more, so the PDF was left as it is."
             if (pdf.wasRepaired()) return "The changed copy needed repair, so the PDF was left as it is."
-            pdf.setPageTreeCache(false)
             if (pdf.countPages() != plan.size) return "The changed copy has a different number of pages, so the PDF was left as it is."
             if (plan.isUntouched(ed.nums.size)) return null
             for ((pos, s) in plan.slots.withIndex()) {

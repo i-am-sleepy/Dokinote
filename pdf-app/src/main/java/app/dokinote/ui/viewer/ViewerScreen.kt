@@ -223,12 +223,12 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     fun openBrush(family: BrushFamily) {
         if (brush.on && brush.family == family) {
             brush.on = false
-        } else if (!notes.enabled) {
+        } else if (!notes.enabled && family == BrushFamily.EXTRACT) {
             Toast.makeText(context, "Notes are switched off for this PDF", Toast.LENGTH_LONG).show()
         } else if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
             pickingVault = true
         } else {
-            if (!brush.on) brush.target = notes.lastTopic.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
+            if (!brush.on) brush.target = if (!notes.enabled) "" else notes.lastTopic.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
             brush.open(family)
         }
     }
@@ -391,15 +391,11 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
     fun markSelection(kind: BrushKind) {
         val type = kind.markType ?: return
         val data = view?.currentSelection() ?: return
-        if (!notes.enabled) {
-            Toast.makeText(context, "Notes are switched off for this PDF", Toast.LENGTH_LONG).show()
-            return
-        }
         if (prefs.vaultPath.isBlank() || !File(prefs.vaultPath).isDirectory) {
             pickingVault = true
             return
         }
-        val wanted = if (brush.on) brush.target else notes.lastTopic
+        val wanted = if (!notes.enabled) "" else if (brush.on) brush.target else notes.lastTopic
         val target = wanted.takeIf { id -> notes.topics.any { it.id == id } } ?: ""
         splashes.trySend(Splash(data, kind, 0, 0, false, false, false, target, type, brush.colorFor(type), brush.opacityFor(type)))
         view?.clearSelection()

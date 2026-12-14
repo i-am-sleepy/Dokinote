@@ -241,12 +241,16 @@ class DocNotes(private val session: DocSession, private val name: String, privat
             try {
                 val s = store() ?: return@withContext Result.failure(IllegalStateException("No vault folder is set"))
                 val d = ensureDoc(s)
-                if (d.noNotes) return@withContext Result.failure(IllegalStateException("Notes are switched off for this PDF"))
+                val isMark = list == null && mark in Marks.types
+                // Notes switched off for this PDF: no extracts, but marks work as ever (painted, written into the PDF, kept as
+                // records); they just have no block in any note and never go to a topic note.
+                if (d.noNotes && !isMark) return@withContext Result.failure(IllegalStateException("Notes are switched off for this PDF"))
                 val by = prefs.deviceId
                 val now = Ids.now()
                 // A text joining an existing list/line/flow goes where that group goes; otherwise the chosen target decides.
                 val existingList = list?.listId?.let { id -> s.readAnnotations(d.id).firstOrNull { it.id == id && !it.deleted } }
                 val topicId: String = when {
+                    d.noNotes -> ""
                     existingList != null -> existingList.topic
                     target.newTopicTitle.isNotBlank() -> s.newTopic(target.newTopicTitle).id
                     target.topicId.isNotEmpty() ->
@@ -256,7 +260,6 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                 // A list as printed, extracted as the items of a list: one item per printed item, nested as printed.
                 val split = list != null && list.style == "" && prefs.splitLists && sel.parts.count { it.marker.isNotEmpty() } >= 2
                 if (split && list != null) return@withContext addSplit(s, d, sel, list, existingList, topicId, newId, note)
-                val isMark = list == null && mark in Marks.types
                 // One record, over one page or several: a selection dragged over a page break is still one extract.
                 val extract = Annotation(
                     id = newId, doc = d.id, kind = "extract", topic = topicId,
@@ -268,7 +271,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     color = if (isMark) color.ifBlank { Marks.defaultColor(mark) } else "",
                     pdf = if (isMark) "pending" else "",
                     // A strikethrough stays out of the note unless the user switched that on (Settings).
-                    inNote = list != null || !isMark || Marks.inNoteByDefault(mark) || prefs.strikeInNotes,
+                    inNote = !d.noNotes && (list != null || !isMark || Marks.inNoteByDefault(mark) || prefs.strikeInNotes),
                     opacity = if (isMark) opacity else 0,
                 )
                 val changed = ArrayList<Annotation>()
@@ -625,7 +628,7 @@ class DocNotes(private val session: DocSession, private val name: String, privat
      */
     suspend fun style(id: String, color: String? = null, opacity: Int? = null, type: String? = null): Result<String> =
         change { all, by ->
-            Edits.style(all, id, by, color = color, opacity = opacity, type = type, inNote = type?.let { Marks.inNoteByDefault(it) || prefs.strikeInNotes })
+            Edits.style(all, id, by, color = color, opacity = opacity, type = type, inNote = type?.let { doc?.noNotes != true && (Marks.inNoteByDefault(it) || prefs.strikeInNotes) })
         }
 
     /** Moves the ends of a mark (its handles were dragged on the page): [sel] is the new extent. */

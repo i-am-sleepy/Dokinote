@@ -66,7 +66,7 @@ fun AddPageDialog(
 
     val sizes = remember(current) {
         listOf(
-            "Same as this page" to current,
+            "Current page" to current,
             "A4" to (BlankPage.A4_W to BlankPage.A4_H),
             "Letter" to (BlankPage.LETTER_W to BlankPage.LETTER_H),
             "A5" to (BlankPage.A5_W to BlankPage.A5_H),
@@ -117,12 +117,13 @@ fun AddPageDialog(
                 }
                 Chooser("Page size", sizes[sizeAt].first, sizes.map { it.first }) { sizeAt = it }
                 Chooser("Page colour", tints[tintAt].first, tints.map { it.first }) { tintAt = it }
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Orientation", Modifier.weight(0.45f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    Row(Modifier.weight(0.55f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = !landscape, onClick = { landscape = false }, label = { Text("Portrait") })
-                        FilterChip(selected = landscape, onClick = { landscape = true }, label = { Text("Landscape") })
-                    }
+                Text(
+                    "Orientation", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !landscape, onClick = { landscape = false }, label = { Text("Portrait", maxLines = 1) })
+                    FilterChip(selected = landscape, onClick = { landscape = true }, label = { Text("Landscape", maxLines = 1) })
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Pages", Modifier.weight(0.45f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)

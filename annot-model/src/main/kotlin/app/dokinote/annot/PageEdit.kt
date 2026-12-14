@@ -198,8 +198,8 @@ class PagePlan private constructor(val slots: List<PageSlot>, private val nextId
         val moved = if (keepsOrder()) 0 else 1
         val parts = ArrayList<String>()
         if (removed > 0) parts.add("delete $removed page${if (removed == 1) "" else "s"}")
-        if (turned > 0) parts.add("turn $turned")
-        if (added > 0) parts.add("add $added")
+        if (turned > 0) parts.add("turn $turned page${if (turned == 1) "" else "s"}")
+        if (added > 0) parts.add("add $added page${if (added == 1) "" else "s"}")
         if (moved > 0) parts.add("change the order")
         return parts.joinToString(", ").replaceFirstChar { it.uppercase() }
     }
