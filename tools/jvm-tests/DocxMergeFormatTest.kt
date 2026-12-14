@@ -167,4 +167,36 @@ fun main() {
     r = DocxMerge.mergeXml(oS, b0S, head + p("Hello " to "<w:strike/><w:sz w:val=\"24\"/>", "world" to "<w:sz w:val=\"24\"/>", " today" to "<w:strike/><w:sz w:val=\"24\"/>") + tail)
     m = r.xml ?: ""
     check("strikethrough removed from one word", r.xml != null && !runs(m)[1].contains("strike") && runs(m)[0].contains("<w:strike/>"), r.note)
+
+    // ---- Font strip (0.7.0): font name, effects, spacing, underline style, clear formatting, case
+    val fOrig = head + "<w:p w14:paraId=\"F1\"><w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:eastAsia=\"SimSun\" w:hint=\"eastAsia\"/><w:b/><w:bCs/><w:color w:val=\"1F4E79\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/></w:rPr><w:t>Hello world today</w:t></w:r></w:p>" + tail
+    val fl = "<w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:eastAsia=\"SimSun\"/><w:b/><w:bCs/><w:color w:val=\"1F4E79\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/>"
+    val fB0 = head + p("Hello world today" to fl) + tail
+    fun f1(vararg parts: Pair<String, String>) = head + p(*parts) + tail
+
+    r = DocxMerge.mergeXml(fOrig, fB0, f1("Hello " to fl, "world" to fl.replace("w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\"", "w:ascii=\"Arial\" w:hAnsi=\"Arial\""), " today" to fl))
+    m = r.xml ?: ""
+    check("font name: merged", r.xml != null, r.note)
+    check("font name: only the middle run has Arial, SimSun kept, the old hint dropped", runs(m).size == 3 && runs(m)[1].contains("w:ascii=\"Arial\"") && runs(m)[1].contains("w:eastAsia=\"SimSun\"") && !runs(m)[1].contains("w:hint") && runs(m)[0].contains("Times New Roman") && runs(m)[0].contains("w:hint=\"eastAsia\"") && inOrder(m), runs(m).getOrElse(1) { "" })
+
+    r = DocxMerge.mergeXml(fOrig, fB0, f1("Hello " to fl, "world" to "<w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:eastAsia=\"SimSun\"/><w:b/><w:bCs/><w:smallCaps/><w:shadow/><w:color w:val=\"1F4E79\"/><w:spacing w:val=\"-20\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/><w:u w:val=\"double\"/>", " today" to fl))
+    m = r.xml ?: ""
+    check("small caps + shadow + spacing + double underline: merged in schema order", r.xml != null && inOrder(m) && runs(m)[1].let { it.contains("<w:smallCaps/>") && it.contains("<w:shadow/>") && it.contains("w:val=\"-20\"") && it.contains("w:val=\"double\"") }, runs(m).getOrElse(1) { "" })
+
+    // clear formatting: B1 has no run properties at all
+    r = DocxMerge.mergeXml(fOrig, fB0, f1("Hello " to fl, "world" to "", " today" to fl))
+    m = r.xml ?: ""
+    check("clear formatting: every property of that word is removed, the rest keeps its own", r.xml != null && runs(m).size == 3 && !runs(m)[1].contains("<w:rFonts") && !runs(m)[1].contains("<w:b/>") && !runs(m)[1].contains("<w:color") && !runs(m)[1].contains("<w:sz ") && runs(m)[0].contains("<w:rFonts") && runs(m)[2].contains("<w:color"), runs(m).getOrElse(1) { "" })
+
+    // case change is a text change with the formatting kept
+    r = DocxMerge.mergeXml(fOrig, fB0, f1("Hello " to fl, "WORLD" to fl, " today" to fl))
+    m = r.xml ?: ""
+    check("upper case on one word: text changed, formatting kept in the original run", r.xml != null && m.contains("WORLD") && !m.contains(">world<") && runs(m).all { it.contains("w:val=\"1F4E79\"") && it.contains("w:hint=\"eastAsia\"") }, runs(m).toString())
+
+    // the user's formatting on one word must not disturb a theme font of the rest
+    val fTheme = head + "<w:p w14:paraId=\"F2\"><w:r><w:rPr><w:rFonts w:asciiTheme=\"minorHAnsi\" w:hAnsiTheme=\"minorHAnsi\"/><w:sz w:val=\"22\"/></w:rPr><w:t>Hello world today</w:t></w:r></w:p>" + tail
+    val tl = "<w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\"/><w:sz w:val=\"22\"/>"
+    r = DocxMerge.mergeXml(fTheme, head + p("Hello world today" to tl) + tail, f1("Hello " to tl, "world" to "<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/><w:sz w:val=\"22\"/>", " today" to tl))
+    m = r.xml ?: ""
+    check("font change on a theme-font run: the theme attributes of the changed run are replaced, the rest keeps them", r.xml != null && runs(m).size == 3 && !runs(m)[1].contains("Theme") && runs(m)[0].contains("asciiTheme=\"minorHAnsi\"") && runs(m)[2].contains("asciiTheme"), runs(m).toString())
 }

@@ -15,6 +15,11 @@ import java.io.File
 object FontCatalog {
     @Volatile private var cache: Set<String>? = null
 
+    @Volatile private var familyList: List<FontScan.Family> = emptyList()
+
+    /** The font families to offer in a font list (original spelling, with a file to preview them), once the scan has run. */
+    fun families(): List<FontScan.Family> = familyList
+
     /** How the last call that really scanned went, for the status line: "N font files, M from cache, X ms". */
     @Volatile var lastScan: String = ""
 
@@ -45,6 +50,7 @@ object FontCatalog {
         )
         val r = FontScan.scan(dirs, File(ctx.cacheDir, "font-names.bin"), "v1|" + Build.FINGERPRINT)
         cache = r.names
+        familyList = r.families
         lastScan = "%d font files, %d from cache, %d ms".format(r.files, r.reused, (System.nanoTime() - t0) / 1_000_000)
         return r.names
     }

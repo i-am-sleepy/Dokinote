@@ -55,11 +55,16 @@ object DocxMerge {
                         val n0 = z0.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toSet()
                         val n1 = z1.entries().asSequence().filter { !it.isDirectory }.map { it.name }.toSet()
                         if (n0 != n1) return Result(false, "parts differ between before and after")
+                        var fontAdds: List<String> = emptyList()
                         for (n in n0) {
                             if (n == DOC || n.startsWith("docProps/")) continue
                             val a = z0.getInputStream(z0.getEntry(n)).use { it.readBytes() }
                             val b = z1.getInputStream(z1.getEntry(n)).use { it.readBytes() }
-                            if (!a.contentEquals(b)) return Result(false, "part changed: $n")
+                            if (!a.contentEquals(b)) {
+                                // Using a new font makes LibreOffice add it to the font table: carry just those entries.
+                                if (n == FONT_TABLE) fontAdds = fontTableAdditions(String(a, Charsets.UTF_8), String(b, Charsets.UTF_8)) ?: return Result(false, "part changed: $n")
+                                else return Result(false, "part changed: $n")
+                            }
                         }
                         val eo = zo.getEntry(DOC) ?: return Result(false, "no $DOC in the original")
                         val xo = zo.getInputStream(eo).use { String(it.readBytes(), Charsets.UTF_8) }
@@ -78,7 +83,10 @@ object DocxMerge {
                                 zos.putNextEntry(ne)
                                 if (!e.isDirectory) {
                                     if (e.name == DOC) zos.write(merged.toByteArray(Charsets.UTF_8))
-                                    else zo.getInputStream(e).use { it.copyTo(zos) }
+                                    else if (e.name == FONT_TABLE && fontAdds.isNotEmpty()) {
+                                        val ft = zo.getInputStream(e).use { String(it.readBytes(), Charsets.UTF_8) }
+                                        zos.write(addFontEntries(ft, fontAdds).toByteArray(Charsets.UTF_8))
+                                    } else zo.getInputStream(e).use { it.copyTo(zos) }
                                 }
                                 zos.closeEntry()
                             }
@@ -90,6 +98,51 @@ object DocxMerge {
         } catch (t: Throwable) {
             return Result(false, "merge failed: $t")
         }
+    }
+
+    private const val FONT_TABLE = "word/fontTable.xml"
+
+    /** The `<w:font w:name="...">...</w:font>` entries of a font table, by lower-case name, in order. */
+    private fun fontEntries(x: String): LinkedHashMap<String, String> {
+        val m = LinkedHashMap<String, String>()
+        var i = x.indexOf("<w:font ")
+        while (i >= 0) {
+            val gt = x.indexOf('>', i)
+            if (gt < 0) break
+            val end = if (x[gt - 1] == '/') gt + 1 else x.indexOf("</w:font>", gt).let { if (it < 0) return m else it + "</w:font>".length }
+            val tag = x.substring(i, gt)
+            val k = tag.indexOf("w:name=\"")
+            if (k >= 0) {
+                val q = tag.indexOf('"', k + 8)
+                if (q > k) m[tag.substring(k + 8, q).lowercase()] = x.substring(i, end)
+            }
+            i = x.indexOf("<w:font ", end)
+        }
+        return m
+    }
+
+    /**
+     * The entries B1's font table has and B0's lacks. Changes inside an existing entry (LibreOffice rewrites the charset
+     * hint of a font it just used) are only hints for the reader and are ignored: the original keeps its own entry.
+     */
+    internal fun fontTableAdditions(b0: String, b1: String): List<String>? {
+        val e0 = fontEntries(b0)
+        val e1 = fontEntries(b1)
+        if (e1.isEmpty() && e0.isNotEmpty()) return null // not a font table we understand
+        return e1.filter { it.key !in e0 }.values.toList()
+    }
+
+    /** Adds the entries the original's font table does not have yet, before its closing tag. */
+    internal fun addFontEntries(original: String, entries: List<String>): String {
+        val have = fontEntries(original).keys
+        val add = entries.filter { e ->
+            val k = e.indexOf("w:name=\"")
+            val q = if (k >= 0) e.indexOf('"', k + 8) else -1
+            q > k && e.substring(k + 8, q).lowercase() !in have
+        }
+        val close = original.lastIndexOf("</w:fonts>")
+        if (add.isEmpty() || close < 0) return original
+        return original.substring(0, close) + add.joinToString("") + original.substring(close)
     }
 
     // ---------------------------------------------------------------- document.xml level
@@ -545,12 +598,17 @@ object DocxMerge {
 
     /** One visible unit of a paragraph. b/i/u are tri-state: null = not written, "T"/"F" for b and i, the value for u. */
     internal class Item(val ch: Char, val run: Element?, val node: Node?, val b: String?, val i: String?, val u: String?, val ext: List<String?> = emptyList()) {
-        /** b, i, u, then the EXT_PROPS (size, complex-script size, colour, highlight, shading) as canonical attribute strings. */
+        /** b, i, u, then the EXT_PROPS (all other run properties) as canonical attribute strings. */
         fun attrs() = listOf(b, i, u) + ext
     }
 
     /** Run properties besides b/i/u that the editor can change. Each is kept as its attributes, e.g. "val=FF0000". */
-    private val EXT_PROPS = listOf("sz", "szCs", "color", "highlight", "shd", "strike", "vertAlign")
+    /**
+     * Every other run property of the schema (all children of w:rPr except the style reference, b, i and u, which are
+     * handled on their own): font name, caps, spacing, effects, size, colour, highlight, shading ... Because ALL of them
+     * are compared between B0 and B1, any change the editor makes to a run is carried, and "clear formatting" works.
+     */
+    private val EXT_PROPS: List<String> by lazy { RPR_ORDER.filter { it !in setOf("rStyle", "b", "i", "u") } }
 
     private fun propOf(rPr: Element?, name: String): String? {
         val e = rPr?.let { child(it, name) } ?: return null

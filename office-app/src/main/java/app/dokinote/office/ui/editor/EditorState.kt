@@ -1,6 +1,7 @@
 package app.dokinote.office.ui.editor
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,13 @@ class EditorState {
     var align by mutableIntStateOf(-1)
     var fontSize by mutableFloatStateOf(0f)
 
+    /** The font at the caret (name as LibreOffice reports it) and the fonts the document uses. */
+    var fontName by mutableStateOf("")
+    var docFonts by mutableStateOf<List<String>>(emptyList())
+
+    /** On / off of the other character commands ("SmallCaps", "Shadowed", "UnderlineDouble" ...), from the engine. */
+    val flags = mutableStateMapOf<String, Boolean>()
+
     /** The colours last used, shown on the ribbon buttons. */
     var textColor by mutableStateOf("#d32f2f")
     var highlightColor by mutableStateOf("#ffd600")
@@ -61,9 +69,20 @@ interface EditorActions {
     fun copy(cut: Boolean)
     fun paste()
     fun dismissStatus()
+
+    /** The installed font families (name as spelled, file for a preview); empty until the font scan has run. */
+    fun fontFamilies(): List<Pair<String, String>>
 }
 
 /** JSON argument of a UNO command that takes one colour (RGB as a long; -1 = automatic / none). */
 fun colorArg(param: String, rgb: Int) = "{\"$param\":{\"type\":\"long\",\"value\":\"$rgb\"}}"
+
+fun fontNameArg(name: String) =
+    "{\"CharFontName.FamilyName\":{\"type\":\"string\",\"value\":\"${name.replace("\\", "\\\\").replace("\"", "\\\"")}\"}," +
+        "\"CharFontName.StyleName\":{\"type\":\"string\",\"value\":\"\"},\"CharFontName.Pitch\":{\"type\":\"long\",\"value\":\"0\"}," +
+        "\"CharFontName.CharSet\":{\"type\":\"long\",\"value\":\"-1\"},\"CharFontName.Family\":{\"type\":\"long\",\"value\":\"0\"}}"
+
+/** Character spacing in 1/100 mm (LibreOffice's unit): negative = condensed. */
+fun spacingArg(hundredthsMm: Int) = "{\"Spacing\":{\"type\":\"short\",\"value\":\"$hundredthsMm\"}}"
 
 fun fontHeightArg(points: Float) = "{\"FontHeight.Height\":{\"type\":\"float\",\"value\":\"$points\"}}"

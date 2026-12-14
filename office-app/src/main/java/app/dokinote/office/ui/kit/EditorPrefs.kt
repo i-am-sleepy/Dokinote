@@ -24,6 +24,17 @@ class EditorPrefs(context: Context) {
         get() = stats.value
         set(v) { stats.value = v; sp.edit().putBoolean("showStats", v).apply() }
 
+    private val fonts = mutableStateOf(sp.getString("recentFonts", "") ?: "")
+
+    /** Fonts the user picked lately (names, newest first, separated by '|' in storage). */
+    var recentFonts: List<String>
+        get() = fonts.value.split('|').filter { it.isNotBlank() }
+        set(v) { fonts.value = v.joinToString("|"); sp.edit().putString("recentFonts", fonts.value).apply() }
+
+    fun addRecentFont(name: String) {
+        recentFonts = (listOf(name) + recentFonts.filter { !it.equals(name, true) }).take(8)
+    }
+
     private val recent = mutableStateOf(sp.getString("recentColors", "") ?: "")
     private val fav = mutableStateOf(sp.getString("favoriteColors", "") ?: "")
 
