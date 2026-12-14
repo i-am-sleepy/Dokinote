@@ -94,6 +94,12 @@ class SelfTestReceiver : BroadcastReceiver() {
                         PdfPages.apply(File(path), plan)
                     }
                     "pages3" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 8)).delete(setOf(2L)))
+                    "size1" -> { // two heavy picture pages after page 3 (size.pdf: 12 pages): the file grows
+                        val pic = PageSource.FromImage(File(File(path).parentFile, "bigpic.png").path)
+                        PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 12)).insert(3, listOf(pic, pic)))
+                    }
+                    "size2" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 14)).delete(setOf(3L, 4L))) // ... and goes back
+                    "size3" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 12)).delete(setOf(7L))) // the heavy page that a contents entry and a link point at
                     "extract" -> PdfPages.extract(File(path), listOf(0, 4, 5), File(File(path).parentFile, "extracted.pdf"))
                     else -> PdfMarks.Result.Failed("unknown step $step")
                 }

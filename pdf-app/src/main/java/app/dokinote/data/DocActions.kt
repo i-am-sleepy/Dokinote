@@ -1,6 +1,7 @@
 package app.dokinote.data
 
 import android.content.ClipData
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -12,10 +13,13 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.system.Os
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import app.dokinote.engine.DocSource
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.concurrent.thread
@@ -35,22 +39,71 @@ object DocActions {
         return DocRef(name, uri = uri.toString())
     }
 
+    /**
+     * The real file behind a Uri, when there is one. A PDF that has a real file is opened, edited and noted in place; one
+     * that has none is only a copy in the cache. Tried in turn: a file Uri, the storage and downloads providers, the media
+     * database, a `_data` column, and last the file the provider's own descriptor points at.
+     */
     private fun resolvePath(ctx: Context, uri: Uri): String? {
-        fun readable(p: String?) = p?.takeIf { File(it).isFile && File(it).canRead() }
-        if (uri.scheme == "file") return readable(uri.path)
-        if (uri.authority == "com.android.externalstorage.documents" && DocumentsContract.isDocumentUri(ctx, uri)) {
-            val id = DocumentsContract.getDocumentId(uri)
-            val volume = id.substringBefore(':')
-            val rest = id.substringAfter(':', "")
-            val base = if (volume == "primary") Storage.primary else "/storage/$volume"
-            return readable("$base/$rest")
+        var size = -1L
+        runCatching {
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) size = c.getLong(0)
+            }
         }
-        return runCatching {
+        // A real file, readable, not our own cache copy, and (when the provider says) of the size the provider says.
+        fun readable(p: String?): String? {
+            val f = p?.let { File(it) } ?: return null
+            return p.takeIf { f.isFile && f.canRead() && !DocSource.isCached(ctx, f) && (size < 0 || f.length() == size) }
+        }
+        if (uri.scheme == "file") return readable(uri.path)
+        if (DocumentsContract.isDocumentUri(ctx, uri)) {
+            val id = DocumentsContract.getDocumentId(uri)
+            when (uri.authority) {
+                "com.android.externalstorage.documents" -> {
+                    val volume = id.substringBefore(':')
+                    val rest = id.substringAfter(':', "")
+                    val base = if (volume == "primary") Storage.primary else "/storage/$volume"
+                    readable("$base/$rest")?.let { return it }
+                }
+                "com.android.providers.downloads.documents" -> {
+                    if (id.startsWith("raw:")) readable(id.removePrefix("raw:"))?.let { return it }
+                    (id.substringAfter(':').toLongOrNull() ?: id.toLongOrNull())?.let { n -> readable(mediaPath(ctx, n))?.let { return it } }
+                }
+                "com.android.providers.media.documents" -> {
+                    id.substringAfter(':').toLongOrNull()?.let { n -> readable(mediaPath(ctx, n))?.let { return it } }
+                }
+            }
+        }
+        val data = runCatching {
             ctx.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
-                if (c.moveToFirst() && !c.isNull(0)) readable(c.getString(0)) else null
+                if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
             }
         }.getOrNull()
+        readable(data)?.let { return it }
+        return readable(descriptorPath(ctx, uri))
     }
+
+    /** The `_data` path the media database has for the file with [id] (it lists documents and downloads too), or null. */
+    private fun mediaPath(ctx: Context, id: Long): String? = runCatching {
+        val uri = ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), id)
+        ctx.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+        }
+    }.getOrNull()
+
+    /** Where the file descriptor a provider hands out leads, as a path an app can use (null when it is not a shared-storage file). */
+    private fun descriptorPath(ctx: Context, uri: Uri): String? = runCatching {
+        ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            val link = Os.readlink("/proc/self/fd/${pfd.fd}")
+            when {
+                link.startsWith("/storage/") -> link
+                link.startsWith("/sdcard/") -> Storage.primary + link.removePrefix("/sdcard")
+                link.startsWith("/mnt/user/") -> link.removePrefix("/mnt/user/").substringAfter('/', "").let { "/storage/$it" }
+                else -> null
+            }
+        }
+    }.getOrNull()
 
     fun share(ctx: Context, file: File, name: String) {
         try {

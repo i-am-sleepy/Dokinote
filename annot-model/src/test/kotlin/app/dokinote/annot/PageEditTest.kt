@@ -187,4 +187,19 @@ class PageEditTest {
         assertNull(NoteMarkdown.detach(cut.replace("Some text", "My own words"), "a")) // an edit is left alone
         assertNull(NoteMarkdown.detach(note, "zzz"))
     }
+
+    @Test
+    fun namesOfMadePdfs() {
+        assertEquals("Anatomy (pages 3-9)", ExtractName.stem("Anatomy.pdf", (2..8).toList()))
+        assertEquals("Anatomy (page 4)", ExtractName.stem("Anatomy.PDF", listOf(3)))
+        assertEquals("a_b (pages 1, 2)", ExtractName.stem("a/b.pdf", listOf(0, 1)))
+        assertEquals("document (page 1)", ExtractName.stem("  .pdf", listOf(0)))
+        assertEquals("Notes", ExtractName.baseName("Notes.pdf"))
+        assertEquals("Notes.v2", ExtractName.baseName("Notes.v2"))
+        val taken = setOf("X.pdf", "X (2).pdf")
+        assertEquals("X (3).pdf", ExtractName.free("X") { it in taken })
+        assertEquals("Y.pdf", ExtractName.free("Y") { it in taken })
+        val long = ExtractName.stem("Book.pdf", (0 until 200 step 2).toList())
+        assertTrue(long.length < 70, long)
+    }
 }

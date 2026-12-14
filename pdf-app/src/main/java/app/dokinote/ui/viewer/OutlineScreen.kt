@@ -190,7 +190,9 @@ fun OutlineScreen(
     val density = LocalDensity.current
     val uiScope = rememberCoroutineScope()
     val docKey = model.ref.key
-    val path = model.ref.path
+    val outlineContext = androidx.compose.ui.platform.LocalContext.current
+    // The cached working copy of a PDF from another app is not a file to write the contents into.
+    val path = model.ref.path?.takeIf { !app.dokinote.engine.DocSource.isCached(outlineContext, File(it)) }
     val file = session.file
 
     // The outline is read once per document; later visits see the reader's copy (with edits).

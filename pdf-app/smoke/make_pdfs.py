@@ -74,4 +74,20 @@ ot.save(st / "other.pdf")
 pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 400, 300), False)
 pix.clear_with(180)
 pix.save(st / "pic.png")
+# For the size check: deleting pages must give their bytes back. Twelve pages; page 8 holds a heavy picture and is the target of a
+# contents entry and of a link on page 1 (those used to keep a deleted page alive). One file keeps its objects in object streams.
+import os
+heavy = fitz.Pixmap(fitz.csRGB, 600, 800, os.urandom(600 * 800 * 3), False)
+heavy_jpeg = heavy.tobytes("jpeg", jpg_quality=80)
+heavy.save(st / "bigpic.png")
+for name, objstms in (("size.pdf", False), ("size_o.pdf", True)):
+    d = fitz.open()
+    for i in range(12):
+        p = d.new_page(width=595, height=842)
+        p.insert_text((72, 100), f"Size page {i + 1}", fontsize=24)
+        if i == 7:
+            p.insert_image(fitz.Rect(40, 150, 555, 700), stream=heavy_jpeg)
+    d[0].insert_link({"kind": fitz.LINK_GOTO, "from": fitz.Rect(72, 60, 300, 90), "page": 7, "to": fitz.Point(0, 0)})
+    d.set_toc([[1, "Start", 1], [1, "Heavy", 8], [1, "End", 12]])
+    d.save(st / name, deflate=True, use_objstms=1 if objstms else 0)
 print("wrote", sorted(x.name for x in out.iterdir()))

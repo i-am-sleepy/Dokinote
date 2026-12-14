@@ -1,5 +1,5 @@
 """Checks the PDFs written by the PdfPages self-test and by the page grid UI with PyMuPDF (an independent reader).
-Usage: check_pages.py STAGE FILE [ORIGINAL]   (STAGE: pages1 | pages2 | extract | pages3 | ui | untouched)
+Usage: check_pages.py STAGE FILE [ORIGINAL]   (STAGE: pages1 | pages2 | extract | pages3 | ui | ui-extract | untouched)
 Pages are named by the text on them ("Page A"; "Other X2"); a new blank page has none.
 Prints PASS/FAIL lines; exit code 1 on any FAIL."""
 import re
@@ -27,7 +27,11 @@ def name(page):
     return "IMG" if page.get_images() else "-"
 
 
-data = open(path, "rb").read()
+try:
+    data = open(path, "rb").read()
+except OSError as e:
+    check(False, f"the file is not there ({e})")
+    sys.exit(1)
 if stage == "untouched":
     check(data == open(orig, "rb").read(), "the encrypted file is byte-for-byte unchanged")
     sys.exit(1 if bad else 0)
@@ -62,6 +66,8 @@ elif stage == "pages3":
     check(names == ["F", "A", "IMG", "C", "D", "E", "X2"], f"order {names}")
     check(rot[4] == 90, f"rotation {rot}")
     check((toc.get("Alpha"), toc.get("Charlie"), toc.get("Echo")) == (2, 4, 6), "the contents entries follow their pages")
+elif stage == "ui-extract":
+    check(names == ["A", "C"], f"the extracted pages came out of the Dokinote folder: {names}")
 elif stage == "ui":
     check(names == ["A", "C", "D", "E", "F"], f"order {names}")
     check(rot == [0, 0, 90, 0, 0], f"rotation {rot}")

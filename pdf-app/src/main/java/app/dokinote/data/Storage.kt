@@ -32,6 +32,21 @@ object Storage {
     @Suppress("DEPRECATION")
     val primary: String get() = Environment.getExternalStorageDirectory().absolutePath
 
+    /** The Dokinote folder on the main storage (`/storage/emulated/0/Dokinote`): where the PDFs Dokinote makes are saved. */
+    fun appFolder(): java.io.File = java.io.File(primary, "Dokinote")
+
+    /** The Dokinote folder, made when it is missing. Second value: why it cannot be used (null when it can). */
+    fun prepareAppFolder(): Pair<java.io.File?, String?> {
+        val dir = appFolder()
+        return try {
+            if (!dir.isDirectory) dir.mkdirs()
+            if (dir.isDirectory && dir.canWrite()) dir to null
+            else null to "Dokinote cannot save into its folder (${dir.absolutePath}). Turn on \"All files access\" for Dokinote in the phone's settings."
+        } catch (e: SecurityException) {
+            null to "Dokinote cannot save into its folder (${dir.absolutePath}). Turn on \"All files access\" for Dokinote in the phone's settings."
+        }
+    }
+
     /** Primary storage first, then SD cards / USB volumes. */
     fun roots(ctx: Context): List<String> {
         val others = ctx.getExternalFilesDirs(null).mapNotNull { dir ->

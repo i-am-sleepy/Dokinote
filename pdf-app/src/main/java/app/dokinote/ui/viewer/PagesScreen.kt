@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +80,7 @@ import app.dokinote.data.DocActions
 import app.dokinote.data.DocNotes
 import app.dokinote.data.DocRef
 import app.dokinote.data.PageEdits
+import app.dokinote.data.Storage
 import app.dokinote.engine.DocSession
 import app.dokinote.ui.Icons
 import kotlinx.coroutines.CancellationException
@@ -142,6 +144,15 @@ fun PagesScreen(
     var columns by rememberSaveable { mutableIntStateOf(3) }
     var dialog by remember { mutableStateOf<PDlg?>(null) }
     var busy by remember { mutableStateOf(false) }
+
+    // Pictures and PDFs picked to be added were copied into the cache for this visit; they go when it ends unused.
+    DisposableEffect(Unit) { onDispose { if (!busy) PageEdits.clearImports(context) } }
+
+    /** A refusal for the person; when it is because Dokinote has no all-files access, the settings screen for it opens too. */
+    fun refuse(why: String) {
+        onMessage(why)
+        if (!Storage.hasAccess(context)) Storage.requestAllFiles(context)
+    }
     var menu by remember { mutableStateOf(false) }
     var fab by remember { mutableStateOf(false) }
     var range by remember { mutableStateOf("") }
@@ -167,14 +178,11 @@ fun PagesScreen(
         rev++
     }
 
-    fun whyNotExtract(): String? {
-        val path = model.ref.path
-        return when {
-            isPdf != true -> "Only the pages of a PDF can be extracted."
-            path == null -> "This PDF was opened from another app, so there is no folder for the new PDF. Open it from a folder to extract pages."
-            File(path).absoluteFile.parentFile?.canWrite() != true -> "The folder of this PDF is read-only, so the new PDF cannot be saved next to it."
-            else -> null
-        }
+    /** The new PDF always goes to the Dokinote folder, so only that folder must be usable (the PDF itself is only read). */
+    fun whyNotExtract(): String? = when {
+        isPdf != true -> "Only the pages of a PDF can be extracted."
+        PageEdits.openFile(model) == null -> "This PDF has no file to take pages from."
+        else -> Storage.prepareAppFolder().second
     }
 
     fun enter(m: PagesMode) {
@@ -184,15 +192,15 @@ fun PagesScreen(
                 selected = emptySet()
             }
             PagesMode.EDIT -> {
-                val why = PageEdits.whyNot(model, isPdf == true)
-                if (why != null) onMessage(why) else {
+                val why = PageEdits.whyNot(vm, model, isPdf == true)
+                if (why != null) refuse(why) else {
                     mode = m
                     selected = emptySet()
                 }
             }
             PagesMode.EXTRACT -> {
                 val why = whyNotExtract()
-                if (why != null) onMessage(why) else {
+                if (why != null) refuse(why) else {
                     mode = m
                     selected = emptySet()
                     range = ""
@@ -440,14 +448,14 @@ fun PagesScreen(
                         Button(
                             enabled = picked.isNotEmpty() && !busy,
                             onClick = {
-                                val src = File(model.ref.path ?: return@Button)
+                                val src = PageEdits.openFile(model) ?: return@Button
                                 val pages = picked.map { it.toInt() }.sorted()
                                 busy = true
                                 uiScope.launch {
                                     try { notes.syncPdf() } catch (e: CancellationException) { throw e } catch (_: Exception) {}
-                                    val (made, why) = PageEdits.extract(src, pages)
+                                    val (made, why) = PageEdits.extract(vm, src, model.ref.name, pages)
                                     busy = false
-                                    if (made != null) dialog = PDlg.Made(made, pages.size) else onMessage(why ?: "Could not make the PDF.")
+                                    if (made != null) dialog = PDlg.Made(made, pages.size) else refuse(why ?: "Could not make the PDF.")
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -524,7 +532,7 @@ fun PagesScreen(
                 is PDlg.Made -> AlertDialog(
                     onDismissRequest = { dialog = null },
                     title = { Text("PDF made") },
-                    text = { Text("${d.pages} page${if (d.pages == 1) "" else "s"} saved next to the original as ${d.file.name}.") },
+                    text = { Text("${d.pages} page${if (d.pages == 1) "" else "s"} saved in the Dokinote folder as ${d.file.name}.") },
                     confirmButton = {
                         TextButton(onClick = {
                             dialog = null

@@ -6,6 +6,34 @@ package app.dokinote.annot
  * PDF; the grid screen builds the plan with undo / redo.
  */
 
+/** Names of the PDFs Dokinote makes: from pages of another PDF, or as an edited copy of one that came from another app. */
+object ExtractName {
+    private val BAD = Regex("[\\\\/:*?\"<>|]")
+
+    /** [docName] without its ".pdf" and without characters a file name cannot hold. */
+    fun baseName(docName: String): String {
+        val t = docName.trim().let { if (it.endsWith(".pdf", ignoreCase = true)) it.dropLast(4) else it }
+        return t.replace(BAD, "_").trim().ifEmpty { "document" }
+    }
+
+    /** "Name (pages 3-9)" for the PDF made of [pages] (0-based) of [docName]. */
+    fun stem(docName: String, pages: List<Int>): String {
+        val label = PageRanges.format(pages).let { if (it.length > 40) it.take(37).trimEnd(',', ' ', '-') + "..." else it }
+        return "${baseName(docName)} (page${if (pages.size == 1) "" else "s"} $label)"
+    }
+
+    /** "[stem].pdf", else "[stem] (2).pdf", "[stem] (3).pdf" ...: the first name that [taken] does not claim. */
+    fun free(stem: String, taken: (String) -> Boolean): String {
+        var name = "$stem.pdf"
+        var i = 2
+        while (taken(name)) {
+            name = "$stem ($i).pdf"
+            i++
+        }
+        return name
+    }
+}
+
 /** Page ranges as a person types them: "1-5, 8, 10-" (1-based), or the words all / odd / even. */
 object PageRanges {
     /**

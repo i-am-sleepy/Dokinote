@@ -38,7 +38,9 @@ sealed interface DocState {
 class Reveal(val page: Int, val ann: String?)
 
 /** One open (or opening) document. Survives configuration changes with the view model. */
-class ViewerModel(val ref: DocRef) {
+class ViewerModel(ref: DocRef) {
+    /** What was asked to open; changes only when an edited copy of a PDF from another app is saved to the Dokinote folder. */
+    var ref: DocRef = ref
     var reveal by mutableStateOf<Reveal?>(null)
     var state by mutableStateOf<DocState>(DocState.Loading)
     /** Reading position: page index and fraction of that page above the top edge. */
@@ -69,6 +71,7 @@ sealed class Screen(val id: Int) {
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
+    val appContext: android.content.Context get() = app
     private val stores = Stores.get(app)
     val prefs = stores.prefs
     val recents = stores.recents
@@ -235,6 +238,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         model.stored?.let { recents.savePosition(it.key, page, 0f) }
         load(model, null)
     }
+
+    /** True when [file] is only the working copy of a PDF that came from another app (see [DocSource.isCached]). */
+    fun isCacheCopy(file: File): Boolean = DocSource.isCached(app, file)
 
     /** Returns false when there is nothing to go back to. */
     fun back(): Boolean {

@@ -21,10 +21,15 @@ import java.util.Locale
  * makes new PDFs from some of its pages.
  *
  * Same safety pipeline as [PdfMarks] and [PdfOutline]: the PDF is never edited in place. The bytes are copied next to
- * it, the copy is changed (an incremental update when the file allows it, so the original bytes stay; else a full save),
- * the copy is opened again and checked (page count, which page object stands where, turns), and only then does it replace
- * the PDF with one atomic rename. Encrypted, damaged or meanwhile-changed files are left alone. All writes share
- * [PdfMarks.writeLock].
+ * it, the copy is changed, the result is opened again and checked (page count, which page stands where, turns), and
+ * only then does it replace the PDF with one atomic rename. Encrypted, damaged or meanwhile-changed files are left alone.
+ * All writes share [PdfMarks.writeLock].
+ *
+ * How the copy is saved: when pages are DELETED the file is written whole with unused objects dropped (`garbage=compact`),
+ * because an incremental update can only add bytes, so a deleted page (and the pictures and fonts only it used) would stay
+ * in the file for ever and the size would never go down. The deleted pages are also emptied first (contents, resources,
+ * annotations), because links and contents entries that still point at a deleted page would otherwise keep all of it alive.
+ * Edits that only turn, reorder or add pages are written as an incremental update, which is quick and keeps the old bytes.
  *
  * Pages that stay keep their page objects, so links, the outline and Dokinote's marks that point at them follow them.
  * Inherited page attributes (size, turn, resources) are copied onto a page before it moves between page-tree nodes.
@@ -82,7 +87,42 @@ object PdfPages {
         val incremental: Boolean = true,
         /** The file that holds the result when it is not the edited copy itself (full save). */
         val out: File? = null,
+        /** Page size (MediaBox width and height) of each original page, to tell the pages apart when object numbers change. */
+        val sizes: Array<FloatArray?> = emptyArray(),
     )
+
+    /** What a deleted page gives up so that nothing it alone used stays in the file (links to it may still point at the husk). */
+    private val DEAD_PAGE_KEYS = listOf("Contents", "Resources", "Annots", "Thumb", "B", "PieceInfo", "Metadata", "AA", "Group", "StructParents")
+
+    private fun empty(page: PDFObject) {
+        for (key in DEAD_PAGE_KEYS) {
+            val own = page.get(key)
+            if (own != null && !own.isNull) page.delete(key)
+        }
+    }
+
+    private fun sizeOf(page: PDFObject): FloatArray? {
+        val b = page.getInheritable("MediaBox")
+        if (b == null || b.isNull || !b.isArray || b.size() < 4) return null
+        val x0 = b.get(0).asFloat()
+        val y0 = b.get(1).asFloat()
+        val x1 = b.get(2).asFloat()
+        val y1 = b.get(3).asFloat()
+        return floatArrayOf(Math.abs(x1 - x0), Math.abs(y1 - y0))
+    }
+
+    /** True when the file keeps its objects in object streams (then a full rewrite does too, so it does not grow). */
+    private fun usesObjectStreams(file: File): Boolean = try {
+        java.io.RandomAccessFile(file, "r").use { f ->
+            val n = minOf(f.length(), 262_144L).toInt()
+            val buf = ByteArray(n)
+            f.seek(f.length() - n)
+            f.readFully(buf)
+            String(buf, Charsets.ISO_8859_1).contains("/XRef")
+        }
+    } catch (_: Exception) {
+        false
+    }
 
     private fun rotationOf(page: PDFObject): Int {
         val r = page.getInheritable("Rotate")
@@ -143,6 +183,16 @@ object PdfPages {
                 if (num <= 0) return Edited("A page of this PDF has no object number, so its pages were not changed.", true)
                 nums[i] = num
             }
+            val sizes = arrayOfNulls<FloatArray>(n)
+            for (i in origs) sizes[i] = sizeOf(pdf.findPage(i))
+            // Deleted pages give up their contents now (before the page tree changes, while page numbers still mean what they did).
+            val removed = plan.removed(n)
+            val kept = nums.filter { it > 0 }.toSet()
+            for (i in removed) {
+                val dead = pdf.findPage(i)
+                val num = dead.asIndirect()
+                if (num > 0 && num !in kept) empty(dead)
+            }
             val rot = IntArray(n)
             // Turns of pages that stay are written first (they follow the page object wherever it goes).
             for (i in origs) {
@@ -193,13 +243,14 @@ object PdfPages {
                 val o = (s.source as? PageSource.Original)?.index
                 if (o != null) Math.floorMod(rot[o] + s.turn, 360) else Math.floorMod(s.turn, 360)
             }
-            return if (incremental) {
+            // Deleting pages needs a whole new file (see the class comment); so does a file that cannot take an update.
+            return if (incremental && removed.isEmpty()) {
                 pdf.save(tmp.absolutePath, "incremental")
-                Edited(null, false, nums, turns, true)
+                Edited(null, false, nums, turns, true, null, sizes)
             } else {
-                // A file that cannot take an incremental update is written whole, next to the copy; unused objects go.
-                pdf.save(tmp2.absolutePath, "garbage=compact")
-                Edited(null, false, nums, turns, false, tmp2)
+                val options = if (usesObjectStreams(tmp)) "garbage=compact,objstms" else "garbage=compact"
+                pdf.save(tmp2.absolutePath, options)
+                Edited(null, false, nums, turns, false, tmp2, sizes)
             }
         } catch (t: Throwable) {
             return Edited("Could not change the pages: ${t.message ?: t.javaClass.simpleName}", false)
@@ -294,6 +345,14 @@ object PdfPages {
                 // A page that stays is still the same page object (numbers are kept by an incremental update).
                 if (o != null && ed.incremental && page.asIndirect() != ed.nums[o]) {
                     return "A page came out in the wrong place, so the PDF was left as it is."
+                }
+                // The size of a page that stays is the same wherever it stands (a full rewrite renumbers the objects).
+                val want = if (o != null) ed.sizes.getOrNull(o) else null
+                if (want != null) {
+                    val got = sizeOf(page)
+                    if (got == null || Math.abs(got[0] - want[0]) > 0.5f || Math.abs(got[1] - want[1]) > 0.5f) {
+                        return "A page came out in the wrong place, so the PDF was left as it is."
+                    }
                 }
                 if (rotationOf(page) != ed.turns[pos]) return "A page was turned wrongly, so the PDF was left as it is."
             }

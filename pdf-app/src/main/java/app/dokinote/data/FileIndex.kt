@@ -59,6 +59,12 @@ class FileIndex(private val ctx: Context) {
         }
     }
 
+    /** A PDF Dokinote just made: it shows in the browser at once, without waiting for the next scan. Main thread. */
+    fun add(file: File) {
+        val f = PdfFile(file.absolutePath, file.name, file.length(), file.lastModified())
+        files = listOf(f) + files.filter { it.path != f.path }
+    }
+
     private fun scan(roots: List<String>, checkActive: () -> Unit, onPartial: (List<PdfFile>) -> Unit): List<PdfFile> {
         val out = LinkedHashMap<String, PdfFile>()
         var lastPublish = SystemClock.uptimeMillis()

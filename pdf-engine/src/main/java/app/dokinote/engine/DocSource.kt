@@ -11,6 +11,13 @@ object DocSource {
 
     private const val CACHE_LIMIT = 1_500_000_000L
 
+    /** True for the working copy of a document that came from another app: it lives in the cache, it is not the person's file. */
+    fun isCached(ctx: Context, file: File): Boolean = try {
+        file.canonicalPath.startsWith(File(ctx.cacheDir, "docs").canonicalPath + File.separator)
+    } catch (_: Exception) {
+        false
+    }
+
     fun toLocal(ctx: Context, uri: Uri): Local {
         if (uri.scheme == "file") {
             val f = File(requireNotNull(uri.path))

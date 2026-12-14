@@ -168,6 +168,23 @@ shot 49_pages_applied 8
 adb pull /sdcard/Download/pages-ui.pdf "$OUT/pages_ui_after.pdf" >/dev/null
 key 4; key 4
 
+# 6d. Extract through the real screens: the new PDF must land in the Dokinote folder (/sdcard/Dokinote), not next to the original.
+view pages-ui.pdf
+shot 50_extract_doc 5
+tap "More"
+tap "Extract pages"
+shot 51_extract_grid 3
+tap "1"
+tap "2"
+shot 52_extract_picked 2
+tap "EXTRACT" --contains
+shot 53_extract_made 6
+tap "CLOSE"
+adb shell ls -la /sdcard/Dokinote/ > "$OUT/dokinote_folder.txt" 2>&1
+adb pull "/sdcard/Dokinote/pages-ui (pages 1, 2).pdf" "$OUT/extract_ui.pdf" >/dev/null
+adb shell ls /sdcard/Download/ > "$OUT/download_listing.txt" 2>&1
+key 4; key 4
+
 # 7. Marks written into a PDF (PdfMarks, debug-only receiver): add four, take one out, rewrite one, refuse an encrypted PDF.
 # Each result is checked with PyMuPDF, an independent reader; failures are listed in marks.txt and fail the run.
 ST=/sdcard/Download/dokinote-selftest
@@ -218,6 +235,23 @@ selftest locked.pdf pages1 3
 adb pull $ST/locked.pdf "$OUT/marks/locked_after_pages.pdf" >/dev/null
 python3 $HERE/check_pages.py untouched "$OUT/marks/locked_after_pages.pdf" "$OUT/pdfs/selftest/locked.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
 python3 $HERE/check_pages.py ui "$OUT/pages_ui_after.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+python3 $HERE/check_pages.py ui-extract "$OUT/extract_ui.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+if grep -q "pages-ui (page" "$OUT/download_listing.txt"; then echo "FAIL extract: a file was left next to the original" >> "$OUT/marks.txt"; MARKS_BAD=1
+else echo "PASS extract: nothing was left next to the original" >> "$OUT/marks.txt"; fi
+
+# 7d. Deleting pages must give their bytes back (size.pdf: classic file, size_o.pdf: object streams): add two heavy picture pages,
+# delete them again, then delete the heavy page that a contents entry and a link point at.
+adb push "$OUT/pdfs/selftest/bigpic.png" $ST/ >/dev/null
+for f in size size_o; do
+  adb push "$OUT/pdfs/selftest/$f.pdf" $ST/ >/dev/null
+  selftest $f.pdf size1 12
+  adb pull $ST/$f.pdf "$OUT/marks/${f}_added.pdf" >/dev/null
+  selftest $f.pdf size2 14
+  adb pull $ST/$f.pdf "$OUT/marks/${f}_deleted.pdf" >/dev/null
+  selftest $f.pdf size3 12
+  adb pull $ST/$f.pdf "$OUT/marks/${f}_heavy.pdf" >/dev/null
+  python3 $HERE/check_size.py $f "$OUT/pdfs/selftest/$f.pdf" "$OUT/marks/${f}_added.pdf" "$OUT/marks/${f}_deleted.pdf" "$OUT/marks/${f}_heavy.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+done
 # no leftover temp copy next to the PDFs
 adb shell ls -a $ST > "$OUT/marks_dir.txt" 2>&1
 grep -q "dokinote-tmp" "$OUT/marks_dir.txt" && { echo "FAIL a temp copy is left behind" >> "$OUT/marks.txt"; MARKS_BAD=1; }
