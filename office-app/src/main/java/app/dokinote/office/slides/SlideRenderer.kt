@@ -132,8 +132,28 @@ class SlideRenderer(
         return true
     }
 
+    private var exclusiveTask: (() -> Unit)? = null
+    private var exclusive = false
+
+    /** Runs [task] as soon as no picture is being painted, and holds all other requests until [endExclusive]. */
+    fun runExclusive(task: () -> Unit) {
+        exclusiveTask = task
+        pump()
+    }
+
+    fun endExclusive() {
+        exclusive = false
+        pump()
+    }
+
     private fun pump() {
-        if (released || inflight != null || count == 0) return
+        if (released || count == 0 || exclusive || inflight != null) return
+        exclusiveTask?.let {
+            exclusiveTask = null
+            exclusive = true
+            it()
+            return
+        }
         val job = pick() ?: return
         inflight = job
         val region = job.region

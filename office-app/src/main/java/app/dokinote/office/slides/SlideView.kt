@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -16,6 +17,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
+import app.dokinote.office.slides.anim.Props
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -53,6 +55,12 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     }
 
     private var playing: Playing? = null
+
+    // ------------------------------------------------------------------ animations in a slide show
+    private var anim: SlideAnim? = null
+    private var backwardNav = false
+    private val animPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val animRect = RectF()
 
     private val count get() = ui.renderer.count
 
@@ -107,6 +115,8 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     /** One step forward (+1) or back (-1); in a slide show forward steps use the slide's transition. */
     fun advance(dir: Int) {
         if (playing != null || count == 0) return
+        if (ui.slideshow && stepAnimation(dir)) return
+        backwardNav = dir < 0
         stopAnimation()
         val target = neighbor(dir)
         if (target == index) return
@@ -133,7 +143,11 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         dragX = 0f
         playing = null
         ui.renderer.clearDetail()
+        clearAnim()
         refocus()
+        val backward = backwardNav
+        backwardNav = false
+        requestAnim(backward)
         ui.onIndexChanged(index)
         contentDescription = ui.describe(index)
         scheduleAuto()
@@ -460,6 +474,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        clearAnim()
         playing?.scene?.release()
         removeCallbacks(autoTask)
         removeCallbacks(detailTask)
@@ -488,6 +503,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
                 )
             }
             zoom > 1.001f -> drawZoomed(canvas)
+            anim.let { it != null && it.index == index && ui.slideshow } && dragX == 0f -> drawAnim(canvas, anim!!, fit)
             else -> {
                 for (k in -1..1) {
                     val i = when (k) {
@@ -497,7 +513,8 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
                     val off = dragX + k * (width + gap)
                     if (off >= width || off <= -width) continue
                     rect.set(fit[0] + off, fit[1], fit[0] + fit[2] + off, fit[1] + fit[3])
-                    drawSlide(canvas, i, rect)
+                    // A slide with animations is not shown complete while its layers are on their way (it would jump to its first state).
+                    if (!(k == 0 && animPending())) drawSlide(canvas, i, rect)
                     if (k == 0 && dragX == 0f) drawMedia(canvas, floatArrayOf(rect.left, rect.top, rect.width(), rect.height()))
                 }
             }
@@ -580,6 +597,153 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         return null
     }
 
+    // ------------------------------------------------------------------ animation steps and drawing
+
+    private fun wantsAnim(i: Int) = ui.slideshow && ui.animationAvailable(i)
+
+    private fun animPending(): Boolean = wantsAnim(index) && (anim?.index != index)
+
+    private fun clearAnim() {
+        anim?.layers?.recycle()
+        anim = null
+    }
+
+    private fun requestAnim(atEnd: Boolean) {
+        if (!wantsAnim(index) || width <= 0) return
+        val px = SlideGeometry.mainPixels(fit()[2], ui.renderer.aspect, 1.0f, 1_800_000)
+        ui.prepareAnimation(index, atEnd, px[0], px[1])
+    }
+
+    /** The show started or ended: the slide on screen gets (or loses) its animations. */
+    fun slideshowChanged() {
+        clearAnim()
+        requestAnim(false)
+        invalidate()
+    }
+
+    fun animReady(a: SlideAnim, atEnd: Boolean) {
+        if (a.index != index || !ui.slideshow) {
+            a.layers.recycle()
+            return
+        }
+        clearAnim()
+        anim = a
+        if (atEnd && a.player.stepCount > 0) {
+            a.step = a.player.stepCount - 1
+            a.t = FOREVER_T
+        } else if (a.player.firstStepIsAutomatic && a.player.stepCount > 0) {
+            startStep(a, 0)
+        }
+        invalidate()
+    }
+
+    /** The layers could not be fetched: the slide is shown complete, without its animations. */
+    fun animFailed() {
+        invalidate()
+    }
+
+    private fun startStep(a: SlideAnim, s: Int) {
+        removeCallbacks(autoTask)
+        a.step = s
+        a.t = 0.0
+        a.running = true
+        a.startMs = SystemClock.uptimeMillis()
+        invalidate()
+    }
+
+    /** A click / key inside a slide with animations plays the next step (or finishes the running one). True when it was used. */
+    private fun stepAnimation(dir: Int): Boolean {
+        val a = anim ?: return false
+        if (a.index != index) return false
+        removeCallbacks(autoTask)
+        if (dir > 0) {
+            if (a.running) {
+                a.running = false
+                a.t = FOREVER_T
+                invalidate()
+                return true
+            }
+            if (a.step + 1 < a.player.stepCount) {
+                startStep(a, a.step + 1)
+                return true
+            }
+            return false
+        }
+        if (a.step >= 0) {
+            a.running = false
+            a.step -= 1
+            a.t = FOREVER_T
+            invalidate()
+            return true
+        }
+        return false
+    }
+
+    private fun drawAnim(canvas: Canvas, a: SlideAnim, fit: FloatArray) {
+        val r = RectF(fit[0], fit[1], fit[0] + fit[2], fit[1] + fit[3])
+        var t = a.t
+        if (a.running) {
+            t = (SystemClock.uptimeMillis() - a.startMs) / 1000.0
+            if (t >= a.player.stepDuration(a.step)) {
+                a.running = false
+                a.t = FOREVER_T
+                t = FOREVER_T
+                scheduleAuto()
+            } else {
+                postInvalidateOnAnimation()
+            }
+        }
+        animPaint.alpha = 255
+        canvas.drawBitmap(a.layers.base, null, r, animPaint)
+        val state = a.player.stateAt(a.step, t)
+        for ((hash, layer) in a.layers.animated) {
+            val p = state[hash] ?: continue
+            if (p.visible == false) continue
+            drawLayer(canvas, r, layer, p)
+        }
+        drawMedia(canvas, floatArrayOf(r.left, r.top, r.width(), r.height()))
+    }
+
+    private fun drawLayer(canvas: Canvas, r: RectF, layer: AnimLayer, p: Props) {
+        val b = layer.box
+        val d = layer.drawBox
+        val cx = (p.cx ?: b.cx) + p.dx
+        val cy = (p.cy ?: b.cy) + p.dy
+        val sx = (((p.w ?: b.w) / max(b.w, 1e-6)) * p.sx).toFloat()
+        val sy = (((p.h ?: b.h) / max(b.h, 1e-6)) * p.sy).toFloat()
+        val w = r.width()
+        val h = r.height()
+        val pcx = r.left + (cx * w).toFloat()
+        val pcy = r.top + (cy * h).toFloat()
+        val left = pcx + ((d.x - b.cx) * w).toFloat() * sx
+        val top = pcy + ((d.y - b.cy) * h).toFloat() * sy
+        animRect.set(left, top, left + (d.w * w).toFloat() * sx, top + (d.h * h).toFloat() * sy)
+        var alpha = p.opacity ?: 1.0
+        var wipe: FloatArray? = null
+        p.filter?.let { f ->
+            val reveal = if (f.out) 1.0 - f.progress else f.progress
+            val sub = f.sub.orEmpty()
+            if (f.type.equals("Wipe", true) && (sub.contains("FromLeft") || sub.contains("FromRight") || sub.contains("FromTop") || sub.contains("FromBottom"))) {
+                val k = reveal.coerceIn(0.0, 1.0).toFloat()
+                wipe = when {
+                    sub.contains("FromLeft") -> floatArrayOf(animRect.left, animRect.top, animRect.left + animRect.width() * k, animRect.bottom)
+                    sub.contains("FromRight") -> floatArrayOf(animRect.right - animRect.width() * k, animRect.top, animRect.right, animRect.bottom)
+                    sub.contains("FromTop") -> floatArrayOf(animRect.left, animRect.top, animRect.right, animRect.top + animRect.height() * k)
+                    else -> floatArrayOf(animRect.left, animRect.bottom - animRect.height() * k, animRect.right, animRect.bottom)
+                }
+            } else {
+                alpha *= reveal // Fade, and the effects we do not draw exactly
+            }
+        }
+        animPaint.alpha = (255 * alpha).toInt().coerceIn(0, 255)
+        canvas.save()
+        if (p.rot != 0.0) canvas.rotate(p.rot.toFloat(), pcx, pcy)
+        wipe?.let { canvas.clipRect(it[0], it[1], it[2], it[3]) }
+        canvas.drawBitmap(layer.bitmap, null, animRect, animPaint)
+        canvas.restore()
+        animPaint.alpha = 255
+    }
+
     /** Called by the renderer when a picture arrived. */
     fun pictureArrived() {
         invalidate()
@@ -587,5 +751,6 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
 
     private companion object {
         const val MAX_PIXELS = 2_000_000
+        const val FOREVER_T = 1.0e9
     }
 }

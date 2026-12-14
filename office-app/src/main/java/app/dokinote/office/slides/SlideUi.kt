@@ -66,6 +66,8 @@ class SlideUi private constructor(
         saveCover()
     }
     private val slideView: SlideView = SlideView(activity, this).also { slideViewRef = it }
+    private val layers = SlideLayerLoader(client, info.wTwip, info.hTwip, renderer)
+    private val animFailedSlides = HashSet<Int>()
     private val frame = FrameLayout(activity)
     private val overviewView = ComposeView(activity)
     val media = SlideMedia(activity, frame, file, { slideViewRef.invalidate() }, { state.banner = it })
@@ -168,7 +170,12 @@ class SlideUi private constructor(
     }
 
     private fun onEngineMessage(what: Int, d: android.os.Bundle) {
-        if (released || what != EngineB.SS_INFO_R) return
+        if (released) return
+        if (what == EngineB.SS_BEGIN_R || what == EngineB.SS_NEXT_R) {
+            layers.onMessage(what, d)
+            return
+        }
+        if (what != EngineB.SS_INFO_R) return
         if (!d.getBoolean("ok")) {
             note("Slide show engine data unavailable: " + (d.getString("error") ?: "unknown reason"))
             return
@@ -193,6 +200,34 @@ class SlideUi private constructor(
     private fun note(text: String) {
         state.banner = text
         main.postDelayed({ if (state.banner == text) state.banner = null }, 7000)
+    }
+
+    /** True when the engine says this slide has animations and they can be played. */
+    fun animationAvailable(i: Int): Boolean = lo?.slides?.getOrNull(i)?.hasAnimations == true && i !in animFailedSlides
+
+    /** Fetches the slide's layers and timeline; [SlideView.animReady] / [SlideView.animFailed] answers. */
+    fun prepareAnimation(i: Int, atEnd: Boolean, w: Int, h: Int) {
+        val s = lo?.slides?.getOrNull(i) ?: return
+        val json = s.raw.optJSONObject("animations")?.toString()
+        if (!s.hasAnimations || json == null || i in animFailedSlides) return
+        layers.load(i, s.hash, w, h) { set ->
+            if (released) {
+                set?.recycle()
+                return@load
+            }
+            val tree = if (set != null) app.dokinote.office.slides.anim.AnimTree.parse(json) else null
+            if (set == null || tree == null) {
+                set?.recycle()
+                animFailedSlides.add(i)
+                note("This slide's animations could not be loaded; it is shown without them.")
+                slideViewRef.animFailed()
+                return@load
+            }
+            val player = app.dokinote.office.slides.anim.AnimPlayer(
+                tree, set.animated.mapValues { it.value.box }, set.animated.mapValues { it.value.initVisible },
+            )
+            slideViewRef.animReady(SlideAnim(i, set, player), atEnd)
+        }
     }
 
     /** The first slide, once painted, becomes the document's preview on the home screen (once per open). */
@@ -293,6 +328,7 @@ class SlideUi private constructor(
             if (next != slideView.index) slideView.jumpTo(next)
         }
         slideView.scheduleAuto()
+        slideView.slideshowChanged()
         updateBack()
     }
 
@@ -303,6 +339,7 @@ class SlideUi private constructor(
         state.chrome = true
         activity.requestedOrientation = savedOrientation
         bars(false)
+        slideView.slideshowChanged()
         updateBack()
     }
 

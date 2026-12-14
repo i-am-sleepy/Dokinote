@@ -51,6 +51,17 @@ object EngineB {
                 SS_NEXT -> {
                     val buf = big ?: throw IllegalStateException("no shared buffer")
                     buf.clear()
+                    // Every layer is painted on a transparent background: clear what the previous request left behind.
+                    val n = minOf(d.getInt("bytes", buf.capacity()), buf.capacity())
+                    val zeros = ByteArray(64 * 1024)
+                    var at = 0
+                    while (at < n) {
+                        val k = minOf(zeros.size, n - at)
+                        buf.position(at)
+                        buf.put(zeros, 0, k)
+                        at += k
+                    }
+                    buf.clear()
                     val r = SlideshowNative.next(h, buf) ?: throw IllegalStateException("layer rendering failed")
                     out.putBoolean("done", r[0].toInt() != 0)
                     out.putBoolean("bitmap", r[1].toInt() != 0)
