@@ -58,4 +58,20 @@ o.set_toc([
     [1, "Heart", 4],
 ])
 o.save(st / "outline.pdf")
+# For the page tools self-test (PdfPages): six pages A-F (C is landscape) with a contents list, another PDF to take a page from, a picture.
+pg = fitz.open()
+for i, label in enumerate("ABCDEF"):
+    w, h = (842, 595) if label == "C" else (595, 842)
+    p = pg.new_page(width=w, height=h)
+    p.insert_text((72, 100), f"Page {label}", fontsize=40)
+pg.set_toc([[1, "Alpha", 1], [1, "Bravo", 2], [1, "Charlie", 3], [1, "Echo", 5]])
+pg.save(st / "pages.pdf")
+ot = fitz.open()
+for i in (1, 2):
+    p = ot.new_page(width=400, height=500)
+    p.insert_text((40, 80), f"Other X{i}", fontsize=30)
+ot.save(st / "other.pdf")
+pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 400, 300), False)
+pix.clear_with(180)
+pix.save(st / "pic.png")
 print("wrote", sorted(x.name for x in out.iterdir()))

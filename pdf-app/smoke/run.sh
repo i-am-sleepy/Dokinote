@@ -140,6 +140,34 @@ shot 38_bookmarks_edit 2
 tap "DONE"
 key 4; key 4
 
+# 6c. The page grid on a six-page PDF: browse, edit (select, delete, turn), the Add menu and dialog, apply; the file is checked afterwards (check_pages.py ui).
+adb push "$OUT/pdfs/selftest/pages.pdf" /sdcard/Download/pages-ui.pdf >/dev/null
+view pages-ui.pdf
+shot 40_pages_doc 5
+tap "More"
+shot 41_menu_with_pages 2
+tap "Pages"
+shot 42_pages_grid 3
+tap "Edit pages"
+shot 43_pages_edit 2
+tap "2"
+tap "Delete"
+shot 44_pages_deleted_b 2
+tap "3"
+tap "Turn clockwise"
+shot 45_pages_turned_d 2
+tap "Add pages"
+shot 46_pages_add_menu 2
+tap "Blank page"
+shot 47_pages_add_dialog 2
+tap "CANCEL"
+key 4
+shot 48_pages_apply_dialog 2
+tap "APPLY"
+shot 49_pages_applied 8
+adb pull /sdcard/Download/pages-ui.pdf "$OUT/pages_ui_after.pdf" >/dev/null
+key 4; key 4
+
 # 7. Marks written into a PDF (PdfMarks, debug-only receiver): add four, take one out, rewrite one, refuse an encrypted PDF.
 # Each result is checked with PyMuPDF, an independent reader; failures are listed in marks.txt and fail the run.
 ST=/sdcard/Download/dokinote-selftest
@@ -147,7 +175,8 @@ adb shell mkdir -p $ST
 adb push "$OUT/pdfs/selftest/marks.pdf" $ST/ >/dev/null
 adb push "$OUT/pdfs/selftest/locked.pdf" $ST/ >/dev/null
 adb push "$OUT/pdfs/selftest/outline.pdf" $ST/ >/dev/null
-selftest() { adb shell am broadcast -n $PKG/app.dokinote.SelfTestReceiver --es path "$ST/$1" --es step "$2" >/dev/null; sleep 6; }
+for f in pages.pdf other.pdf pic.png; do adb push "$OUT/pdfs/selftest/$f" $ST/ >/dev/null; done
+selftest() { adb shell am broadcast -n $PKG/app.dokinote.SelfTestReceiver --es path "$ST/$1" --es step "$2" --ei n "${3:-6}" >/dev/null; sleep 6; }
 MARKS_BAD=0
 mkdir -p "$OUT/marks"
 selftest marks.pdf add
@@ -172,6 +201,23 @@ python3 $HERE/check_outline.py edited2 "$OUT/marks/outline_after_2.pdf" "$OUT/pd
 selftest locked.pdf outline
 adb pull $ST/locked.pdf "$OUT/marks/locked_after_outline.pdf" >/dev/null
 python3 $HERE/check_outline.py untouched "$OUT/marks/locked_after_outline.pdf" "$OUT/pdfs/selftest/locked.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+# 7c. Page tools (PdfPages): delete + turn + move; add a blank page, a picture and a page of another PDF; extract; delete again; an encrypted PDF is refused.
+selftest pages.pdf pages1 6
+adb pull $ST/pages.pdf "$OUT/marks/pages_after_1.pdf" >/dev/null
+python3 $HERE/check_pages.py pages1 "$OUT/marks/pages_after_1.pdf" "$OUT/pdfs/selftest/pages.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest pages.pdf pages2 5
+adb pull $ST/pages.pdf "$OUT/marks/pages_after_2.pdf" >/dev/null
+python3 $HERE/check_pages.py pages2 "$OUT/marks/pages_after_2.pdf" "$OUT/marks/pages_after_1.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest pages.pdf extract 8
+adb pull $ST/extracted.pdf "$OUT/marks/pages_extracted.pdf" >/dev/null
+python3 $HERE/check_pages.py extract "$OUT/marks/pages_extracted.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest pages.pdf pages3 8
+adb pull $ST/pages.pdf "$OUT/marks/pages_after_3.pdf" >/dev/null
+python3 $HERE/check_pages.py pages3 "$OUT/marks/pages_after_3.pdf" "$OUT/marks/pages_after_2.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest locked.pdf pages1 3
+adb pull $ST/locked.pdf "$OUT/marks/locked_after_pages.pdf" >/dev/null
+python3 $HERE/check_pages.py untouched "$OUT/marks/locked_after_pages.pdf" "$OUT/pdfs/selftest/locked.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+python3 $HERE/check_pages.py ui "$OUT/pages_ui_after.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
 # no leftover temp copy next to the PDFs
 adb shell ls -a $ST > "$OUT/marks_dir.txt" 2>&1
 grep -q "dokinote-tmp" "$OUT/marks_dir.txt" && { echo "FAIL a temp copy is left behind" >> "$OUT/marks.txt"; MARKS_BAD=1; }

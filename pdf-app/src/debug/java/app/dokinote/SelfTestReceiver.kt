@@ -4,12 +4,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import app.dokinote.annot.BlankPage
 import app.dokinote.annot.OutlineOps
+import app.dokinote.annot.PagePlan
+import app.dokinote.annot.PageSource
+import app.dokinote.annot.PageTemplate
 import app.dokinote.annot.Place
 import app.dokinote.data.OutlineWrite
 import app.dokinote.engine.OutlineReader
 import app.dokinote.engine.PdfMarks
 import app.dokinote.engine.PdfOutline
+import app.dokinote.engine.PdfPages
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -73,6 +78,23 @@ class SelfTestReceiver : BroadcastReceiver() {
                         val now = rows()
                         OutlineOps.edit(now, now.first { it.title == "Appendix" }.key, "Appendix A", 2)
                     }
+                    // Page tools (PdfPages): the ids of a fresh plan are the page numbers (0-based).
+                    "pages1" -> { // delete B, turn D, bring F to the front: the order changes, so the pages are rebuilt in the tree
+                        val n = intent.getIntExtra("n", 6)
+                        var plan = PagePlan.of(n).delete(setOf(1L))
+                        if (n >= 6) plan = plan.rotate(setOf(3L), 1).moveTo(setOf(5L), 0)
+                        PdfPages.apply(File(path), plan)
+                    }
+                    "pages2" -> { // add a lined light-blue A4 page, a picture and a page of another PDF: the order is kept, so the tree is edited in place
+                        val dir = File(path).parentFile
+                        var plan = PagePlan.of(intent.getIntExtra("n", 5))
+                        plan = plan.insert(2, listOf(PageSource.Blank(BlankPage(BlankPage.A4_W, BlankPage.A4_H, PageTemplate.LINED, 0xE3F2FD))))
+                        plan = plan.insert(3, listOf(PageSource.FromImage(File(dir, "pic.png").path)))
+                        plan = plan.insert(plan.size, listOf(PageSource.FromPdf(File(dir, "other.pdf").path, 1)))
+                        PdfPages.apply(File(path), plan)
+                    }
+                    "pages3" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 8)).delete(setOf(2L)))
+                    "extract" -> PdfPages.extract(File(path), listOf(0, 4, 5), File(File(path).parentFile, "extracted.pdf"))
                     else -> PdfMarks.Result.Failed("unknown step $step")
                 }
                 val text = when (r) {
