@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.dokinote.office.lok.EngProto
+import app.dokinote.office.lok.EngineB
 import app.dokinote.office.viewer.EngineClient
 import java.io.File
 import java.util.WeakHashMap
@@ -48,7 +49,7 @@ class SlideState(val count: Int, val fileTitle: String) {
  */
 class SlideUi private constructor(
     private val activity: ComponentActivity,
-    client: EngineClient,
+    private val client: EngineClient,
     info: EngineClient.DocInfo,
     private val file: File?,
     private val fileTitle: String,
@@ -71,6 +72,12 @@ class SlideUi private constructor(
     private var released = false
     private var savedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private var lastBanner = ""
+    private var pptxMeta: List<SlideMeta>? = null
+    private var loMeta: List<SlideMeta>? = null
+
+    /** What LibreOffice reports about the presentation (slides, transitions, animation timeline); null until it arrives. */
+    var lo: LoPresentation? = null
+        private set
 
     val slideshow: Boolean get() = state.slideshow
 
@@ -124,6 +131,7 @@ class SlideUi private constructor(
         val start = (lastIndex[fileTitle] ?: 0).coerceIn(0, maxOf(0, state.count - 1))
         slideView.jumpTo(start)
         loadMeta()
+        requestEngineData()
         main.postDelayed(pollStatus, 700)
     }
 
@@ -141,11 +149,50 @@ class SlideUi private constructor(
             }
             main.post {
                 if (!released) {
-                    state.meta = usable
-                    slideViewRef.invalidate()
+                    pptxMeta = usable
+                    applyMeta()
                 }
             }
         }.start()
+    }
+
+    /** The file's own data (pptx) is richer; the engine's data fills in for formats we cannot read ourselves. */
+    private fun applyMeta() {
+        state.meta = pptxMeta ?: loMeta
+        slideViewRef.invalidate()
+    }
+
+    private fun requestEngineData() {
+        client.extraHandler = { what, d -> onEngineMessage(what, d) }
+        client.sendExtra(EngineB.SS_INFO) { }
+    }
+
+    private fun onEngineMessage(what: Int, d: android.os.Bundle) {
+        if (released || what != EngineB.SS_INFO_R) return
+        if (!d.getBoolean("ok")) {
+            note("Slide show engine data unavailable: " + (d.getString("error") ?: "unknown reason"))
+            return
+        }
+        val json = d.getString("json") ?: return
+        Thread {
+            val p = LoInfo.parse(json)
+            main.post {
+                if (released) return@post
+                if (p == null) {
+                    note("The engine's slide data could not be read.")
+                    return@post
+                }
+                lo = p
+                if (p.slides.size == state.count) loMeta = LoInfo.toMeta(p)
+                applyMeta()
+                note(LoInfo.summary(p))
+            }
+        }.start()
+    }
+
+    private fun note(text: String) {
+        state.banner = text
+        main.postDelayed({ if (state.banner == text) state.banner = null }, 7000)
     }
 
     /** The first slide, once painted, becomes the document's preview on the home screen (once per open). */
@@ -283,6 +330,7 @@ class SlideUi private constructor(
             state.slideshow = false
         }
         bars(false)
+        client.extraHandler = null
         media.release()
         renderer.release()
         (frame.parent as? ViewGroup)?.removeView(frame)

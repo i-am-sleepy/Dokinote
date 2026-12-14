@@ -132,6 +132,11 @@ public class Document {
     private final ByteBuffer handle;
     private MessageCallback messageCallback = null;
 
+    /** The native document pointer, for office-app's own JNI (slideshow_jni.cpp); Dokinote addition. */
+    public ByteBuffer getHandle() {
+        return handle;
+    }
+
     public Document(ByteBuffer handle) {
         this.handle = handle;
         bindMessageCallback();

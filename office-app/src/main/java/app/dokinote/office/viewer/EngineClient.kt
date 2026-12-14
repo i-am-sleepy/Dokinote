@@ -250,7 +250,16 @@ class EngineClient(private val app: Context, private val l: Listener) {
         }
     }
 
+    /** office-b hook: messages 40..69 belong to the slide viewer (slides/). */
+    var extraHandler: ((Int, Bundle) -> Unit)? = null
+
+    fun sendExtra(what: Int, fill: (Bundle) -> Unit) = post(what, fill)
+
     private fun onReply(m: Message) {
+        if (m.what in 40..69) {
+            extraHandler?.invoke(m.what, m.data)
+            return
+        }
         val d = m.data
         when (m.what) {
             EngProto.OPENED -> {

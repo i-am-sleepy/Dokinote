@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.10)
+project(dokinote_slides CXX)
+add_library(dokinote_slides SHARED slideshow_jni.cpp)
+target_include_directories(dokinote_slides PRIVATE include)
+target_compile_features(dokinote_slides PRIVATE cxx_std_17)
+find_library(log-lib log)
+target_link_libraries(dokinote_slides ${log-lib})

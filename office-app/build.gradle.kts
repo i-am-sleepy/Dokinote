@@ -7,6 +7,13 @@ plugins {
 }
 
 android {
+    // office-b: the small native bridge to LibreOffice's slide-show functions (src/main/cpp)
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
     namespace = "app.dokinote.office"
     compileSdk = 36
 

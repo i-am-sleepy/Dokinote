@@ -111,6 +111,12 @@ class LokEngineService : Service() {
                 worker.execute { render(d, reply) }
             }
             EngProto.CLOSE -> worker.execute { closeDoc() }
+            in 40..69 -> { // office-b hook: slide-show messages (lok/EngineB.kt)
+                val what = m.what
+                val d = Bundle(m.data)
+                val reply = m.replyTo
+                worker.execute { EngineB.handle(what, d, doc, big) { w, b -> send(reply, w, b) } }
+            }
             LokProtocol.MSG_KILL -> main.postDelayed({ Process.killProcess(Process.myPid()) }, 100)
         }
     }
