@@ -200,7 +200,7 @@ adb push "$OUT/pdfs/selftest/marks.pdf" $ST/ >/dev/null
 adb push "$OUT/pdfs/selftest/locked.pdf" $ST/ >/dev/null
 adb push "$OUT/pdfs/selftest/outline.pdf" $ST/ >/dev/null
 for f in pages.pdf other.pdf pic.png; do adb push "$OUT/pdfs/selftest/$f" $ST/ >/dev/null; done
-selftest() { adb shell am broadcast -n $PKG/app.dokinote.SelfTestReceiver --es path "$ST/$1" --es step "$2" --ei n "${3:-6}" >/dev/null; sleep 6; }
+selftest() { adb shell am broadcast -n $PKG/app.dokinote.SelfTestReceiver --es path "$ST/$1" --es step "$2" --ei n "${3:-6}" --ei notes "${4:-0}" >/dev/null; sleep 6; }
 MARKS_BAD=0
 mkdir -p "$OUT/marks"
 selftest marks.pdf add
@@ -271,6 +271,28 @@ for f in size size_o; do
   adb pull $ST/$f.pdf "$OUT/marks/${f}_heavy.pdf" >/dev/null
   python3 $HERE/check_size.py $f "$OUT/pdfs/selftest/$f.pdf" "$OUT/marks/${f}_added.pdf" "$OUT/marks/${f}_deleted.pdf" "$OUT/marks/${f}_heavy.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
 done
+# 7e. Annotations made by other apps (foreign.pdf: highlight twice over, underline, strikethrough, squiggly, a hidden highlight, a pen
+# stroke, a sticky note, a highlight over a picture, one on page 3), through ForeignMarks and the real data layer (DocNotes + a vault).
+adb push "$OUT/pdfs/selftest/foreign.pdf" $ST/ >/dev/null
+selftest foreign.pdf fscan 3 0
+adb pull $ST/foreign.pdf.found.txt "$OUT/marks/foreign_found.txt" >/dev/null
+python3 $HERE/check_foreign.py scan "$OUT/marks/foreign_found.txt" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest foreign.pdf fimport 3 0
+adb pull $ST/foreign.pdf "$OUT/marks/foreign_imported.pdf" >/dev/null
+adb pull $ST/vault "$OUT/marks/vault_import" >/dev/null
+python3 $HERE/check_foreign.py import "$OUT/marks/foreign_imported.pdf" "$OUT/pdfs/selftest/foreign.pdf" "$OUT/marks/vault_import" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest foreign.pdf fimport 3 0
+adb pull $ST/vault "$OUT/marks/vault_again" >/dev/null
+python3 $HERE/check_foreign.py again "$OUT/marks/vault_again" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest foreign.pdf fimport 3 1
+adb pull $ST/vault "$OUT/marks/vault_tonotes" >/dev/null
+python3 $HERE/check_foreign.py tonotes "$OUT/marks/vault_tonotes" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest foreign.pdf fimport 3 0
+adb pull $ST/vault "$OUT/marks/vault_nonotes" >/dev/null
+python3 $HERE/check_foreign.py nonotes "$OUT/marks/vault_nonotes" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+selftest foreign.pdf fedit 3 0
+adb pull $ST/foreign.pdf "$OUT/marks/foreign_edited.pdf" >/dev/null
+python3 $HERE/check_foreign.py edited "$OUT/marks/foreign_edited.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
 # no leftover temp copy next to the PDFs
 adb shell ls -a $ST > "$OUT/marks_dir.txt" 2>&1
 grep -q "dokinote-tmp" "$OUT/marks_dir.txt" && { echo "FAIL a temp copy is left behind" >> "$OUT/marks.txt"; MARKS_BAD=1; }

@@ -10,7 +10,11 @@ import app.dokinote.annot.PagePlan
 import app.dokinote.annot.PageSource
 import app.dokinote.annot.PageTemplate
 import app.dokinote.annot.Place
+import app.dokinote.data.DocNotes
 import app.dokinote.data.OutlineWrite
+import app.dokinote.data.Prefs
+import app.dokinote.engine.DocSession
+import app.dokinote.engine.ForeignMarks
 import app.dokinote.engine.OutlineReader
 import app.dokinote.engine.PdfMarks
 import app.dokinote.engine.PdfOutline
@@ -36,6 +40,42 @@ class SelfTestReceiver : BroadcastReceiver() {
         val edited = change { read }
         Log.i("DK-SELFTEST", "outline ${file.name}: ${read.size} entries read, ${edited.size} to write, editable=${OutlineWrite.editable(items)}")
         return PdfOutline.apply(file, OutlineWrite.entriesOf(edited))
+    }
+
+    /**
+     * Annotations of other apps, through the real data layer (DocNotes with a vault folder next to the PDF): [step] fimport takes
+     * them over (the vault gets the records, the PDF stays as it is); fedit then recolours one imported mark and deletes another and
+     * writes the PDF (the originals are replaced / taken out). [toNotes] is the Settings switch "Add imported annotations to notes".
+     */
+    private fun foreignStep(context: Context, file: File, step: String, toNotes: Boolean): PdfMarks.Result {
+        val prefs = Prefs(context)
+        prefs.vaultPath = File(file.parentFile, "vault").apply { mkdirs() }.absolutePath
+        prefs.importExternal = true
+        prefs.importToNotes = toNotes
+        val session = DocSession.open(file, null)
+        try {
+            val notes = DocNotes(session, file.name, file.absolutePath, prefs)
+            return kotlinx.coroutines.runBlocking {
+                notes.refresh()
+                val n = notes.importExternal()
+                Log.i("DK-SELFTEST", "$step ${file.name}: imported ${n.getOrNull()} failure=${n.exceptionOrNull()} message=${notes.importMessage}")
+                if (n.isFailure) return@runBlocking PdfMarks.Result.Failed("import failed: ${n.exceptionOrNull()}")
+                if (step == "fedit") {
+                    val list = notes.extracts
+                    val hl = list.firstOrNull { it.anchor?.quote?.exact == "quick brown fox" }
+                    val st = list.firstOrNull { it.mark == "strike" }
+                    if (hl == null || st == null) return@runBlocking PdfMarks.Result.Failed("imported marks not found among ${list.size}")
+                    val a = notes.style(hl.id, color = "#ff0000")
+                    val b = notes.delete(st.id)
+                    val w = notes.syncPdf()
+                    Log.i("DK-SELFTEST", "fedit: style=${a.isSuccess} delete=${b.isSuccess} sync=${w} note=${notes.pdfNote}")
+                    if (a.isFailure || b.isFailure || w.isFailure) return@runBlocking PdfMarks.Result.Failed("edit failed")
+                }
+                PdfMarks.Result.Done
+            }
+        } finally {
+            session.close()
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -104,6 +144,17 @@ class SelfTestReceiver : BroadcastReceiver() {
                     "dup1" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 6)).rotate(setOf(3L), 1).duplicate(setOf(1L, 3L)).delete(setOf(1L)))
                     "dup2" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 12)).duplicate(setOf(7L))) // the heavy page: its copy must not double the file
                     "dup3" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 13)).delete(setOf(7L))) // ... and the copy keeps the picture when the original goes
+                    // Annotations made by other apps: what the scan finds (written next to the PDF), then the real data layer.
+                    "fscan" -> {
+                        val found = ForeignMarks.scan(File(path))
+                        File("$path.found.txt").writeText(
+                            found.joinToString("\n") { f ->
+                                "p=${f.page} t=${f.type} rgb=${"%06x".format(f.rgb)} op=${"%.2f".format(f.opacity)} q=${f.quads.size / 8} sig=${f.sig} c=${f.comment}"
+                            }
+                        )
+                        PdfMarks.Result.Done
+                    }
+                    "fimport", "fedit" -> foreignStep(context, File(path), step, intent.getIntExtra("notes", 0) == 1)
                     "extract" -> PdfPages.extract(File(path), listOf(0, 4, 5), File(File(path).parentFile, "extracted.pdf"))
                     else -> PdfMarks.Result.Failed("unknown step $step")
                 }

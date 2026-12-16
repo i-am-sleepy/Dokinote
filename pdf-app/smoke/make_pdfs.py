@@ -66,6 +66,43 @@ for i, label in enumerate("ABCDEF"):
     p.insert_text((72, 100), f"Page {label}", fontsize=40)
 pg.set_toc([[1, "Alpha", 1], [1, "Bravo", 2], [1, "Charlie", 3], [1, "Echo", 5]])
 pg.save(st / "pages.pdf")
+# For the import self-test (ForeignMarks / DocNotes.importExternal): annotations as another PDF app writes them (no Dokinote /NM).
+fo = fitz.open()
+texts = [
+    ["The quick brown fox jumps over the lazy dog.", "Second line of the first page for marks."],
+    ["Page two has a picture below and more words here."],
+    ["Third page text to delete a mark from."],
+]
+for lines in texts:
+    p = fo.new_page(width=595, height=842)
+    for j, line in enumerate(lines):
+        p.insert_text((72, 100 + 30 * j), line, fontsize=14)
+p1, p2, p3 = fo[0], fo[1], fo[2]
+
+
+def tag(a, colour, content=None, opacity=None):
+    a.set_colors(stroke=colour)
+    a.set_info(title="Xodo", content=content or "")
+    if opacity is not None:
+        a.set_opacity(opacity)
+    a.update()
+
+
+tag(p1.add_highlight_annot(quads=p1.search_for("quick brown fox", quads=True)), (1, 0.84, 0), "check this", 0.5)
+tag(p1.add_highlight_annot(quads=p1.search_for("quick brown fox", quads=True)), (1, 0.84, 0), None, 0.5)  # the same mark twice: one mark
+tag(p1.add_underline_annot(quads=p1.search_for("lazy dog", quads=True)), (0, 0.7, 0))
+tag(p1.add_strikeout_annot(quads=p1.search_for("Second line", quads=True)), (1, 0, 0))
+tag(p1.add_squiggly_annot(quads=p1.search_for("first page", quads=True)), (0, 0, 1))
+hid = p1.add_highlight_annot(quads=p1.search_for("marks", quads=True))
+tag(hid, (0, 1, 1))
+hid.set_flags(fitz.PDF_ANNOT_IS_HIDDEN)
+hid.update()
+tag(p1.add_ink_annot([[(300, 300), (350, 330), (400, 300)]]), (0, 0, 0))
+tag(p1.add_text_annot((450, 60), "a sticky note"), (1, 1, 0))
+p2.draw_rect(fitz.Rect(72, 200, 372, 400), color=(0.5, 0.5, 0.5), fill=(0.8, 0.8, 0.8))  # a picture-like block with no words
+tag(p2.add_highlight_annot(fitz.Rect(72, 220, 300, 260)), (1, 0.5, 0))  # over a picture: no words under it, stays as it is
+tag(p3.add_highlight_annot(quads=p3.search_for("Third page", quads=True)), (0.5, 1, 0.5))
+fo.save(st / "foreign.pdf")
 ot = fitz.open()
 for i in (1, 2):
     p = ot.new_page(width=400, height=500)
