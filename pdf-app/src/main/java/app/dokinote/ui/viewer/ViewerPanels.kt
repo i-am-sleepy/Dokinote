@@ -37,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -100,6 +101,7 @@ fun ViewerTopBar(
     onPages: () -> Unit = {}, onEditPages: () -> Unit = {}, onExtractPages: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
+    var pagesMenu by remember { mutableStateOf(false) } // the "Edit pages" submenu is open in the same menu
     TopAppBar(
         title = {
             Column {
@@ -121,22 +123,36 @@ fun ViewerTopBar(
             }
             IconButton(onClick = onSearch) { Icon(Icons.Search, "Search in document") }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.MoreVert, "More") }
+                IconButton(onClick = { pagesMenu = false; menu = true }) { Icon(Icons.MoreVert, "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     fun pick(action: () -> Unit) {
                         menu = false
                         action()
                     }
-                    MenuItem(Icons.Pin, "Go to page") { pick(onJump) }
-                    MenuItem(Icons.Bookmark, "Bookmarks") { pick(onBookmarks) }
-                    MenuItem(Icons.GridView, "Pages") { pick(onPages) }
-                    MenuItem(Icons.Edit, "Edit pages") { pick(onEditPages) }
-                    MenuItem(Icons.ContentCut, "Extract pages") { pick(onExtractPages) }
-                    MenuItem(Icons.Notes, if (extractCount > 0) "Notes ($extractCount)" else "Notes") { pick(onNoteView) }
-                    MenuItem(Icons.OpenInNew, if (liveOn) "Live to Obsidian: on" else "Live to Obsidian") { pick(onLive) }
-                    MenuItem(Icons.Share, "Share") { pick(onShare) }
-                    MenuItem(Icons.Print, "Print") { pick(onPrint) }
-                    MenuItem(Icons.Info, "Details") { pick(onDetails) }
+                    if (pagesMenu) {
+                        // Like Xodo's "Edit pages": the page tools together in one place.
+                        DropdownMenuItem(
+                            text = { Text("Edit pages") }, leadingIcon = { Icon(Icons.ArrowBack, "Back") },
+                            onClick = { pagesMenu = false },
+                        )
+                        HorizontalDivider()
+                        MenuItem(Icons.GridView, "Page thumbnails") { pick(onPages) }
+                        MenuItem(Icons.Edit, "Rearrange pages") { pick(onEditPages) }
+                        MenuItem(Icons.ContentCut, "Extract pages") { pick(onExtractPages) }
+                    } else {
+                        MenuItem(Icons.Pin, "Go to page") { pick(onJump) }
+                        MenuItem(Icons.Bookmark, "Bookmarks") { pick(onBookmarks) }
+                        DropdownMenuItem(
+                            text = { Text("Edit pages") }, leadingIcon = { Icon(Icons.Edit, null) },
+                            trailingIcon = { Icon(Icons.ChevronRight, null) },
+                            onClick = { pagesMenu = true },
+                        )
+                        MenuItem(Icons.Notes, if (extractCount > 0) "Notes ($extractCount)" else "Notes") { pick(onNoteView) }
+                        MenuItem(Icons.OpenInNew, if (liveOn) "Live to Obsidian: on" else "Live to Obsidian") { pick(onLive) }
+                        MenuItem(Icons.Share, "Share") { pick(onShare) }
+                        MenuItem(Icons.Print, "Print") { pick(onPrint) }
+                        MenuItem(Icons.Info, "Details") { pick(onDetails) }
+                    }
                 }
             }
         },
@@ -417,7 +433,7 @@ fun FailedPane(name: String, message: String, onBack: () -> Unit) = Pane(onBack)
 
 /**
  * The menu beside a text selection: copy, extract, widen to the paragraph or the page, and the four marks (made at once, with
- * the colour and strength of the Annotate ribbon). It floats above the selection, below it when there is no room above, and
+ * the colour and strength of the Annotate ribbon). Only extracting needs notes ([canExtract]); marks work with notes switched off. It floats above the selection, below it when there is no room above, and
  * follows it while the page scrolls; [box] is the selection's rectangle on screen (null while a handle is dragged).
  */
 @Composable
@@ -448,7 +464,7 @@ fun SelectionPopup(
                     Row {
                         for (k in listOf(BrushKind.HIGHLIGHT, BrushKind.UNDERLINE, BrushKind.SQUIGGLY, BrushKind.STRIKE)) {
                             val icon = k.icon ?: continue
-                            RibbonButton(k.label, { onMark(k) }, enabled = canExtract) { Icon(icon, null) }
+                            RibbonButton(k.label, { onMark(k) }) { Icon(icon, null) }
                         }
                     }
                     if (dropHint.value) {

@@ -119,6 +119,9 @@ sealed interface PageSource {
 
     /** A picture (file path) on a page of its own. */
     data class FromImage(val file: String) : PageSource
+
+    /** A copy of a page of the open file (0-based): what "duplicate page" makes. It stays when the page it copies is deleted. */
+    data class Copy(val index: Int) : PageSource
 }
 
 /** One page of the edited PDF. [turn] is the clockwise turn in degrees (0, 90, 180, 270) added to what the page has. */
@@ -189,6 +192,28 @@ class PagePlan private constructor(val slots: List<PageSlot>, private val nextId
         return PagePlan(slots.subList(0, p) + made + slots.subList(p, slots.size), nextId + sources.size)
     }
 
+    /**
+     * A copy of each page in [ids], right after it and turned as it is. A copy of a page of the file is a [PageSource.Copy]
+     * (a copy of a copy copies the same page); a new page (blank, from another PDF, a picture) is repeated as it is.
+     * Marks, extracts and bookmarks stay with the original page.
+     */
+    fun duplicate(ids: Set<Long>): PagePlan {
+        if (slots.none { it.id in ids }) return this
+        var next = nextId
+        val out = ArrayList<PageSlot>(slots.size + ids.size)
+        for (s in slots) {
+            out.add(s)
+            if (s.id in ids) {
+                val src = when (val o = s.source) {
+                    is PageSource.Original -> PageSource.Copy(o.index)
+                    else -> o
+                }
+                out.add(PageSlot(next++, src, s.turn))
+            }
+        }
+        return PagePlan(out, next)
+    }
+
     /** True when the plan is the file as it is. */
     fun isUntouched(count: Int): Boolean =
         slots.size == count && slots.withIndex().all { (i, s) -> s.turn == 0 && s.source == PageSource.Original(i) }
@@ -218,16 +243,18 @@ class PagePlan private constructor(val slots: List<PageSlot>, private val nextId
         return PageMap(ni, tn, slots.size)
     }
 
-    /** One line for the confirm box: "Delete 3 pages, turn 2, add 1". */
+    /** One line for the confirm box: "Delete 3 pages, turn 2 pages, add 1 page". */
     fun describe(count: Int): String {
         val removed = removed(count).size
-        val added = slots.count { it.source !is PageSource.Original }
-        val turned = slots.count { it.turn != 0 }
+        val copies = slots.count { it.source is PageSource.Copy }
+        val added = slots.count { it.source !is PageSource.Original && it.source !is PageSource.Copy }
+        val turned = slots.count { it.turn != 0 && it.source !is PageSource.Copy }
         val moved = if (keepsOrder()) 0 else 1
         val parts = ArrayList<String>()
         if (removed > 0) parts.add("delete $removed page${if (removed == 1) "" else "s"}")
         if (turned > 0) parts.add("turn $turned page${if (turned == 1) "" else "s"}")
         if (added > 0) parts.add("add $added page${if (added == 1) "" else "s"}")
+        if (copies > 0) parts.add("duplicate $copies page${if (copies == 1) "" else "s"}")
         if (moved > 0) parts.add("change the order")
         return parts.joinToString(", ").replaceFirstChar { it.uppercase() }
     }

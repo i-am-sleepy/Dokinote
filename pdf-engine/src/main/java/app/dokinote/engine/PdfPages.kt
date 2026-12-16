@@ -124,6 +124,35 @@ object PdfPages {
         false
     }
 
+    /**
+     * A new page that shows what [src] shows. It points at the same contents and resources, so no bytes are copied (duplicating
+     * a scanned page does not double the file). Links and marks (annotations) stay on the original.
+     */
+    private fun copyOf(pdf: PDFDocument, src: PDFObject): PDFObject {
+        val d = pdf.newDictionary()
+        d.put("Type", pdf.newName("Page"))
+        for (key in listOf("MediaBox", "CropBox", "BleedBox", "TrimBox", "ArtBox")) {
+            val box = src.getInheritable(key)
+            if (box == null || box.isNull || !box.isArray) continue
+            val copy = pdf.newArray()
+            for (i in 0 until box.size()) copy.push(box.get(i).asFloat())
+            d.put(key, copy)
+        }
+        for (key in listOf("Resources", "Group")) {
+            val v = src.getInheritable(key)
+            if (v != null && !v.isNull) d.put(key, v)
+        }
+        val contents = src.get("Contents")
+        if (contents != null && !contents.isNull) d.put("Contents", contents)
+        val unit = src.get("UserUnit")
+        if (unit != null && !unit.isNull) d.put("UserUnit", unit)
+        val turn = rotationOf(src)
+        if (turn != 0) d.put("Rotate", turn)
+        val ref = pdf.createObject()
+        ref.writeObject(d)
+        return ref
+    }
+
     private fun rotationOf(page: PDFObject): Int {
         val r = page.getInheritable("Rotate")
         return if (r != null && !r.isNull && r.isNumber) Math.floorMod(r.asInteger(), 360) else 0
@@ -185,6 +214,13 @@ object PdfPages {
             }
             val sizes = arrayOfNulls<FloatArray>(n)
             for (i in origs) sizes[i] = sizeOf(pdf.findPage(i))
+            // Copies of pages ("duplicate page") are made before anything is emptied or deleted: the page they copy may be deleted too.
+            val copies = HashMap<Long, PDFObject>()
+            for (s in slots) {
+                val c = s.source as? PageSource.Copy ?: continue
+                if (c.index !in 0 until n) return Edited("The page list does not fit this PDF (it changed meanwhile).", false)
+                copies[s.id] = copyOf(pdf, pdf.findPage(c.index))
+            }
             // Deleted pages give up their contents now (before the page tree changes, while page numbers still mean what they did).
             val removed = plan.removed(n)
             val kept = nums.filter { it > 0 }.toSet()
@@ -204,17 +240,19 @@ object PdfPages {
                 if (s.turn != 0) pdf.findPage(o).put("Rotate", Math.floorMod(rot[o] + s.turn, 360))
             }
 
+            // The turn each new page ends up with (its own /Rotate plus the plan's turn), for the check afterwards.
+            val made = HashMap<Long, Int>()
             fun makeAt(pos: Int, s: app.dokinote.annot.PageSlot) {
                 when (val src = s.source) {
+                    is PageSource.Copy -> pdf.insertPage(pos, copies.getValue(s.id))
                     is PageSource.Blank -> pdf.insertPage(pos, makeBlank(pdf, src.spec))
                     is PageSource.FromImage -> pdf.insertPage(pos, makePicture(pdf, src.file))
                     is PageSource.FromPdf -> maps.getOrPut(src.file) { pdf.newPDFGraftMap() }.graftPage(pos, other(src.file), src.index)
                     is PageSource.Original -> throw IllegalStateException("not a new page")
                 }
-                if (s.turn != 0) {
-                    val pg = pdf.findPage(pos)
-                    pg.put("Rotate", Math.floorMod(rotationOf(pg) + s.turn, 360))
-                }
+                val pg = pdf.findPage(pos)
+                if (s.turn != 0) pg.put("Rotate", Math.floorMod(rotationOf(pg) + s.turn, 360))
+                made[s.id] = rotationOf(pg)
             }
 
             if (plan.keepsOrder()) {
@@ -241,7 +279,7 @@ object PdfPages {
             val turns = IntArray(slots.size) { i ->
                 val s = slots[i]
                 val o = (s.source as? PageSource.Original)?.index
-                if (o != null) Math.floorMod(rot[o] + s.turn, 360) else Math.floorMod(s.turn, 360)
+                if (o != null) Math.floorMod(rot[o] + s.turn, 360) else made[s.id] ?: Math.floorMod(s.turn, 360)
             }
             // Deleting pages needs a whole new file (see the class comment); so does a file that cannot take an update.
             return if (incremental && removed.isEmpty()) {

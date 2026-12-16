@@ -178,6 +178,14 @@ fun PagesScreen(
         rev++
     }
 
+    /** A copy of each picked page right after it; the copies become the picked pages (so they can be moved or turned at once). */
+    fun duplicate() {
+        val before = plan.slots.mapTo(HashSet()) { it.id }
+        val next = plan.duplicate(picked)
+        commit(next)
+        selected = next.slots.map { it.id }.filterTo(HashSet()) { it !in before }
+    }
+
     /** The new PDF always goes to the Dokinote folder, so only that folder must be usable (the PDF itself is only read). */
     fun whyNotExtract(): String? = when {
         isPdf != true -> "Only the pages of a PDF can be extracted."
@@ -343,7 +351,7 @@ fun PagesScreen(
                             PagesMode.BROWSE -> {
                                 IconButton(enabled = !busy, onClick = { enter(PagesMode.EDIT) }) { Icon(Icons.Edit, "Edit pages") }
                                 Box {
-                                    IconButton(onClick = { menu = true }) { Icon(Icons.MoreVert, "More") }
+                                    IconButton(onClick = { menu = true }) { Icon(Icons.MoreVert, "Page options") }
                                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                         MenuRow(Icons.Edit, "Edit pages") { menu = false; enter(PagesMode.EDIT) }
                                         MenuRow(Icons.ContentCut, "Extract pages") { menu = false; enter(PagesMode.EXTRACT) }
@@ -368,10 +376,11 @@ fun PagesScreen(
                                     selected = emptySet()
                                 }) { Icon(Icons.Delete, "Delete") }
                                 Box {
-                                    IconButton(onClick = { menu = true }) { Icon(Icons.MoreVert, "More") }
+                                    IconButton(onClick = { menu = true }) { Icon(Icons.MoreVert, "Page options") }
                                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                         MenuRow(Icons.CheckBox, "Select all") { menu = false; selected = live }
                                         MenuRow(Icons.CheckBoxBlank, "Select none") { menu = false; selected = emptySet() }
+                                        if (picked.isNotEmpty()) MenuRow(Icons.ContentCopy, "Duplicate") { menu = false; duplicate() }
                                         if (picked.isNotEmpty()) MenuRow(Icons.FolderMove, "Move to…") { menu = false; dialog = PDlg.MoveTo }
                                         ColumnsRows(columns) { menu = false; columns = it }
                                     }

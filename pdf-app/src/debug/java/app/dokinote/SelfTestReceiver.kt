@@ -100,6 +100,10 @@ class SelfTestReceiver : BroadcastReceiver() {
                     }
                     "size2" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 14)).delete(setOf(3L, 4L))) // ... and goes back
                     "size3" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 12)).delete(setOf(7L))) // the heavy page that a contents entry and a link point at
+                    // Duplicate page (PageSource.Copy): B and a turned D are copied, then the original B is deleted (its copy stays).
+                    "dup1" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 6)).rotate(setOf(3L), 1).duplicate(setOf(1L, 3L)).delete(setOf(1L)))
+                    "dup2" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 12)).duplicate(setOf(7L))) // the heavy page: its copy must not double the file
+                    "dup3" -> PdfPages.apply(File(path), PagePlan.of(intent.getIntExtra("n", 13)).delete(setOf(7L))) // ... and the copy keeps the picture when the original goes
                     "extract" -> PdfPages.extract(File(path), listOf(0, 4, 5), File(File(path).parentFile, "extracted.pdf"))
                     else -> PdfMarks.Result.Failed("unknown step $step")
                 }

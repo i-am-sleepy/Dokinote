@@ -295,7 +295,7 @@ fun LazyGridItemScope.PageCell(
         }
         if (slot.source !is PageSource.Original) {
             Text(
-                "NEW", color = colors.onTertiary, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                if (slot.source is PageSource.Copy) "COPY" else "NEW", color = colors.onTertiary, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
                     .background(colors.tertiary, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
             )
@@ -321,6 +321,7 @@ fun PageThumb(session: DocSession, slot: PageSlot, widthPx: Int, modifier: Modif
     val bmp: Bitmap? by produceState<Bitmap?>(null, src, widthPx, session) {
         value = when (src) {
             is PageSource.Original -> session.thumbs.page(session.file, src.index, widthPx)
+            is PageSource.Copy -> session.thumbs.page(session.file, src.index, widthPx)
             is PageSource.FromPdf -> session.thumbs.page(File(src.file), src.index, widthPx)
             is PageSource.FromImage -> session.thumbs.picture(File(src.file), widthPx)
             is PageSource.Blank -> null
@@ -328,11 +329,12 @@ fun PageThumb(session: DocSession, slot: PageSlot, widthPx: Int, modifier: Modif
     }
     val picture = bmp
     // The page's own size: what is known before the picture arrives keeps the cell from jumping.
-    val natural: Pair<Float, Float> = when (src) {
-        is PageSource.Blank -> src.spec.width to src.spec.height
-        is PageSource.Original -> {
-            val w = session.pageWidths.getOrElse(src.index) { 0f }
-            val h = session.pageHeights.getOrElse(src.index) { 0f }
+    val ofFile = (src as? PageSource.Original)?.index ?: (src as? PageSource.Copy)?.index
+    val natural: Pair<Float, Float> = when {
+        src is PageSource.Blank -> src.spec.width to src.spec.height
+        ofFile != null -> {
+            val w = session.pageWidths.getOrElse(ofFile) { 0f }
+            val h = session.pageHeights.getOrElse(ofFile) { 0f }
             if (w > 0f && h > 0f) w to h else picture?.let { it.width.toFloat() to it.height.toFloat() } ?: (0.707f to 1f)
         }
         else -> picture?.let { it.width.toFloat() to it.height.toFloat() } ?: (0.707f to 1f)

@@ -146,7 +146,9 @@ view pages-ui.pdf
 shot 40_pages_doc 5
 tap "More"
 shot 41_menu_with_pages 2
-tap "Pages"
+tap "Edit pages"
+shot 41b_pages_submenu 2
+tap "Page thumbnails"
 shot 42_pages_grid 3
 tap "Edit pages"
 shot 43_pages_edit 2
@@ -156,6 +158,10 @@ shot 44_pages_deleted_b 2
 tap "3"
 tap "Turn clockwise"
 shot 45_pages_turned_d 2
+tap "Page options"
+shot 45b_pages_menu 2
+tap "Duplicate"
+shot 45c_pages_duplicated_d 2
 tap "Add pages"
 shot 46_pages_add_menu 2
 tap "Blank page"
@@ -172,6 +178,7 @@ key 4; key 4
 view pages-ui.pdf
 shot 50_extract_doc 5
 tap "More"
+tap "Edit pages"
 tap "Extract pages"
 shot 51_extract_grid 3
 tap "1"
@@ -238,6 +245,18 @@ python3 $HERE/check_pages.py ui "$OUT/pages_ui_after.pdf" >> "$OUT/marks.txt" 2>
 python3 $HERE/check_pages.py ui-extract "$OUT/extract_ui.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
 if grep -q "pages-ui (page" "$OUT/download_listing.txt"; then echo "FAIL extract: a file was left next to the original" >> "$OUT/marks.txt"; MARKS_BAD=1
 else echo "PASS extract: nothing was left next to the original" >> "$OUT/marks.txt"; fi
+
+# 7e. Duplicate page: a turned page and B are copied, then the original B is deleted; the copy of a heavy page shares its picture.
+adb push "$OUT/pdfs/selftest/pages.pdf" $ST/dup.pdf >/dev/null
+selftest dup.pdf dup1 6
+adb pull $ST/dup.pdf "$OUT/marks/dup_after.pdf" >/dev/null
+python3 $HERE/check_pages.py dup1 "$OUT/marks/dup_after.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+adb push "$OUT/pdfs/selftest/size.pdf" $ST/sized.pdf >/dev/null
+selftest sized.pdf dup2 12
+adb pull $ST/sized.pdf "$OUT/marks/sized_dup2.pdf" >/dev/null
+selftest sized.pdf dup3 13
+adb pull $ST/sized.pdf "$OUT/marks/sized_dup3.pdf" >/dev/null
+python3 $HERE/check_dup.py size "$OUT/pdfs/selftest/size.pdf" "$OUT/marks/sized_dup2.pdf" "$OUT/marks/sized_dup3.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
 
 # 7d. Deleting pages must give their bytes back (size.pdf: classic file, size_o.pdf: object streams): add two heavy picture pages,
 # delete them again, then delete the heavy page that a contents entry and a link point at.

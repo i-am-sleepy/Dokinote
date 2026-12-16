@@ -1,5 +1,5 @@
 """Checks the PDFs written by the PdfPages self-test and by the page grid UI with PyMuPDF (an independent reader).
-Usage: check_pages.py STAGE FILE [ORIGINAL]   (STAGE: pages1 | pages2 | extract | pages3 | ui | ui-extract | untouched)
+Usage: check_pages.py STAGE FILE [ORIGINAL]   (STAGE: pages1 | pages2 | extract | pages3 | dup1 | ui | ui-extract | untouched)
 Pages are named by the text on them ("Page A"; "Other X2"); a new blank page has none.
 Prints PASS/FAIL lines; exit code 1 on any FAIL."""
 import re
@@ -69,9 +69,16 @@ elif stage == "pages3":
 elif stage == "ui-extract":
     check(names == ["A", "C"], f"the extracted pages came out of the Dokinote folder: {names}")
 elif stage == "ui":
-    check(names == ["A", "C", "D", "E", "F"], f"order {names}")
-    check(rot == [0, 0, 90, 0, 0], f"rotation {rot}")
-    check((toc.get("Alpha"), toc.get("Charlie"), toc.get("Echo")) == (1, 2, 4), "the contents entries follow their pages")
+    # B deleted, D turned and duplicated (the copy is turned as D is): A C D D' E F
+    check(names == ["A", "C", "D", "D", "E", "F"], f"order {names}")
+    check(rot == [0, 0, 90, 90, 0, 0], f"rotation {rot}")
+    check((toc.get("Alpha"), toc.get("Charlie"), toc.get("Echo")) == (1, 2, 5), "the contents entries follow their pages")
+elif stage == "dup1":
+    # B and a turned D copied, the original B deleted: A B' C D D' E F
+    check(names == ["A", "B", "C", "D", "D", "E", "F"], f"order {names}")
+    check(rot == [0, 0, 0, 90, 90, 0, 0], f"rotation {rot}")
+    check(abs(doc[2].rect.width - 842) < 1 and abs(doc[2].rect.height - 595) < 1, "the landscape page keeps its size")
+    check((toc.get("Alpha"), toc.get("Charlie"), toc.get("Echo")) == (1, 3, 6), "the contents entries follow the original pages")
 else:
     check(False, "unknown stage")
 sys.exit(1 if bad else 0)

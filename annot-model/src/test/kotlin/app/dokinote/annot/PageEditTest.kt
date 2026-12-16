@@ -202,4 +202,52 @@ class PageEditTest {
         val long = ExtractName.stem("Book.pdf", (0 until 200 step 2).toList())
         assertTrue(long.length < 70, long)
     }
+
+    @Test
+    fun duplicateMakesACopyRightAfterThePage() {
+        val plan = PagePlan.of(4).rotate(setOf(1L), 1).duplicate(setOf(1L, 3L))
+        assertEquals(6, plan.size)
+        assertEquals(listOf<PageSource>(
+            PageSource.Original(0), PageSource.Original(1), PageSource.Copy(1),
+            PageSource.Original(2), PageSource.Original(3), PageSource.Copy(3),
+        ), plan.slots.map { it.source })
+        assertEquals(90, plan.slots[2].turn) // the copy shows as the page does
+        assertEquals(6, plan.slots.map { it.id }.toSet().size) // every slot has its own id
+        assertTrue(plan.keepsOrder())
+        assertTrue(plan.removed(4).isEmpty())
+        // marks and bookmarks stay with the original pages
+        val map = plan.map(4)
+        assertEquals(listOf(0, 1, 3, 4), (0 until 4).map { map.newIndex[it] })
+        assertEquals("Turn 1 page, duplicate 2 pages", plan.describe(4))
+    }
+
+    @Test
+    fun duplicateOfCopiesAndNewPagesRepeatsTheSource() {
+        val blank = PageSource.Blank(BlankPage(BlankPage.A4_W, BlankPage.A4_H, PageTemplate.LINED, 0xFFFFFF))
+        var plan = PagePlan.of(2).insert(1, listOf(blank))
+        val blankId = plan.slots[1].id
+        plan = plan.duplicate(setOf(blankId))
+        assertEquals(listOf<PageSource>(PageSource.Original(0), blank, blank, PageSource.Original(1)), plan.slots.map { it.source })
+        plan = plan.duplicate(setOf(plan.slots[0].id))
+        val copyId = plan.slots[1].id
+        plan = plan.duplicate(setOf(copyId))
+        assertEquals(listOf(PageSource.Original(0), PageSource.Copy(0), PageSource.Copy(0)), plan.slots.take(3).map { it.source })
+        assertEquals("Add 2 pages, duplicate 2 pages", plan.describe(2))
+        // nothing selected, nothing happens
+        assertTrue(plan === plan.duplicate(emptySet()))
+    }
+
+    @Test
+    fun aCopyStaysWhenItsPageIsDeletedAndDuplicateUndoes() {
+        val h = PageHistory(PagePlan.of(3))
+        h.push(h.plan.duplicate(setOf(1L)))
+        assertEquals(4, h.plan.size)
+        val id = h.plan.slots[1].id
+        h.push(h.plan.delete(setOf(id)))
+        assertEquals(listOf<PageSource>(PageSource.Original(0), PageSource.Copy(1), PageSource.Original(2)), h.plan.slots.map { it.source })
+        assertEquals(setOf(1), h.plan.removed(3))
+        h.undo(); h.undo()
+        assertEquals(3, h.plan.size)
+        assertTrue(h.plan.isUntouched(3))
+    }
 }
