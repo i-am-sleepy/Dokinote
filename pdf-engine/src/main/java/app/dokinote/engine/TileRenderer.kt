@@ -39,6 +39,18 @@ class TileRenderer(
     @Volatile private var alive = true
     private val main = Handler(Looper.getMainLooper())
 
+    /**
+     * Originals of imported marks (signatures by 0-based page): not drawn, the viewer paints the marks. A change reaches the pages
+     * the workers already hold at their next tile.
+     */
+    @Volatile private var hiddenByPage: Map<Int, Set<String>> = emptyMap()
+    @Volatile private var hiddenGen = 0
+
+    fun hide(byPage: Map<Int, Set<String>>) {
+        hiddenByPage = byPage
+        hiddenGen++
+    }
+
     init {
         repeat(workerCount) { i ->
             Thread({ workerLoop() }, "tile-$i").apply {
@@ -91,6 +103,7 @@ class TileRenderer(
 
     private fun workerLoop() {
         val pages = LinkedHashMap<Int, Page>()
+        val pageGen = HashMap<Int, Int>()
         var doc: Document? = null
         try {
             val d = Document.openDocument(path)
@@ -107,9 +120,15 @@ class TileRenderer(
                 var bmp: Bitmap? = null
                 try {
                     var page = pages.remove(j.key.page)
+                    val gen = hiddenGen
+                    if (page != null && pageGen[j.key.page] != gen) {
+                        PdfMarks.hideOurs(page, hiddenByPage[j.key.page].orEmpty())
+                        pageGen[j.key.page] = gen
+                    }
                     if (page == null) {
                         page = d.loadPage(j.key.page)
-                        PdfMarks.hideOurs(page) // the viewer paints Dokinote's marks itself
+                        PdfMarks.hideOurs(page, hiddenByPage[j.key.page].orEmpty()) // the viewer paints Dokinote's marks itself
+                        pageGen[j.key.page] = gen
                         while (pages.size >= 3) {
                             val eldest = pages.keys.first()
                             try { pages.remove(eldest)?.destroy() } catch (_: Throwable) {}

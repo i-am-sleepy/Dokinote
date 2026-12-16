@@ -114,6 +114,31 @@ object Marks {
         return out
     }
 
+    /**
+     * The opposite of [tight]: the quads an annotation of another app has become the anchor of a mark, so that painting and
+     * writing the mark (both use [tight]) give the quads the other app drew. Each quad is lengthened along its own height.
+     */
+    fun loosen(quads: FloatArray): FloatArray {
+        val out = quads.copyOf()
+        val up = TRIM_TOP / (1f - TRIM_TOP - TRIM_BOTTOM)
+        val down = TRIM_BOTTOM / (1f - TRIM_TOP - TRIM_BOTTOM)
+        var k = 0
+        while (k + 7 < out.size) {
+            for (side in 0..1) {
+                val ux = k + side * 2
+                val lx = k + 4 + side * 2
+                val dx = out[lx] - out[ux]
+                val dy = out[lx + 1] - out[ux + 1]
+                out[ux] -= dx * up
+                out[ux + 1] -= dy * up
+                out[lx] += dx * down
+                out[lx + 1] += dy * down
+            }
+            k += 8
+        }
+        return out
+    }
+
     /** Whether a mark of [type] goes into the note when the user has not said otherwise: a strikethrough does not. */
     fun inNoteByDefault(type: String) = type != STRIKE
 

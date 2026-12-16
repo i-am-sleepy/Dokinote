@@ -150,7 +150,11 @@ private fun Reader(vm: AppViewModel, model: ViewerModel, session: DocSession, on
 
     // Notes: extracts of this document, the vault folder, and the Extract sheet.
     val notes = remember(session) { DocNotes(session, model.ref.name, model.ref.path ?: model.stored?.path, prefs) }
-    LaunchedEffect(notes, prefs.vaultPath) { notes.refresh() }
+    LaunchedEffect(notes, prefs.vaultPath) {
+        notes.refresh()
+        notes.importExternal() // marks other apps put into the PDF become editable marks (once, in the background)
+    }
+    LaunchedEffect(notes.importMessage) { notes.importMessage?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     var extractSel by remember { mutableStateOf<SelectionData?>(null) }
     var pickingVault by remember { mutableStateOf(false) }
     // Dotted marks for plain extracts (switchable); marks (highlight, underline, ...) are always painted and tappable.

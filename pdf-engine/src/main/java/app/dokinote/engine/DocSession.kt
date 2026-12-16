@@ -58,6 +58,20 @@ class DocSession private constructor(
     /** Called on the main thread when more page sizes became known. */
     @Volatile var onSizesChanged: (() -> Unit)? = null
 
+    /** Called on the main thread when the originals of imported marks were hidden: pictures drawn before this are out of date. */
+    @Volatile var onMarksHidden: (() -> Unit)? = null
+
+    /** Signatures (see [ForeignMarks.sigOf]) of the other apps' annotations that Dokinote paints as its own marks, by 0-based page. */
+    @Volatile private var hiddenOriginals: Map<Int, Set<String>> = emptyMap()
+
+    /** Stops drawing the originals of imported marks (this session only; the file is not changed). Safe from any thread. */
+    fun hideOriginals(byPage: Map<Int, Set<String>>) {
+        if (byPage == hiddenOriginals) return
+        hiddenOriginals = byPage
+        renderer.hide(byPage)
+        if (!closed) main.post { onMarksHidden?.invoke() }
+    }
+
     @Volatile private var closed = false
     private val main = Handler(Looper.getMainLooper())
 
@@ -230,7 +244,7 @@ class DocSession private constructor(
     suspend fun renderPage(page: Int, width: Int): Bitmap? = query { d ->
         if (page !in 0 until pageCount) return@query null
         val p = d.loadPage(page)
-        PdfMarks.hideOurs(p)
+        PdfMarks.hideOurs(p, hiddenOriginals[page].orEmpty())
         try {
             val b = p.getBounds()
             val s = width / (b.x1 - b.x0)

@@ -7,6 +7,7 @@ import app.dokinote.annot.Annotation
 import app.dokinote.annot.Anchor
 import app.dokinote.annot.DocRecord
 import app.dokinote.annot.Edits
+import app.dokinote.annot.External
 import app.dokinote.annot.Ids
 import app.dokinote.annot.Marks
 import app.dokinote.annot.ListItem
@@ -19,6 +20,7 @@ import app.dokinote.annot.Rev
 import app.dokinote.annot.Span
 import app.dokinote.annot.TopicRecord
 import app.dokinote.engine.DocSession
+import app.dokinote.engine.ForeignMarks
 import app.dokinote.engine.PdfMarks
 import app.dokinote.vault.Fingerprint
 import app.dokinote.vault.VaultStore
@@ -150,6 +152,13 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     var pdfNote by mutableStateOf<String?>(null)
         private set
 
+    /** Set when marks of other apps were just taken over ("Imported 3 annotations ..."); shown once. */
+    var importMessage by mutableStateOf<String?>(null)
+        private set
+
+    /** The originals of imported marks that this session has stopped drawing, by 0-based page: only ever grows (see [hideOriginals]). */
+    private val hiddenOriginals = HashMap<Int, MutableSet<String>>()
+
     private val lock = Mutex()
     /** Set once the pages of the PDF were changed: this object belongs to the old file and writes nothing more into it. */
     @Volatile private var frozen = false
@@ -213,7 +222,23 @@ class DocNotes(private val session: DocSession, private val name: String, privat
         }
     }
 
+    /**
+     * Marks imported from another app's annotation that is still in the file (not yet replaced or taken out) are painted by
+     * Dokinote, so the original must not be drawn as well. The set only grows during a session: the open document still holds
+     * the original after the file no longer does.
+     */
+    private fun hideOriginals(all: List<Annotation>) {
+        var grew = false
+        for (a in all) {
+            if (a.src.isEmpty() || a.mark.isEmpty() || a.pdf == "written" || a.pdf == "removed") continue
+            val page = (a.anchor?.page ?: continue) - 1
+            if (hiddenOriginals.getOrPut(page) { HashSet() }.add(a.src)) grew = true
+        }
+        if (grew) session.hideOriginals(hiddenOriginals.mapValues { it.value.toSet() })
+    }
+
     private fun publish(all: List<Annotation>, d: DocRecord? = doc) {
+        hideOriginals(all)
         val live = all.filter { !it.deleted }
         extracts = withPreviews(live.filter { it.kind == "extract" && it.anchor != null })
         lists = live.filter { it.kind == "list" }.sortedBy { it.rev.at }
@@ -372,6 +397,72 @@ class DocNotes(private val session: DocSession, private val name: String, privat
     }
 
     /**
+     * Takes over the text marks (highlight, underline, strikeout, squiggly) that other apps put into this PDF, so they can be
+     * tapped, recoloured, resized, commented and deleted like Dokinote's own, and makes imported marks follow the Settings switch
+     * "Add imported annotations to notes". The PDF is not changed here: the original stays in the file (and is not drawn while
+     * Dokinote shows the PDF) until the user changes or deletes the mark, see [syncPdf]. Returns how many marks were taken over.
+     * A mark with no text under it (a scanned page) stays as the PDF has it.
+     */
+    suspend fun importExternal(): Result<Int> = withContext(Dispatchers.IO) {
+        if (frozen) return@withContext Result.success(0)
+        try {
+            val s = store() ?: return@withContext Result.success(0)
+            val by = prefs.deviceId
+            // 1. Marks imported earlier follow the switch (also when it was changed since); what is known is noted. The vault lock is
+            // held for this only: reading the PDF and its page texts below must not hold up saving the user's own marks.
+            val (seen, notesOn) = lock.withLock {
+                val before = doc ?: s.findDoc(fingerprint(), name)
+                val notesOn = before?.noNotes != true
+                val known = before?.let { s.readAnnotations(it.id) }.orEmpty()
+                val follow = known.filter { a ->
+                    !a.deleted && a.src.isNotEmpty() && a.mark in Marks.types &&
+                        a.inNote != External.inNote(a.mark, prefs.importToNotes, prefs.strikeInNotes, notesOn)
+                }.map { a -> a.copy(inNote = !a.inNote, rev = a.next(by, Ids.now())) }
+                if (before != null && follow.isNotEmpty()) {
+                    val saved = s.save(before, name, follow)
+                    doc = saved.doc
+                    publish(saved.all.ifEmpty { s.readAnnotations(saved.doc.id) }, saved.doc)
+                }
+                // A deleted record counts as known too: its original may still be in the file.
+                known.filter { it.src.isNotEmpty() }.mapTo(HashSet()) { it.src } to notesOn
+            }
+            if (!prefs.importExternal) return@withContext Result.success(0)
+            // 2. Everything another app marked that has no record yet.
+            val found = ForeignMarks.scan(session.file).filter { it.sig !in seen }
+            if (found.isEmpty()) return@withContext Result.success(0)
+            val now = Ids.now()
+            val made = ArrayList<Annotation>()
+            for (f in found) {
+                val anchor = External.anchor(session.pageText(f.page), f.page + 1, f.quads) ?: continue
+                // Some apps put the marked text itself into the comment: that is not a comment.
+                val comment = f.comment.takeIf { PageText.collapse(it) != PageText.collapse(anchor.quote.exact) }.orEmpty()
+                made.add(
+                    Annotation(
+                        id = Ids.newId(), doc = "", kind = "extract", anchor = anchor, role = "paragraph", note = comment,
+                        rev = Rev(1, now, by), mark = f.type, color = Marks.hex(f.rgb), pdf = "adopted",
+                        inNote = External.inNote(f.type, prefs.importToNotes, prefs.strikeInNotes, notesOn),
+                        opacity = External.strength(f.opacity), src = f.sig,
+                    )
+                )
+            }
+            if (made.isEmpty()) return@withContext Result.success(0)
+            lock.withLock {
+                if (frozen) return@withLock Result.success(0)
+                val d = ensureDoc(s)
+                val saved = s.save(d, name, made.map { it.copy(doc = d.id) })
+                doc = saved.doc
+                publish(saved.all.ifEmpty { s.readAnnotations(saved.doc.id) }, saved.doc)
+                importMessage = if (made.size == 1) "Imported 1 annotation from another app" else "Imported ${made.size} annotations from other apps"
+                Result.success(made.size)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
      * Writes the marks that are not in the PDF yet into it and takes out the ones deleted since (see [PdfMarks] for the
      * safety rules). Cheap when there is nothing to do; call it any time. Returns how many marks were written or removed.
      * A PDF that cannot be changed leaves its marks in the vault (they are still painted by the viewer): [pdfNote] says why.
@@ -386,10 +477,11 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     val dr = doc ?: return@withLock null
                     Triple(st, dr, st.readAnnotations(dr.id).filter { it.mark in Marks.types && it.anchor != null })
                 } ?: return@withContext Result.success(0)
-                val add = marks.filter { !it.deleted && it.pdf != "written" }
+                // "adopted" = imported from another app and not changed since: the original in the file is all there is to show.
+                val add = marks.filter { !it.deleted && it.pdf != "written" && it.pdf != "adopted" }
                 // "pending" too: a mark changed (colour, type, ends) and deleted before it was written again still has its
                 // old annotation in the file.
-                val gone = marks.filter { it.deleted && (it.pdf == "written" || it.pdf == "pending") }
+                val gone = marks.filter { it.deleted && (it.pdf == "written" || it.pdf == "pending" || it.pdf == "adopted") }
                 if (add.isEmpty() && gone.isEmpty()) return@withContext Result.success(0)
                 val file = pdfFile
                 if (file == null) {
@@ -411,12 +503,15 @@ class DocNotes(private val session: DocSession, private val name: String, privat
                     for (sp in spans) quadsByPage[sp.page] = (quadsByPage[sp.page] ?: FloatArray(0)) + sp.quads
                     var firstPage = true
                     for ((pg, quads) in quadsByPage) {
-                        adds.add(PdfMarks.Add(a.id, pg - 1, a.mark, Marks.tight(quads), Marks.rgb(a.color), Marks.opacityOf(a), if (firstPage) a.note else ""))
+                        // The first time an imported mark is written, the original annotation of the other app goes out as it is replaced.
+                        val replaces = if (a.src.isNotEmpty() && a.pdfPages.isEmpty()) a.src else ""
+                        adds.add(PdfMarks.Add(a.id, pg - 1, a.mark, Marks.tight(quads), Marks.rgb(a.color), Marks.opacityOf(a), if (firstPage) a.note else "", replaces))
                         firstPage = false
                     }
                 }
                 for (g in gone) {
-                    (g.pdfPages + g.anchor!!.spans.map { it.page }).distinct().mapTo(removes) { PdfMarks.Remove(g.id, it - 1) }
+                    val sig = if (g.src.isNotEmpty() && g.pdfPages.isEmpty()) g.src else ""
+                    (g.pdfPages + g.anchor!!.spans.map { it.page }).distinct().mapTo(removes) { PdfMarks.Remove(g.id, it - 1, sig) }
                 }
                 val r = PdfMarks.apply(file, adds, removes)
                 when (r) {
@@ -628,7 +723,14 @@ class DocNotes(private val session: DocSession, private val name: String, privat
      */
     suspend fun style(id: String, color: String? = null, opacity: Int? = null, type: String? = null): Result<String> =
         change { all, by ->
-            Edits.style(all, id, by, color = color, opacity = opacity, type = type, inNote = type?.let { doc?.noNotes != true && (Marks.inNoteByDefault(it) || prefs.strikeInNotes) })
+            val imported = all.firstOrNull { it.id == id }?.src?.isNotEmpty() == true
+            Edits.style(
+                all, id, by, color = color, opacity = opacity, type = type,
+                inNote = type?.let {
+                    if (imported) External.inNote(it, prefs.importToNotes, prefs.strikeInNotes, doc?.noNotes != true)
+                    else doc?.noNotes != true && (Marks.inNoteByDefault(it) || prefs.strikeInNotes)
+                },
+            )
         }
 
     /** Moves the ends of a mark (its handles were dragged on the page): [sel] is the new extent. */

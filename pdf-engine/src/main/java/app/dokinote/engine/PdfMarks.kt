@@ -19,10 +19,12 @@ import java.util.Date
  *    with one atomic rename;
  *  - a PDF that is encrypted, damaged, changed by another app meanwhile, or that cannot be saved incrementally is left alone
  *    ([Result.Skipped] / [Result.Failed]) and the marks stay in the vault only;
- *  - only annotations named `dokinote:<id>` (`/NM`) are ever added, replaced or removed; foreign annotations are not touched.
+ *  - only annotations named `dokinote:<id>` (`/NM`) are ever added, replaced or removed, with one exception: the annotation
+ *    of another app that a mark was imported from (see [ForeignMarks]) is taken out, by its signature, when the mark is
+ *    changed (Dokinote's own annotation then stands in its place) or deleted. Other annotations are not touched.
  *
  * Inside Dokinote the marks are drawn by the viewer itself from the vault records, so [hideOurs] hides them from MuPDF's
- * own rendering (in memory only) to avoid painting them twice.
+ * own rendering (in memory only) to avoid painting them twice; the same goes for the originals of imported marks.
  */
 object PdfMarks {
     const val NM_PREFIX = "dokinote:"
@@ -32,10 +34,12 @@ object PdfMarks {
     class Add(
         val id: String, val page: Int, val type: String, val quads: FloatArray,
         val rgb: Int, val opacity: Float, val comment: String,
+        /** The signature of another app's annotation this mark was imported from: it is taken out as this one is written. */
+        val replaces: String = "",
     )
 
-    /** A mark to take out again; [page] is 0-based. */
-    class Remove(val id: String, val page: Int)
+    /** A mark to take out again; [page] is 0-based. [sig] is the signature of the other app's annotation it was imported from, if any. */
+    class Remove(val id: String, val page: Int, val sig: String = "")
 
     sealed class Result {
         object Done : Result()
@@ -129,14 +133,26 @@ object PdfMarks {
             fun find(p: PDFPage, id: String): PDFAnnotation? =
                 p.annotations?.firstOrNull { nameOf(it) == NM_PREFIX + id }
 
+            /** Takes out the annotation(s) of another app with signature [sig] (a mark imported from them is being changed or deleted). */
+            fun dropForeign(p: PDFPage, sig: String) {
+                if (sig.isEmpty()) return
+                for (x in p.annotations.orEmpty()) {
+                    val nm = nameOf(x)
+                    if (nm != null && nm.startsWith(NM_PREFIX)) continue
+                    if (ForeignMarks.sigOf(x) == sig) p.deleteAnnotation(x)
+                }
+            }
+
             for (r in removes) {
                 val p = pageOf(r.page) ?: continue
                 find(p, r.id)?.let { p.deleteAnnotation(it) }
+                dropForeign(p, r.sig)
             }
             for (a in adds) {
                 val type = annotType(a.type) ?: return Edited("Unknown mark type ${a.type}", false, 0)
                 val p = pageOf(a.page) ?: return Edited("Page ${a.page + 1} is not in this PDF.", false, 0)
                 find(p, a.id)?.let { p.deleteAnnotation(it) } // rewriting a mark replaces it
+                dropForeign(p, a.replaces)
                 val b = p.getBounds()
                 val w = b.x1 - b.x0
                 val h = b.y1 - b.y0
@@ -194,6 +210,15 @@ object PdfMarks {
                     for (r in removes) if (r.page == i && names.containsKey(NM_PREFIX + r.id)) {
                         return "A mark is still in the changed copy, so the PDF was left as it is."
                     }
+                    val gone = adds.filter { it.page == i && it.replaces.isNotEmpty() }.map { it.replaces } +
+                        removes.filter { it.page == i && it.sig.isNotEmpty() }.map { it.sig }
+                    if (gone.isNotEmpty()) {
+                        for (a in p.annotations.orEmpty()) {
+                            val nm = nameOf(a)
+                            if (nm != null && nm.startsWith(NM_PREFIX)) continue
+                            if (ForeignMarks.sigOf(a) in gone) return "The original of an imported mark is still in the changed copy, so the PDF was left as it is."
+                        }
+                    }
                 } finally {
                     p.destroy()
                 }
@@ -206,14 +231,21 @@ object PdfMarks {
 
     /**
      * Hides the annotations that Dokinote wrote from MuPDF's rendering of [page] (in memory only: the file is never
-     * saved from a render document). The viewer paints them itself from the vault.
+     * saved from a render document), and the originals of imported marks whose signatures are in [imported]. The viewer paints
+     * them itself from the vault.
      */
-    fun hideOurs(page: Page) {
+    fun hideOurs(page: Page, imported: Set<String> = emptySet()) {
         try {
             val p = page as? PDFPage ?: return
             for (a in p.annotations.orEmpty()) {
-                val nm = nameOf(a) ?: continue
-                if (nm.startsWith(NM_PREFIX)) a.setFlags(a.getFlags() or PDFAnnotation.IS_HIDDEN)
+                val nm = nameOf(a)
+                if (nm != null && nm.startsWith(NM_PREFIX)) {
+                    a.setFlags(a.getFlags() or PDFAnnotation.IS_HIDDEN)
+                } else if (imported.isNotEmpty()) {
+                    // The original of a mark imported from another app (its signature is in [imported]): Dokinote paints the mark.
+                    val sig = ForeignMarks.sigOf(a)
+                    if (sig != null && sig in imported) a.setFlags(a.getFlags() or PDFAnnotation.IS_HIDDEN)
+                }
             }
         } catch (_: Throwable) {
             // A page that cannot be inspected is drawn as MuPDF draws it.

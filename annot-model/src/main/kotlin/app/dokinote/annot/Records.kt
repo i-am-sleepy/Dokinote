@@ -106,7 +106,11 @@ data class Annotation(
     val mark: String = "",
     /** `#rrggbb` of a mark. */
     val color: String = "",
-    /** Where a mark stands in the PDF file: "" or "pending" = still to write, "written" = in the file, "removed" = taken out again. */
+    /**
+     * Where a mark stands in the PDF file: "" or "pending" = still to write, "written" = in the file, "removed" = taken out again,
+     * "adopted" = the mark was imported from another app's annotation, which is still in the file as that app made it (Dokinote
+     * hides it while showing the PDF and paints its own copy; the first change or delete replaces or takes out the original).
+     */
     val pdf: String = "",
     /** false = a mark that stays out of the note (a strikethrough by default); it is still painted, written into the PDF and deletable. */
     val inNote: Boolean = true,
@@ -114,6 +118,12 @@ data class Annotation(
     val opacity: Int = 0,
     /** The pages (1-based) a mark has been written to in the PDF; empty = not known (written when it was one page: its anchor's page). */
     val pdfPages: List<Int> = emptyList(),
+    /**
+     * Set when the mark was imported from an annotation another app made: the signature of that annotation (see
+     * `ForeignMarks.sigOf` in the engine) - how Dokinote finds it again in the file. Stays after the file holds Dokinote's own
+     * annotation instead; a mark with a [src] is an imported one (Settings: "Add imported annotations to notes").
+     */
+    val src: String = "",
 ) {
     /** Hash of what the user can change or see; unchanged hash = nothing to write. */
     fun contentHash(): String {
@@ -181,6 +191,7 @@ data class Annotation(
             if (!inNote) mk["note"] = false
             if (opacity > 0) mk["opacity"] = opacity
             if (pdfPages.isNotEmpty()) mk["pages"] = pdfPages
+            if (src.isNotEmpty()) mk["src"] = src
             m["mark"] = mk
         }
         m["rev"] = linkedMapOf("n" to rev.n, "at" to rev.at, "by" to rev.by)
@@ -252,6 +263,7 @@ data class Annotation(
                 inNote = mk?.get("note") as? Boolean ?: true,
                 opacity = int(mk?.get("opacity")),
                 pdfPages = (mk?.get("pages") as? List<Any?>).orEmpty().mapNotNull { (it as? Number)?.toInt() },
+                src = str(mk?.get("src")),
             )
         }
 

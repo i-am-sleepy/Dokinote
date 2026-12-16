@@ -125,6 +125,12 @@ fun ViewerOptions(prefs: Prefs) {
     SwitchRow("Strikethroughs in notes", "Off: a strikethrough stays in the PDF only, not in the note", prefs.strikeInNotes) {
         prefs.strikeInNotes = it
     }
+    SwitchRow("Import annotations from other apps", "On: highlights, underlines, strikethroughs and squiggly underlines made in other PDF apps become marks you can edit here. The PDF is changed only when you change or delete one", prefs.importExternal) {
+        prefs.importExternal = it
+    }
+    SwitchRow("Add imported annotations to notes", "Off: imported marks stay in the PDF only, not in the note. Changes reach each PDF when you next open it", prefs.importToNotes) {
+        prefs.importToNotes = it
+    }
     SwitchRow("Live to Obsidian", "Shows the page, selection and extracted passages in the Obsidian plugin (needs the vault folder)", prefs.liveObsidian) {
         prefs.liveObsidian = it
     }

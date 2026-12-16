@@ -65,6 +65,10 @@ class Prefs(context: Context) {
     var extractMark: ExtractMark by choice("extractMark", ExtractMark.WASH) { ExtractMark.valueOf(it) }
     /** Strikethrough marks also get a ~~block~~ in the note (off: they live in the PDF and the vault only). */
     var strikeInNotes: Boolean by bool("strikeInNotes", false)
+    /** Highlights, underlines, strikethroughs and squiggly underlines that other apps put into a PDF become Dokinote marks when it is opened. */
+    var importExternal: Boolean by bool("importExternal", true)
+    /** Such imported marks also get blocks in the notes (off: they are editable marks in the PDF and the vault only). */
+    var importToNotes: Boolean by bool("importToNotes", false)
     /** Ask before deleting a single text (an extract or a row of a note). Whole lists and "delete all" always ask. */
     var confirmDelete: Boolean by bool("confirmDelete", true)
     /** A list as printed ("1. … 2. …", bullets) extracted as a list becomes one item per printed item. */

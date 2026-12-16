@@ -2297,6 +2297,7 @@ class DocumentView(context: Context) : View(context) {
         val s = session ?: return
         s.renderer.listener = tileListener
         s.onSizesChanged = { onSizes() }
+        s.onMarksHidden = { dropTiles() } // originals of imported marks are not drawn any more: pictures made before show them
     }
 
     private fun detachSession() {
@@ -2304,6 +2305,7 @@ class DocumentView(context: Context) : View(context) {
         s.renderer.submit(emptyList())
         s.renderer.listener = null
         s.onSizesChanged = null
+        s.onMarksHidden = null
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
