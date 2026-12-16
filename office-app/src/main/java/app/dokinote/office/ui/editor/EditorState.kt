@@ -56,6 +56,7 @@ class EditorState {
     /** The colours last used, shown on the ribbon buttons. */
     var textColor by mutableStateOf("#d32f2f")
     var highlightColor by mutableStateOf("#ffd600")
+    var shadeColor by mutableStateOf("#c9daf8")
 }
 
 /** What the screen can ask the activity to do. */

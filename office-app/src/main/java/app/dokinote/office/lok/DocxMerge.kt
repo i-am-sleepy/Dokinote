@@ -826,7 +826,20 @@ object DocxMerge {
         "spacing" to mapOf("before" to listOf("beforeLines", "beforeAutospacing"), "after" to listOf("afterLines", "afterAutospacing")),
     )
 
-    private class PDelta(val name: String, val before: Map<String, String>?, val after: Map<String, String>?)
+    /** Paragraph properties that name something outside the paragraph (a style, a section): never carried, the save asks the user. */
+    private val PPR_NEVER = setOf("pStyle", "sectPr", "pPrChange")
+
+    /**
+     * One changed paragraph property. jc / ind / spacing are merged attribute by attribute ([before] / [after]); every other
+     * property (shading, borders, keep with next, tabs ...) is replaced as a whole by B1's element [node] ([whole]).
+     */
+    private class PDelta(
+        val name: String,
+        val before: Map<String, String>?,
+        val after: Map<String, String>?,
+        val node: Element? = null,
+        val whole: Boolean = false,
+    )
 
     private fun attrMap(e: Element?): Map<String, String>? {
         if (e == null) return null
@@ -857,7 +870,11 @@ object DocxMerge {
                 res.add(PDelta("numPr.ilvl", attrMap(child(eb, "ilvl")), attrMap(child(ea, "ilvl"))))
                 continue
             }
-            if (nm !in PPR_EDITABLE) return null
+            if (nm in PPR_NEVER) return null
+            if (nm !in PPR_EDITABLE) {
+                res.add(PDelta(nm, null, null, ea, whole = true))
+                continue
+            }
             res.add(PDelta(nm, attrMap(eb), attrMap(ea)))
         }
         return res
@@ -880,6 +897,15 @@ object DocxMerge {
                 if (d.after == null) { if (il != null) np.removeChild(il); continue }
                 if (il == null) { il = doc.createElementNS(W, "$pre:ilvl"); np.insertBefore(il, np.firstChild) }
                 for ((k, v) in d.after) il.setAttributeNS(W, "$pre:$k", v)
+                continue
+            }
+            if (d.whole) {
+                child(pPr, d.name)?.let { pPr.removeChild(it) }
+                val src = d.node ?: continue
+                val copy = doc.importNode(src, true) as Element
+                val myIdx = PPR_ORDER.indexOf(d.name)
+                val before = kids(pPr).firstOrNull { n -> n.nodeType == Node.ELEMENT_NODE && PPR_ORDER.indexOf(local(n)).let { it > myIdx || it < 0 } && local(n) != d.name }
+                if (before != null && myIdx >= 0) pPr.insertBefore(copy, before) else pPr.appendChild(copy)
                 continue
             }
             var e = child(pPr, d.name)

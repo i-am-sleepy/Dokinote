@@ -162,7 +162,7 @@ private fun EffectsWindow(ui: EditorState, a: EditorActions) {
 
 /** Alignment, indent and line spacing. */
 @Composable
-internal fun ParagraphTools(ui: EditorState, a: EditorActions, hint: HintSide) {
+internal fun ParagraphTools(ui: EditorState, prefs: EditorPrefs, a: EditorActions, hint: HintSide) {
     RibbonButton("Align left", onClick = { a.uno(".uno:LeftPara") }, selected = ui.align == 0, hint = hint) { Icon(Icons.FormatAlignLeft, null) }
     RibbonButton("Center", onClick = { a.uno(".uno:CenterPara") }, selected = ui.align == 1, hint = hint) { Icon(Icons.FormatAlignCenter, null) }
     RibbonButton("Align right", onClick = { a.uno(".uno:RightPara") }, selected = ui.align == 2, hint = hint) { Icon(Icons.FormatAlignRight, null) }
@@ -179,6 +179,30 @@ internal fun ParagraphTools(ui: EditorState, a: EditorActions, hint: HintSide) {
                 )
             }
         }
+    }
+    WindowButton(label = "Space around the paragraph", hint = hint, icon = { Text("¶↕", style = MaterialTheme.typography.labelMedium) }) { _ ->
+        Column(Modifier.width(250.dp).padding(vertical = 8.dp)) {
+            listOf("More space before and after" to ".uno:ParaspaceIncrease", "Less space before and after" to ".uno:ParaspaceDecrease").forEach { (label, cmd) ->
+                Text(
+                    label, style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.fillMaxWidth().clickable { a.uno(cmd) }.padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+            }
+        }
+    }
+    WindowButton(
+        label = "Paragraph shading", hint = hint,
+        icon = {
+            Icon(Icons.FormatColorFill, null)
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).size(18.dp, 4.dp).background(paint(ui.shadeColor)))
+        },
+    ) { close ->
+        ColorChooser(
+            prefs, ui.shadeColor, "No shading",
+            onPick = { ui.shadeColor = it },
+            onCommit = { prefs.addRecent(it); a.uno(".uno:BackgroundColor", colorArg("BackgroundColor", Hex.rgb(it))) },
+            onNone = { a.uno(".uno:BackgroundColor", colorArg("BackgroundColor", -1)); close() },
+        )
     }
 }
 

@@ -279,7 +279,7 @@ private fun SideRibbon(ui: EditorState, prefs: EditorPrefs, actions: EditorActio
         ) {
             when (ui.tab) {
                 EditTab.TEXT -> TextTools(ui, prefs, actions, hint)
-                EditTab.PARAGRAPH -> ParagraphTools(ui, actions, hint)
+                EditTab.PARAGRAPH -> ParagraphTools(ui, prefs, actions, hint)
                 EditTab.EDIT -> EditTools(actions, hint)
             }
             Box(Modifier.padding(vertical = 3.dp)) { RibbonDivider(24.dp, 1.dp) }

@@ -95,10 +95,10 @@ fun main() {
     check("empty paragraph mark formatting: refused", r.xml == null, r.note)
 
     // ---- paragraph properties (0.5.2): alignment, indent, spacing
-    val PPR_ORDER = listOf("pStyle", "keepNext", "keepLines", "pageBreakBefore", "widowControl", "numPr", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct",
+    val PPR_ORDER = listOf("pStyle", "keepNext", "keepLines", "pageBreakBefore", "widowControl", "numPr", "pBdr", "shd", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct",
         "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid", "spacing", "ind", "contextualSpacing", "jc", "textAlignment", "rPr")
     fun pprInOrder(xml: String): Boolean = Regex("<w:pPr>(.*?)</w:pPr>").findAll(xml).all { m ->
-        val inner = m.groupValues[1].replace(Regex("<w:rPr>.*?</w:rPr>"), "<w:rPr/>")
+        val inner = m.groupValues[1].replace(Regex("<w:rPr>.*?</w:rPr>"), "<w:rPr/>").replace(Regex("<w:(numPr|pBdr|tabs)>.*?</w:\\1>"), "<w:$1/>")
         val idx = Regex("<w:([A-Za-z]+)[ />]").findAll(inner).map { PPR_ORDER.indexOf(it.groupValues[1]) }.toList()
         idx.none { it < 0 } && idx == idx.sorted()
     }
@@ -199,4 +199,29 @@ fun main() {
     r = DocxMerge.mergeXml(fTheme, head + p("Hello world today" to tl) + tail, f1("Hello " to tl, "world" to "<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/><w:sz w:val=\"22\"/>", " today" to tl))
     m = r.xml ?: ""
     check("font change on a theme-font run: the theme attributes of the changed run are replaced, the rest keeps them", r.xml != null && runs(m).size == 3 && !runs(m)[1].contains("Theme") && runs(m)[0].contains("asciiTheme=\"minorHAnsi\"") && runs(m)[2].contains("asciiTheme"), runs(m).toString())
+
+    // ---- Paragraph strip: shading, borders, keep with next, any other paragraph property is carried (not the style)
+    r = DocxMerge.mergeXml(oPP, b0P, head + p("Hello world today" to lo, pPr = "$loP<w:shd w:val=\"clear\" w:fill=\"FFFF00\"/>") + tail)
+    m = r.xml ?: ""
+    check("paragraph shading added: merged, in schema order, rest untouched", r.xml != null && m.contains("w:fill=\"FFFF00\"") && pprInOrder(m) && m.contains("kinsoku") && m.contains("firstLineChars=\"100\""), r.note)
+
+    r = DocxMerge.mergeXml(oPP, b0P, head + p("Hello world today" to lo, pPr = "$loP<w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr>") + tail)
+    m = r.xml ?: ""
+    check("paragraph border added: whole pBdr element copied before the spacing", r.xml != null && m.contains("<w:pBdr>") && m.contains("w:val=\"single\"") && m.indexOf("<w:pBdr>") < m.indexOf("<w:spacing") && pprInOrder(m), r.note)
+
+    val b0K = head + p("Hello world today" to lo, pPr = "$loP<w:keepLines w:val=\"false\"/>") + tail
+    r = DocxMerge.mergeXml(oPP, b0K, head + p("Hello world today" to lo, pPr = "$loP<w:keepLines w:val=\"true\"/>") + tail)
+    m = r.xml ?: ""
+    check("keep lines together toggled: carried", r.xml != null && m.contains("<w:keepLines w:val=\"true\"/>") && pprInOrder(m), r.note)
+
+    val oSh = head + "<w:p w14:paraId=\"H1\"><w:pPr><w:pStyle w:val=\"Normal\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"00FF00\"/></w:pPr><w:r>$oRp<w:t>Hello world today</w:t></w:r></w:p>" + tail
+    r = DocxMerge.mergeXml(oSh, head + p("Hello world today" to lo, pPr = "<w:pStyle w:val=\"Normal\"/><w:shd w:val=\"clear\" w:fill=\"00FF00\"/>") + tail, head + p("Hello world today" to lo, pPr = "<w:pStyle w:val=\"Normal\"/>") + tail)
+    check("shading removed again", r.xml != null && !(r.xml ?: "").contains("<w:shd"), r.note)
+
+    r = DocxMerge.mergeXml(oPP, b0P, head + p("Hello world today" to lo, pPr = loP.replace("<w:spacing w:before=\"100\" w:after=\"200\"/>", "<w:spacing w:beforeAutospacing=\"0\" w:before=\"157\" w:afterAutospacing=\"0\" w:after=\"257\"/>")) + tail)
+    m = r.xml ?: ""
+    check("more space around the paragraph (LibreOffice's step)", r.xml != null && m.contains("w:before=\"157\"") && m.contains("w:after=\"257\"") && pprInOrder(m), r.note)
+
+    r = DocxMerge.mergeXml(oPP, b0P, head + p("Hello world today" to lo, pPr = loP.replace("<w:pStyle w:val=\"Normal\"/>", "<w:pStyle w:val=\"Heading1\"/>")) + tail)
+    check("a style change is still refused", r.xml == null, r.note)
 }
