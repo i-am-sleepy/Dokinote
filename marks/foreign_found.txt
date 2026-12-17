@@ -1,0 +1,6 @@
+p=0 t=highlight rgb=ffd600 op=0.50 q=1 sig=55eb97f127f0ad43 c=check this
+p=0 t=underline rgb=00b300 op=1.00 q=1 sig=c82d441e15cd3710 c=
+p=0 t=strike rgb=ff0000 op=1.00 q=1 sig=1723fd9000cdbf2b c=
+p=0 t=squiggly rgb=0000ff op=1.00 q=1 sig=ae9ff242c31db10d c=
+p=1 t=highlight rgb=ff8000 op=1.00 q=1 sig=a6482ee9e0a8c581 c=
+p=2 t=highlight rgb=80ff80 op=1.00 q=1 sig=ffa5d5e664f59240 c=

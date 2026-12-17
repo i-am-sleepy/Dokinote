@@ -1,0 +1,15 @@
+bigpic.png
+dup.pdf
+extracted.pdf
+foreign.pdf
+foreign.pdf.found.txt
+locked.pdf
+marks.pdf
+other.pdf
+outline.pdf
+pages.pdf
+pic.png
+size.pdf
+size_o.pdf
+sized.pdf
+vault

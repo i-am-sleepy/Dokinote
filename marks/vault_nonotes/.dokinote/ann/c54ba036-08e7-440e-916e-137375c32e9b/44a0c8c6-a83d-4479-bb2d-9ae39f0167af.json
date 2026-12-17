@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "44a0c8c6-a83d-4479-bb2d-9ae39f0167af",
+  "doc": "c54ba036-08e7-440e-916e-137375c32e9b",
+  "deleted": false,
+  "kind": "extract",
+  "visibility": "semantic",
+  "anchor": {
+    "page": 1,
+    "quads": [
+      [0.16809, 0.45443, 0.33155, 0.45443, 0.16809, 0.48196, 0.33155, 0.48196]
+    ],
+    "quote": {
+      "exact": "quick brown fox",
+      "prefix": "The ",
+      "suffix": " jumps over the lazy dog. Secon"
+    },
+    "position": {
+      "start": 4,
+      "end": 19
+    },
+    "bbox": [0.16809, 0.45443, 0.33155, 0.48196]
+  },
+  "content": {
+    "markdown": "check this",
+    "role": "paragraph",
+    "tags": []
+  },
+  "mark": {
+    "type": "highlight",
+    "color": "#ffd600",
+    "pdf": "adopted",
+    "note": false,
+    "opacity": 50,
+    "src": "55eb97f127f0ad43"
+  },
+  "rev": {
+    "n": 3,
+    "at": "2026-12-17T04:09:11.109236Z",
+    "by": "6295dcd2"
+  }
+}

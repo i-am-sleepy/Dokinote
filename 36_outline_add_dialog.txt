@@ -1,0 +1,8 @@
+[122,513][488,569]	Add to the contents	
+[150,639][211,681]	Title	
+[122,730][598,842]	1	
+[150,730][279,758]	Page (1 to 5)	
+[186,877][446,912]	After the selected entry	
+[186,961][458,996]	Inside the selected entry	
+[384,1077][461,1112]	Cancel	
+[520,1077][575,1112]	Save	

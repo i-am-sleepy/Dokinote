@@ -1,0 +1,7 @@
+[14,61][706,389]		Search
+[187,1045][360,1373]	Gallery	Gallery
+[0,42][720,1524]		Home
+[14,1417][187,1522]	Phone	Phone
+[187,1417][360,1522]	Messaging	Messaging
+[360,1417][533,1522]	WebView Browser Tester	WebView Browser Tester
+[533,1417][706,1522]	Camera	Camera

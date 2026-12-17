@@ -1,0 +1,5 @@
+[444,175][486,217]		Back
+[507,179][623,214]	Edit pages	
+[507,265][690,300]	Page thumbnails	
+[507,349][692,384]	Rearrange pages	
+[507,433][657,468]	Extract pages	

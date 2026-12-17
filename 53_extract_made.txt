@@ -1,0 +1,5 @@
+[122,685][316,741]	PDF made	
+[122,769][598,839]	2 pages saved in the Dokinote folder as pages-ui (pages 1, 2).pdf.	
+[257,906][337,941]	SHARE	
+[379,906][456,941]	CLOSE	
+[512,906][577,941]	OPEN	

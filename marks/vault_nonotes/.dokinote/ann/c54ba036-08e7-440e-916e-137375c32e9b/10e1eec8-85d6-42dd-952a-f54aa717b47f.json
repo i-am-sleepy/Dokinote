@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "10e1eec8-85d6-42dd-952a-f54aa717b47f",
+  "doc": "c54ba036-08e7-440e-916e-137375c32e9b",
+  "deleted": false,
+  "kind": "extract",
+  "visibility": "semantic",
+  "anchor": {
+    "page": 3,
+    "quads": [
+      [0.12101, 0.09814, 0.23348, 0.09814, 0.12101, 0.12566, 0.23348, 0.12566]
+    ],
+    "quote": {
+      "exact": "Third page",
+      "prefix": "",
+      "suffix": " text to delete a mark from."
+    },
+    "position": {
+      "start": 0,
+      "end": 10
+    },
+    "bbox": [0.12101, 0.09814, 0.23348, 0.12566]
+  },
+  "content": {
+    "markdown": "",
+    "role": "paragraph",
+    "tags": []
+  },
+  "mark": {
+    "type": "highlight",
+    "color": "#80ff80",
+    "pdf": "adopted",
+    "note": false,
+    "opacity": 100,
+    "src": "ffa5d5e664f59240"
+  },
+  "rev": {
+    "n": 3,
+    "at": "2026-12-17T04:09:11.109271Z",
+    "by": "6295dcd2"
+  }
+}

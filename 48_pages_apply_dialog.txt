@@ -1,0 +1,6 @@
+[122,636][441,692]	Change the PDF?	
+[122,720][598,804]	Delete 1 page, turn 1 page, duplicate 1 page.	
+[122,818][598,888]	This changes the PDF file itself. Once you apply it there is no undo.	
+[143,955][302,990]	KEEP EDITING	
+[344,955][448,990]	DISCARD	
+[504,955][577,990]	APPLY	

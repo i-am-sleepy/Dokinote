@@ -1,0 +1,220 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fitz/__init__.py:17: FutureWarning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+  warnings.warn(
+PASS the original bytes are kept (incremental update)
+PASS the file opens without repair
+PASS 3 pages
+PASS marks present ['dokinote:hl-0001', 'dokinote:sq-0004', 'dokinote:st-0003', 'dokinote:ul-0002']
+PASS dokinote:hl-0001 has type 8
+PASS dokinote:hl-0001 is on page 1
+PASS dokinote:hl-0001 colour (1.0, 0.8392156958580017, 0.0)
+PASS dokinote:hl-0001 author 'Dokinote'
+PASS dokinote:hl-0001 sits where it was asked (71.4,168.4)
+PASS hl has two quads (8 points)
+PASS hl opacity 0.4000000059604645
+PASS hl comment 'a comment on the highlight'
+PASS dokinote:st-0003 has type 11
+PASS dokinote:st-0003 is on page 1
+PASS dokinote:st-0003 colour (1.0, 0.09019608050584793, 0.2666666805744171)
+PASS dokinote:st-0003 author 'Dokinote'
+PASS dokinote:st-0003 sits where it was asked (71.4,168.4)
+PASS dokinote:sq-0004 has type 10
+PASS dokinote:sq-0004 is on page 2
+PASS dokinote:sq-0004 colour (0.0, 0.9019607901573181, 0.4627451002597809)
+PASS dokinote:sq-0004 author 'Dokinote'
+PASS dokinote:sq-0004 sits where it was asked (71.4,168.4)
+PASS dokinote:ul-0002 has type 9
+PASS dokinote:ul-0002 is on page 1
+PASS dokinote:ul-0002 colour (0.16078431904315948, 0.4745098054409027, 1.0)
+PASS dokinote:ul-0002 author 'Dokinote'
+PASS dokinote:ul-0002 sits where it was asked (71.4,168.4)
+PASS page text unchanged
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fitz/__init__.py:17: FutureWarning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+  warnings.warn(
+PASS the original bytes are kept (incremental update)
+PASS the file opens without repair
+PASS 3 pages
+PASS marks present ['dokinote:hl-0001', 'dokinote:sq-0004', 'dokinote:ul-0002']
+PASS dokinote:hl-0001 has type 8
+PASS dokinote:hl-0001 is on page 1
+PASS dokinote:hl-0001 colour (1.0, 0.8392156958580017, 0.0)
+PASS dokinote:hl-0001 author 'Dokinote'
+PASS dokinote:hl-0001 sits where it was asked (71.4,168.4)
+PASS hl has two quads (8 points)
+PASS hl opacity 0.4000000059604645
+PASS hl comment 'a comment on the highlight'
+PASS dokinote:sq-0004 has type 10
+PASS dokinote:sq-0004 is on page 2
+PASS dokinote:sq-0004 colour (0.0, 0.9019607901573181, 0.4627451002597809)
+PASS dokinote:sq-0004 author 'Dokinote'
+PASS dokinote:sq-0004 sits where it was asked (71.4,168.4)
+PASS dokinote:ul-0002 has type 9
+PASS dokinote:ul-0002 is on page 1
+PASS dokinote:ul-0002 colour (0.16078431904315948, 0.4745098054409027, 1.0)
+PASS dokinote:ul-0002 author 'Dokinote'
+PASS dokinote:ul-0002 sits where it was asked (71.4,168.4)
+PASS page text unchanged
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fitz/__init__.py:17: FutureWarning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+  warnings.warn(
+PASS the original bytes are kept (incremental update)
+PASS the file opens without repair
+PASS 3 pages
+PASS marks present ['dokinote:hl-0001', 'dokinote:sq-0004', 'dokinote:ul-0002']
+PASS dokinote:hl-0001 has type 8
+PASS dokinote:hl-0001 is on page 1
+PASS dokinote:hl-0001 colour (1.0, 0.8392156958580017, 0.0)
+PASS dokinote:hl-0001 author 'Dokinote'
+PASS dokinote:hl-0001 sits where it was asked (71.4,168.4)
+PASS hl has two quads (8 points)
+PASS hl opacity 0.4000000059604645
+PASS hl comment 'an edited comment'
+PASS dokinote:sq-0004 has type 10
+PASS dokinote:sq-0004 is on page 2
+PASS dokinote:sq-0004 colour (0.0, 0.9019607901573181, 0.4627451002597809)
+PASS dokinote:sq-0004 author 'Dokinote'
+PASS dokinote:sq-0004 sits where it was asked (71.4,168.4)
+PASS dokinote:ul-0002 has type 9
+PASS dokinote:ul-0002 is on page 1
+PASS dokinote:ul-0002 colour (0.16078431904315948, 0.4745098054409027, 1.0)
+PASS dokinote:ul-0002 author 'Dokinote'
+PASS dokinote:ul-0002 sits where it was asked (71.4,168.4)
+PASS page text unchanged
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fitz/__init__.py:17: FutureWarning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+  warnings.warn(
+PASS the file is byte-for-byte unchanged
+PASS outline the original bytes are kept (incremental update)
+PASS outline the file opens without repair
+PASS outline 5 pages
+PASS outline entries [(1, 'Cells and tissues', 2), (2, 'Membrane', 2), (2, 'Nucleus', 3), (3, 'Pore', 5), (1, 'Intro', 1), (1, 'Appendix', 3)]
+PASS outline Membrane keeps its position Point(0.0, 400.0) (was Point(0.0, 400.0))
+PASS outline Intro keeps its position Point(0.0, 100.0) (was Point(0.0, 100.0))
+PASS outline Membrane is still at y=400
+PASS outline page text unchanged
+PASS outline the original bytes are kept (incremental update)
+PASS outline the file opens without repair
+PASS outline 5 pages
+PASS outline entries [(1, 'Cells and tissues', 2), (2, 'Membrane', 2), (2, 'Nucleus', 3), (3, 'Pore', 5), (1, 'Intro', 1), (1, 'Appendix A', 3)]
+PASS outline Membrane keeps its position Point(0.0, 400.0) (was Point(0.0, 400.0))
+PASS outline Intro keeps its position Point(0.0, 100.0) (was Point(0.0, 100.0))
+PASS outline Membrane is still at y=400
+PASS outline page text unchanged
+PASS outline the encrypted file is byte-for-byte unchanged
+PASS pages pages1: the file opens without repair
+INFO pages pages1: pages ['F', 'A', 'C', 'D', 'E'] rotation [0, 0, 0, 90, 0] outline {'Alpha': 2, 'Bravo': 1, 'Charlie': 3, 'Echo': 5} size 2798 (original 3030)
+PASS pages pages1: order ['F', 'A', 'C', 'D', 'E']
+PASS pages pages1: rotation [0, 0, 0, 90, 0]
+PASS pages pages1: the landscape page keeps its size
+PASS pages pages1: the contents entries follow their pages
+PASS pages pages1: page text intact
+PASS pages pages2: the file opens without repair
+INFO pages pages2: pages ['F', 'A', '-', 'IMG', 'C', 'D', 'E', 'X2'] rotation [0, 0, 0, 0, 0, 90, 0, 0] outline {'Alpha': 2, 'Bravo': 1, 'Charlie': 5, 'Echo': 7} size 7378 (original 2798)
+PASS pages pages2: order ['F', 'A', '-', 'IMG', 'C', 'D', 'E', 'X2']
+PASS pages pages2: rotation [0, 0, 0, 0, 0, 90, 0, 0]
+PASS pages pages2: the new page is A4 (Rect(0.0, 0.0, 595.280029296875, 841.8900146484375))
+PASS pages pages2: the new page is light blue (226, 242, 252)
+PASS pages pages2: the picture page holds a picture
+PASS pages pages2: the contents entries follow their pages
+PASS pages extract: the file opens without repair
+INFO pages extract: pages ['F', 'C', 'D'] rotation [0, 0, 90] outline {} size 1375 (original -)
+PASS pages extract: order ['F', 'C', 'D']
+PASS pages extract: rotation [0, 0, 90]
+PASS pages extract: the landscape page keeps its size
+PASS pages pages3: the file opens without repair
+INFO pages pages3: pages ['F', 'A', 'IMG', 'C', 'D', 'E', 'X2'] rotation [0, 0, 0, 0, 90, 0, 0] outline {'Alpha': 2, 'Bravo': 1, 'Charlie': 4, 'Echo': 6} size 5808 (original 7378)
+PASS pages pages3: order ['F', 'A', 'IMG', 'C', 'D', 'E', 'X2']
+PASS pages pages3: rotation [0, 0, 0, 0, 90, 0, 0]
+PASS pages pages3: the contents entries follow their pages
+PASS pages untouched: the encrypted file is byte-for-byte unchanged
+PASS pages ui: the file opens without repair
+INFO pages ui: pages ['A', 'C', 'D', 'D', 'E', 'F'] rotation [0, 0, 90, 90, 0, 0] outline {'Alpha': 1, 'Bravo': 1, 'Charlie': 2, 'Echo': 5} size 2936 (original -)
+PASS pages ui: order ['A', 'C', 'D', 'D', 'E', 'F']
+PASS pages ui: rotation [0, 0, 90, 90, 0, 0]
+PASS pages ui: the contents entries follow their pages
+PASS pages ui-extract: the file opens without repair
+INFO pages ui-extract: pages ['A', 'C'] rotation [0, 0] outline {} size 1044 (original -)
+PASS pages ui-extract: the extracted pages came out of the Dokinote folder: ['A', 'C']
+PASS extract: nothing was left next to the original
+PASS pages dup1: the file opens without repair
+INFO pages dup1: pages ['A', 'B', 'C', 'D', 'D', 'E', 'F'] rotation [0, 0, 0, 90, 90, 0, 0] outline {'Alpha': 1, 'Bravo': 1, 'Charlie': 3, 'Echo': 6} size 3257 (original -)
+PASS pages dup1: order ['A', 'B', 'C', 'D', 'D', 'E', 'F']
+PASS pages dup1: rotation [0, 0, 0, 90, 90, 0, 0]
+PASS pages dup1: the landscape page keeps its size
+PASS pages dup1: the contents entries follow the original pages
+INFO dup size: {'orig': 609307, 'dup2': 609774, 'dup3': 609394}
+PASS dup size: the copy of a heavy page adds almost nothing (609307 -> 609774)
+PASS dup size: deleting the original keeps one picture, not two (609394)
+PASS dup size: dup2: 13 pages, repaired=False
+PASS dup size: dup2: the copy shows what the page shows ['Size page 7', 'Size page 8', 'Size page 8', 'Size page 9']
+PASS dup size: dup2: both have the picture
+PASS dup size: dup2: the copy has the page's size
+PASS dup size: dup3: 12 pages, repaired=False
+PASS dup size: dup3: all the pages are there ['Size page 6', 'Size page 7', 'Size page 8', 'Size page 9']
+PASS dup size: dup3: the copy kept the picture after the original was deleted
+PASS dup size: dup3: the contents entries of the pages that stay follow them {'Start': 1, 'Heavy': 1, 'End': 12}
+INFO size size: {'orig': 609307, 'added': 985088, 'deleted': 609307, 'heavy': 5159}
+PASS size size: adding two picture pages makes the file bigger (609307 -> 985088)
+PASS size size: deleting them again gives the bytes back (985088 -> 609307)
+PASS size size: ... down to about the size it was (609307 vs 609307)
+PASS size size: a deleted page that the contents and a link point at gives its bytes back too (609307 -> 5159)
+PASS size size: orig: 12 pages, repaired=False
+PASS size size: added: 14 pages, repaired=False
+PASS size size: deleted: 12 pages, repaired=False
+PASS size size: deleted: the pages are the right ones ['Size page 1', 'Size page 2', 'Size page 3']...
+PASS size size: heavy: 11 pages, repaired=False
+PASS size size: heavy: the pages are the right ones ['Size page 1', 'Size page 2', 'Size page 3']...
+PASS size size: the contents entries of the pages that stay follow them {'Start': 1, 'Heavy': 1, 'End': 11}
+INFO size size_o: {'orig': 606666, 'added': 982371, 'deleted': 608432, 'heavy': 4388}
+PASS size size_o: adding two picture pages makes the file bigger (606666 -> 982371)
+PASS size size_o: deleting them again gives the bytes back (982371 -> 608432)
+PASS size size_o: ... down to about the size it was (608432 vs 606666)
+PASS size size_o: a deleted page that the contents and a link point at gives its bytes back too (608432 -> 4388)
+PASS size size_o: orig: 12 pages, repaired=False
+PASS size size_o: added: 14 pages, repaired=False
+PASS size size_o: deleted: 12 pages, repaired=False
+PASS size size_o: deleted: the pages are the right ones ['Size page 1', 'Size page 2', 'Size page 3']...
+PASS size size_o: heavy: 11 pages, repaired=False
+PASS size size_o: heavy: the pages are the right ones ['Size page 1', 'Size page 2', 'Size page 3']...
+PASS size size_o: the contents entries of the pages that stay follow them {'Start': 1, 'Heavy': 1, 'End': 11}
+PASS foreign scan: six marks found (the repeated one once, the hidden one not, the pen and the sticky note not): 6
+PASS foreign scan: types ['highlight', 'highlight', 'highlight', 'squiggly', 'strike', 'underline']
+PASS foreign scan: the comment of the repeated highlight is kept
+PASS foreign scan: colour and strength read: ('ffd600', '0.50')
+PASS foreign scan: every mark has its own signature
+PASS foreign import: the PDF is byte-for-byte as it was (importing does not write into it)
+PASS foreign import: five records: ['Second line', 'Third page', 'first page', 'lazy dog', 'quick brown fox']
+PASS foreign import: 'quick brown fox' is a highlight mark
+PASS foreign import: 'quick brown fox' is adopted with its source
+PASS foreign import: 'quick brown fox' is not in the note (the switch is off)
+PASS foreign import: 'lazy dog' is a underline mark
+PASS foreign import: 'lazy dog' is adopted with its source
+PASS foreign import: 'lazy dog' is not in the note (the switch is off)
+PASS foreign import: 'Second line' is a strike mark
+PASS foreign import: 'Second line' is adopted with its source
+PASS foreign import: 'Second line' is not in the note (the switch is off)
+PASS foreign import: 'first page' is a squiggly mark
+PASS foreign import: 'first page' is adopted with its source
+PASS foreign import: 'first page' is not in the note (the switch is off)
+PASS foreign import: 'Third page' is a highlight mark
+PASS foreign import: 'Third page' is adopted with its source
+PASS foreign import: 'Third page' is not in the note (the switch is off)
+PASS foreign import: the comment became the note of the mark
+PASS foreign import: colour/strength ('#ffd600', 50)
+PASS foreign import: nothing in the note yet
+PASS foreign again: still five records: 5
+PASS foreign tonotes: imported marks are in the note now (the strikethrough only if strikethroughs are allowed there)
+PASS foreign tonotes: the highlighted words are in the note
+PASS foreign tonotes: the underlined words are in the note
+PASS foreign nonotes: imported marks are out of the note again
+PASS foreign nonotes: their blocks left the note
+PASS round: a yellow highlight is painted (1984 pixels, 23 rows)
+PASS round: its four corners are rounded (box 121,620-238,642; corner pixels coloured: [False, False, False, False])
+PASS round: one line of text, one highlight (box 117 x 22)
+PASS foreign edited: the changed highlight is Dokinote's own now: [('Highlight', 'dokinote:44a0c8c6-a83d-4479-bb2d-9ae39f0167af', 'Dokinote', 'check this', [1.0, 0.0, 0.0])]
+PASS foreign edited: ... and keeps its comment
+PASS foreign edited: ... in the new colour [1.0, 0.0, 0.0]
+PASS foreign edited: the hidden highlight of the other app is untouched: [('Highlight', 'fitz-A5', 'Xodo', '', [0.0, 1.0, 1.0])]
+PASS foreign edited: the deleted strikethrough is out of the PDF
+PASS foreign edited: the underline is still the other app's own
+PASS foreign edited: the squiggly is still the other app's own
+PASS foreign edited: the pen and the sticky note are untouched
+PASS foreign edited: the marks on the other pages are untouched
+PASS foreign edited: the file opens without repair

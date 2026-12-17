@@ -1,0 +1,58 @@
+[7,43][713,83]	WebView Browser Tester 113.0.5672.136	
+[0,86][518,170]	https://www.google.com/	
+[518,86][619,170]		Load URL
+[619,86][720,170]		About WebView
+[0,170][720,1608]	Google	
+[0,170][99,261]	Main menu	
+[126,170][192,261]	ALL	
+[203,170][311,261]		IMAGES
+[217,199][297,224]	IMAGES	
+[458,177][532,248]	Google apps	
+[553,177][687,248]		Sign in
+[553,177][687,248]	  	
+[582,194][659,226]	Sign in	
+[218,357][502,457]	Google	
+[28,486][113,574]	Add files, tools, or select a model	
+[512,486][598,574]		Search with A.I.
+[596,486][682,574]		Search using your camera or photos
+[133,621][588,651]		Discover new intelligent eyewear with Gemini
+[133,621][588,651]	Discover new intelligent eyewear with Gemini	
+[42,700][677,751]	Trending searches	
+[673,700][708,740]	More options	
+[0,773][720,868]		survivor season 51 finale
+[28,773][694,868]		survivor season 51 finale
+[122,801][435,838]	survivor season 51 finale	
+[0,864][720,959]		1864
+[28,864][694,959]		1864
+[122,894][189,929]	1864	
+[0,957][720,1066]		ocarina of time remake The Legend of Zelda: Ocarina of Time — Video game
+[28,957][694,1066]		ocarina of time remake The Legend of Zelda: Ocarina of Time — Video game
+[122,976][413,1011]	ocarina of time remake	
+[122,1013][603,1045]	The Legend of Zelda: Ocarina of Time — Video game	
+[0,1062][720,1157]		dr pepper gummy soda bottles
+[28,1062][694,1157]		dr pepper gummy soda bottles
+[122,1092][505,1127]	dr pepper gummy soda bottles	
+[0,1155][720,1249]		weather forecast snow storm
+[28,1155][694,1249]		weather forecast snow storm
+[122,1185][490,1220]	weather forecast snow storm	
+[0,1248][720,1342]		angelina jolie daughter shiloh
+[28,1248][694,1342]		angelina jolie daughter shiloh
+[122,1276][488,1311]	angelina jolie daughter shiloh	
+[0,1339][720,1433]		thomas castellanos college football
+[28,1339][694,1433]		thomas castellanos college football
+[122,1368][570,1403]	thomas castellanos college football	
+[92,1528][264,1592]		Dark theme: off
+[92,1543][264,1575]	Dark theme: off	
+[302,1528][395,1592]	Settings	
+[435,1528][516,1592]		Privacy
+[435,1543][516,1575]	Privacy	
+[556,1528][628,1592]		Terms
+[556,1543][628,1575]	Terms	
+[204,1591][409,1608]		How Search works
+[204,1606][409,1608]	How Search works	
+[449,1591][516,1608]		About
+[449,1606][516,1608]	About	
+[0,0][0,0]		Advertising
+[0,0][0,0]	Advertising	
+[0,0][0,0]		Business
+[0,0][0,0]	Business	

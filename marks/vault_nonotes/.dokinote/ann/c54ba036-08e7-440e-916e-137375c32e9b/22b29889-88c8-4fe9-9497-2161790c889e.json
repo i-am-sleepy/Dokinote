@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "22b29889-88c8-4fe9-9497-2161790c889e",
+  "doc": "c54ba036-08e7-440e-916e-137375c32e9b",
+  "deleted": false,
+  "kind": "extract",
+  "visibility": "semantic",
+  "anchor": {
+    "page": 1,
+    "quads": [
+      [0.49894, 0.45443, 0.58656, 0.45443, 0.49894, 0.48196, 0.58656, 0.48196]
+    ],
+    "quote": {
+      "exact": "lazy dog",
+      "prefix": " quick brown fox jumps over the ",
+      "suffix": ". Second line of the first page"
+    },
+    "position": {
+      "start": 35,
+      "end": 43
+    },
+    "bbox": [0.49894, 0.45443, 0.58656, 0.48196]
+  },
+  "content": {
+    "markdown": "",
+    "role": "paragraph",
+    "tags": []
+  },
+  "mark": {
+    "type": "underline",
+    "color": "#00b300",
+    "pdf": "adopted",
+    "note": false,
+    "opacity": 100,
+    "src": "c82d441e15cd3710"
+  },
+  "rev": {
+    "n": 3,
+    "at": "2026-12-17T04:09:11.109255Z",
+    "by": "6295dcd2"
+  }
+}

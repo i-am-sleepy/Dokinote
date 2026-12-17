@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "4a0d7a6a-7018-4eaa-836f-33e8f1d5727e",
+  "doc": "c54ba036-08e7-440e-916e-137375c32e9b",
+  "deleted": false,
+  "kind": "extract",
+  "visibility": "semantic",
+  "anchor": {
+    "page": 1,
+    "quads": [
+      [0.12101, 0.49006, 0.24395, 0.49006, 0.12101, 0.51759, 0.24395, 0.51759]
+    ],
+    "quote": {
+      "exact": "Second line",
+      "prefix": "n fox jumps over the lazy dog. ",
+      "suffix": " of the first page for marks."
+    },
+    "position": {
+      "start": 46,
+      "end": 57
+    },
+    "bbox": [0.12101, 0.49006, 0.24395, 0.51759]
+  },
+  "content": {
+    "markdown": "",
+    "role": "paragraph",
+    "tags": []
+  },
+  "mark": {
+    "type": "strike",
+    "color": "#ff0000",
+    "pdf": "adopted",
+    "note": false,
+    "opacity": 100,
+    "src": "1723fd9000cdbf2b"
+  },
+  "rev": {
+    "n": 1,
+    "at": "2026-12-17T04:08:52.000790Z",
+    "by": "6295dcd2"
+  }
+}

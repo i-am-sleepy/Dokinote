@@ -1,0 +1,7 @@
+[525,179][627,214]	Select all	
+[525,263][655,298]	Select none	
+[525,347][629,382]	Duplicate	
+[525,431][632,466]	Move to…	
+[525,515][692,550]	2 pages across	
+[525,599][692,634]	3 pages across	
+[525,683][692,718]	4 pages across	

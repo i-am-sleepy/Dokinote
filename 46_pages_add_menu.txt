@@ -1,0 +1,3 @@
+[433,1241][555,1276]	Blank page	
+[433,1325][671,1360]	Pages of another PDF	
+[433,1409][584,1444]	From pictures	

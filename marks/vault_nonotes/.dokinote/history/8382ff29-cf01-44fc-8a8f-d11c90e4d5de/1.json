@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "id": "8382ff29-cf01-44fc-8a8f-d11c90e4d5de",
+  "doc": "c54ba036-08e7-440e-916e-137375c32e9b",
+  "deleted": false,
+  "kind": "extract",
+  "visibility": "semantic",
+  "anchor": {
+    "page": 1,
+    "quads": [
+      [0.3159, 0.49006, 0.41268, 0.49006, 0.3159, 0.51759, 0.41268, 0.51759]
+    ],
+    "quote": {
+      "exact": "first page",
+      "prefix": "e lazy dog. Second line of the ",
+      "suffix": " for marks."
+    },
+    "position": {
+      "start": 65,
+      "end": 75
+    },
+    "bbox": [0.3159, 0.49006, 0.41268, 0.51759]
+  },
+  "content": {
+    "markdown": "",
+    "role": "paragraph",
+    "tags": []
+  },
+  "mark": {
+    "type": "squiggly",
+    "color": "#0000ff",
+    "pdf": "adopted",
+    "note": false,
+    "opacity": 100,
+    "src": "ae9ff242c31db10d"
+  },
+  "rev": {
+    "n": 1,
+    "at": "2026-12-17T04:08:52.000790Z",
+    "by": "6295dcd2"
+  }
+}
