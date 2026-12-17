@@ -50,3 +50,12 @@ UNVERIFIED on a device: layer pixel format/alpha, the unit of x/y in the engine'
 
 ## 2026-12-15: CHECKPOINT (user: "will start later in a new chat")
 Full handoff: `docs/tracks/OFFICE_B_HANDOFF.md`. Stage 2 (animation player) is on `track/office-b` only (e58acec). First device test: layers and initial state work (Tom & Jerry hidden before the tap, visible after), but fly-in MOVEMENT is not applied. First task next time: add an "animation data" diagnostic and fix against real JSON.
+
+## 2026-12-17: fly-in bug ("appears already placed, no animation plays")
+Merged `track/office` (0.7.1) into `track/office-b` first.
+Verified on a desktop (LibreOffice 26.2.5.2 from Ubuntu backports, `tools/slides-tests/engine_probe.cpp`): for PowerPoint-style fly-ins (single, after-previous, by paragraph, GIF) the timeline JSON, the layer ids and `AnimPlayer` all agree and Y moves from below the slide. So hypotheses 1-4 of the handoff do NOT reproduce; the x/y = object centre assumption holds. Cause still unknown: the user's WPS slide differs, or something on the device.
+Added: TEMPORARY recorder (`anim/AnimTrace.kt`): long-press in a show -> "Copy log" puts the engine timeline, layers, taps, steps and drawn frames on the clipboard. Remove it once the bug is fixed.
+Fixed (found on the way, untested on the phone): wipes were drawn as fades (engine says "BarWipe" + "LeftToRight"/"TopToBottom", not "Wipe"/"FromLeft"); auto-advance could cut a running animation step short.
+Noticed, not changed (read from code, unverified): layers are rendered at the size the view has when the show starts, so entering from portrait gives soft animated slides after the rotation.
+Next: read the user's log (or their .pptx through the probe), fix, then remove the recorder.
+

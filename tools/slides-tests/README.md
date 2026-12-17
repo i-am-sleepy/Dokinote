@@ -19,3 +19,12 @@ Animation engine (`slides/anim/*`, plain Kotlin; JSON in the format LibreOffice 
 
     A=$S/anim
     kotlinc $A/MiniJson.kt $A/AnimTree.kt $A/AnimExpr.kt $A/AnimPlayer.kt AnimTest.kt -include-runtime -d anim.jar && java -jar anim.jar
+
+Real engine data without a phone (Ubuntu: `apt-get install -t noble-backports libreoffice-impress libreofficekit-dev` gives 26.2, the app's series):
+
+    python3 gen_flyin.py                             # writes fly.pptx (one picture flying in from below)
+    g++ engine_probe.cpp -o engine_probe -ldl
+    SAL_USE_VCLPLUGIN=svp ./engine_probe fly.pptx    # writes info.json (presentation info with the timeline)
+    SAL_USE_VCLPLUGIN=svp ./engine_probe fly.pptx 0  # also prints the slide-show layers of slide 0
+
+`flyin_engine.json` (used by AnimTest) is such output. Object ids are addresses: they differ on every run.

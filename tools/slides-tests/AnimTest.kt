@@ -93,5 +93,21 @@ fun main() {
     val ap = AnimPlayer(autoTree, boxes, init)
     check("first step automatic when the first effect has no click", ap.firstStepIsAutomatic && ap.stepCount == 1)
     check("empty timeline", AnimPlayer(AnimTree.parse("""{"root":{"nodeName":"Par","children":[]}}""")!!, boxes, init).stepCount == 0)
+    // --- wipes, with the names the engine really sends (BarWipe + LeftToRight / TopToBottom, "reverse")
+    fun region(sub: String, rev: Boolean, out: Boolean = false) = FilterState("BarWipe", sub, 0.25, out, rev).wipeRegion()!!.toList()
+    check("wipe from left", region("LeftToRight", false) == listOf(0.0, 0.0, 0.25, 1.0), "${region("LeftToRight", false)}")
+    check("wipe from right", region("LeftToRight", true) == listOf(0.75, 0.0, 1.0, 1.0), "${region("LeftToRight", true)}")
+    check("wipe from top", region("TopToBottom", false) == listOf(0.0, 0.0, 1.0, 0.25), "${region("TopToBottom", false)}")
+    check("wipe from bottom", region("TopToBottom", true) == listOf(0.0, 0.75, 1.0, 1.0), "${region("TopToBottom", true)}")
+    check("exit wipe from left erases from the left", region("LeftToRight", false, true) == listOf(0.25, 0.0, 1.0, 1.0), "${region("LeftToRight", false, true)}")
+    check("a fade is not a wipe", FilterState("Fade", null, 0.5, false, false).wipeRegion() == null)
+
+    // --- real engine output: a PowerPoint "fly in from bottom" (gen_flyin.py + engine_probe.cpp, LibreOffice 26.2)
+    val real = AnimTree.parse(java.io.File("flyin_engine.json").readText())!!
+    val id = "94355118272384"
+    val rp = AnimPlayer(real, mapOf(id to Box(0.375, 0.333, 0.25, 0.444)), mapOf(id to false))
+    check("real fly-in: one 0.5 s click step", rp.stepCount == 1 && near(rp.stepDuration(0), 0.5) && !rp.firstStepIsAutomatic)
+    val ys = listOf(0.0, 0.25, 0.5).map { rp.stateAt(0, it)[id]!!.cy }
+    check("real fly-in: moves up from below the slide", near(ys[0], 1.222) && near(ys[1], 0.8885) && near(ys[2], 0.555), "$ys")
     println(if (fails == 0) "ALL PASS" else "$fails FAILED"); if (fails > 0) System.exit(1)
 }

@@ -14,6 +14,20 @@ class Box(val x: Double, val y: Double, val w: Double, val h: Double) {
 /** A reveal / fade effect in progress on an object (PowerPoint's "Fade", "Wipe", ... entrance and exit effects). */
 class FilterState(val type: String, val sub: String?, val progress: Double, val out: Boolean, val reverse: Boolean)
 
+/**
+ * For a wipe, the part of the object's picture that shows, as left, top, right, bottom fractions of it; null for other
+ * effects. The engine calls it "BarWipe", "LeftToRight" or "TopToBottom", reversed for "from right" / "from bottom".
+ * Exit wipes erase from the named edge (not yet compared with PowerPoint).
+ */
+fun FilterState.wipeRegion(): DoubleArray? {
+    if (!type.equals("BarWipe", true)) return null
+    val shown = (if (out) 1.0 - progress else progress).coerceIn(0.0, 1.0)
+    val fromStart = reverse == out // entrance starts at the left / top unless reversed; an exit leaves the far side last
+    val a = if (fromStart) 0.0 else 1.0 - shown
+    val b = if (fromStart) shown else 1.0
+    return if (sub.equals("TopToBottom", true)) doubleArrayOf(0.0, a, 1.0, b) else doubleArrayOf(a, 0.0, b, 1.0)
+}
+
 /** What the animations do to one object at one moment. Positions are centres, as fractions of the slide. */
 class Props {
     var visible: Boolean? = null
