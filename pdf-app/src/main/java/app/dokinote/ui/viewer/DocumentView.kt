@@ -27,6 +27,7 @@ import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
 import app.dokinote.annot.ListShape
+import app.dokinote.annot.MarkShape
 import app.dokinote.annot.Marks
 import app.dokinote.annot.PageText
 import app.dokinote.annot.Span
@@ -674,8 +675,9 @@ class DocumentView(context: Context) : View(context) {
                 val lly = f.top + q[k + 5] * f.height
                 val lrx = f.left + q[k + 6] * f.width
                 val lry = f.top + q[k + 7] * f.height
-                val textHeight = max(lly - uly, 1f)
-                val weight = max(1.2f * density, textHeight * 0.07f)
+                // Weight and wave are shares of the text height (MarkShape), so a mark looks the same at every zoom.
+                val textHeight = max(hypot(llx - ulx, lly - uly), 1f)
+                val weight = MarkShape.weight(textHeight)
                 markLine.strokeWidth = weight
                 path.reset()
                 when (m.type) {
@@ -685,21 +687,33 @@ class DocumentView(context: Context) : View(context) {
                     }
                     "squiggly" -> {
                         val len = hypot(lrx - llx, lry - lly)
-                        val wave = max(3.5f * density, textHeight * 0.22f)
-                        val amp = weight * 1.1f
-                        val steps = max((len / wave).toInt(), 1)
-                        val ux = (lrx - llx) / len.coerceAtLeast(1f)
-                        val uy = (lry - lly) / len.coerceAtLeast(1f)
-                        path.moveTo(llx, lly - weight)
-                        for (i in 1..steps) {
-                            val d = len * i / steps
-                            val off = if (i % 2 == 1) -amp - weight else amp - weight
-                            path.lineTo(llx + ux * d - uy * off, lly + uy * d + ux * off)
+                        if (len < 1f) {
+                            k += 8
+                            continue
+                        }
+                        // x along the line, y across it (down on a horizontal line); smooth curves, one per half wave
+                        val ux = (lrx - llx) / len
+                        val uy = (lry - lly) / len
+                        val c = MarkShape.squiggle(len, textHeight)
+                        val y0 = MarkShape.lineOffset(textHeight)
+                        path.moveTo(llx - uy * y0, lly + ux * y0)
+                        var i = 0
+                        while (i + 5 < c.size) {
+                            path.cubicTo(
+                                llx + ux * c[i] - uy * c[i + 1], lly + uy * c[i] + ux * c[i + 1],
+                                llx + ux * c[i + 2] - uy * c[i + 3], lly + uy * c[i + 2] + ux * c[i + 3],
+                                llx + ux * c[i + 4] - uy * c[i + 5], lly + uy * c[i + 4] + ux * c[i + 5],
+                            )
+                            i += 6
                         }
                     }
                     else -> { // underline
-                        path.moveTo(llx, lly - weight)
-                        path.lineTo(lrx, lry - weight)
+                        val off = MarkShape.lineOffset(textHeight)
+                        val len = max(hypot(lrx - llx, lry - lly), 1f)
+                        val nx = -(lry - lly) / len
+                        val ny = (lrx - llx) / len
+                        path.moveTo(llx + nx * off, lly + ny * off)
+                        path.lineTo(lrx + nx * off, lry + ny * off)
                     }
                 }
                 canvas.drawPath(path, markLine)

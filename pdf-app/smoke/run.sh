@@ -296,6 +296,9 @@ adb shell am force-stop $PKG
 view dokinote-selftest/foreign.pdf
 shot 50_foreign_marks 9
 python3 $HERE/check_round.py "$OUT/50_foreign_marks.png" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+# the same marks zoomed in (look at it next to shot 50: the lines must be the same share of the text, the squiggly smooth)
+adb shell input tap 130 720; sleep 0.15; adb shell input tap 130 720
+shot 50b_foreign_zoomed 3
 adb shell am force-stop $PKG
 selftest foreign.pdf fedit 3 0
 adb pull $ST/foreign.pdf "$OUT/marks/foreign_edited.pdf" >/dev/null
