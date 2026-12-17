@@ -76,7 +76,7 @@ texts = [
 for lines in texts:
     p = fo.new_page(width=595, height=842)
     for j, line in enumerate(lines):
-        p.insert_text((72, 100 + 30 * j), line, fontsize=14)
+        p.insert_text((72, (400 if lines is texts[0] else 100) + 30 * j), line, fontsize=14)  # page 1 lower: clear of the viewer's top bar
 p1, p2, p3 = fo[0], fo[1], fo[2]
 
 
@@ -98,7 +98,7 @@ tag(hid, (0, 1, 1))
 hid.set_flags(fitz.PDF_ANNOT_IS_HIDDEN)
 hid.update()
 tag(p1.add_ink_annot([[(300, 300), (350, 330), (400, 300)]]), (0, 0, 0))
-tag(p1.add_text_annot((450, 60), "a sticky note"), (1, 1, 0))
+tag(p1.add_text_annot((450, 60), "a sticky note"), (0.6, 0.2, 0.8))  # not yellow: check_round.py looks for the yellow highlight
 p2.draw_rect(fitz.Rect(72, 200, 372, 400), color=(0.5, 0.5, 0.5), fill=(0.8, 0.8, 0.8))  # a picture-like block with no words
 tag(p2.add_highlight_annot(fitz.Rect(72, 220, 300, 260)), (1, 0.5, 0))  # over a picture: no words under it, stays as it is
 tag(p3.add_highlight_annot(quads=p3.search_for("Third page", quads=True)), (0.5, 1, 0.5))

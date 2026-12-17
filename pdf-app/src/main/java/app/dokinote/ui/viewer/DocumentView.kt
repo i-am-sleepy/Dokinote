@@ -9,6 +9,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BlendMode
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.CornerPathEffect
@@ -49,6 +50,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.IdentityHashMap
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -182,6 +184,8 @@ class DocumentView(context: Context) : View(context) {
     }
     private val rect = RectF()
     private val path = Path()
+    private val roundPart = Path()
+    private val roundTurn = Matrix()
     private var highlights: Map<Int, List<SearchHit>> = emptyMap()
     private var activeHit: SearchHit? = null
 
@@ -653,7 +657,7 @@ class DocumentView(context: Context) : View(context) {
                 markFill.alpha = (m.alpha * (if (night) 1.1f else 1f) * 255f).toInt().coerceIn(13, 255)
                 // BlendMode.MULTIPLY, not PorterDuff.MULTIPLY: that one is [Sa*Da, Sc*Dc] and darkens the page under a see-through colour.
                 markFill.blendMode = if (night) BlendMode.SRC_OVER else BlendMode.MULTIPLY
-                quadPath(quads, f)
+                roundedQuadPath(quads, f)
                 canvas.drawPath(path, markFill)
                 continue
             }
@@ -801,6 +805,50 @@ class DocumentView(context: Context) : View(context) {
     }
 
     /** Fills [path] with the quads (8 page-normalised floats each: ul, ur, ll, lr) mapped onto the frame. */
+    /**
+     * Like [quadPath], but every line of a highlight is a rounded rectangle (the look Xodo gives it; corners a third of the line
+     * height). All lines stay ONE path, so a multiplied colour is not applied twice where two of them touch. A quad that is not a
+     * proper rectangle (mirrored, empty) is drawn as it is.
+     */
+    private fun roundedQuadPath(q: FloatArray, f: Frame) {
+        path.reset()
+        var k = 0
+        while (k + 7 < q.size) {
+            val ulx = f.left + q[k] * f.width
+            val uly = f.top + q[k + 1] * f.height
+            val urx = f.left + q[k + 2] * f.width
+            val ury = f.top + q[k + 3] * f.height
+            val llx = f.left + q[k + 4] * f.width
+            val lly = f.top + q[k + 5] * f.height
+            val lrx = f.left + q[k + 6] * f.width
+            val lry = f.top + q[k + 7] * f.height
+            val w = hypot(urx - ulx, ury - uly)
+            val h = hypot(llx - ulx, lly - uly)
+            val turned = (urx - ulx) * (lly - uly) - (ury - uly) * (llx - ulx) > 0f // not mirrored
+            if (w < 1f || h < 1f || !turned) {
+                path.moveTo(ulx, uly)
+                path.lineTo(urx, ury)
+                path.lineTo(lrx, lry)
+                path.lineTo(llx, lly)
+                path.close()
+            } else {
+                val r = min(0.3f * h, w / 2f)
+                val deg = Math.toDegrees(atan2(ury - uly, urx - ulx).toDouble()).toFloat()
+                if (abs(deg) < 0.05f) {
+                    path.addRoundRect(ulx, uly, ulx + w, uly + h, r, r, Path.Direction.CW)
+                } else {
+                    roundPart.reset()
+                    roundPart.addRoundRect(0f, 0f, w, h, r, r, Path.Direction.CW)
+                    roundTurn.setRotate(deg)
+                    roundTurn.postTranslate(ulx, uly)
+                    roundPart.transform(roundTurn)
+                    path.addPath(roundPart)
+                }
+            }
+            k += 8
+        }
+    }
+
     private fun quadPath(q: FloatArray, f: Frame) {
         path.reset()
         var k = 0

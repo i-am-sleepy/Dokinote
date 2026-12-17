@@ -290,9 +290,17 @@ python3 $HERE/check_foreign.py tonotes "$OUT/marks/vault_tonotes" >> "$OUT/marks
 selftest foreign.pdf fimport 3 0
 adb pull $ST/vault "$OUT/marks/vault_nonotes" >/dev/null
 python3 $HERE/check_foreign.py nonotes "$OUT/marks/vault_nonotes" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+# 7f. The same file in the viewer (the vault is the one the steps above filled): the imported highlight must be painted once, with
+# rounded corners; the other app's own square original must not show through (check_round.py).
+adb shell am force-stop $PKG
+view dokinote-selftest/foreign.pdf
+shot 50_foreign_marks 9
+python3 $HERE/check_round.py "$OUT/50_foreign_marks.png" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+adb shell am force-stop $PKG
 selftest foreign.pdf fedit 3 0
 adb pull $ST/foreign.pdf "$OUT/marks/foreign_edited.pdf" >/dev/null
 python3 $HERE/check_foreign.py edited "$OUT/marks/foreign_edited.pdf" >> "$OUT/marks.txt" 2>&1 || MARKS_BAD=1
+adb shell am start -n $PKG/app.dokinote.MainActivity >/dev/null; sleep 4 # the app is up again for the verdict below
 # no leftover temp copy next to the PDFs
 adb shell ls -a $ST > "$OUT/marks_dir.txt" 2>&1
 grep -q "dokinote-tmp" "$OUT/marks_dir.txt" && { echo "FAIL a temp copy is left behind" >> "$OUT/marks.txt"; MARKS_BAD=1; }
