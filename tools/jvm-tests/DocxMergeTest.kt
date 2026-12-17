@@ -57,7 +57,10 @@ fun main() {
     ok("alignment change together with a text edit is carried into the original (0.5.2)", r.xml != null && r.xml!!.contains("w:val=\"right\"") && r.xml!!.contains("Hello world!"), r.note)
     val bStyle = head + bP1.replace("<w:jc w:val=\"center\"/>", "<w:jc w:val=\"center\"/><w:keepNext/>") + bP2 + bP3 + bP4 + bP5 + tail
     r = DocxMerge.mergeXml(o, b0, bStyle)
-    ok("a paragraph property the merge does not know (keepNext) is refused", r.xml == null, r.note)
+    ok("keep with next (any other paragraph property) is carried since 0.7.1", r.xml != null && r.xml!!.contains("<w:keepNext/>"), r.note)
+    val bStyle2 = head + bP1.replace("<w:pStyle w:val=\"Normal\"/>", "<w:pStyle w:val=\"Heading1\"/>") + bP2 + bP3 + bP4 + bP5 + tail
+    r = DocxMerge.mergeXml(o, b0, bStyle2)
+    ok("a paragraph style change is refused (the Styles strip will carry it)", r.xml == null, r.note)
     val bTbl = head + bP1 + bP2 + bP3 + bP4 + bP5 + "<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>" + tail
     r = DocxMerge.mergeXml(o, b0, bTbl)
     ok("structure change (new table) is refused", r.xml == null, r.note)
