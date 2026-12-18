@@ -43,5 +43,17 @@ s6 = mk(tc_layout, "Zoom and dissolve")
 add_transition(s6, f'<p:transition {DECL} p14:dur="900"><p:zoom dir="out"/></p:transition>')
 s7 = mk(tc_layout, "Dissolve")
 add_transition(s7, f'<p:transition {DECL} spd="med"><p:dissolve/></p:transition>')
+# 2010+ effects as PowerPoint writes them (p14 choice + fade fallback), and the old ones
+def p14(slide, title, inner, attrs=""):
+    sl = mk(tc_layout, title)
+    add_transition(sl, f'''<mc:AlternateContent {DECL}><mc:Choice Requires="p14"><p:transition spd="slow" {attrs}>{inner}</p:transition></mc:Choice><mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>''')
+    return sl
+p14(None, "Wheel", '<p:wheel spokes="8"/>')
+p14(None, "Doors", '<p14:doors dir="horz"/>', 'p14:dur="1400"')
+p14(None, "Cube", '<p14:prism dir="r"/>')
+p14(None, "Strips", '<p:strips dir="lu"/>')
+p14(None, "Orbit", '<p14:orbit dir="u"/>')
+p14(None, "Reveal", '<p14:reveal dir="r"/>')
+p14(None, "Shred", '<p14:shred pattern="strip" dir="out"/>')
 prs.save("deck.pptx")
 print("saved", len(prs.slides), "slides")

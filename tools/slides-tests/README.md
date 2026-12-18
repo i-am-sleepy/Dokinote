@@ -2,9 +2,9 @@
 
 `PptxMeta.kt` and `SlideGeometry.kt` use only the JDK, so they compile with plain `kotlinc` (see tools/jvm-tests/README.md for getting it):
 
-    python3 gen.py                                   # needs python-pptx; writes deck.pptx (7 slides: notes, a hidden slide, 7 transition types)
+    python3 gen.py                                   # needs python-pptx; writes deck.pptx (14 slides: notes, a hidden slide, 14 transition types)
     S=../../office-app/src/main/java/app/dokinote/office/slides
-    kotlinc $S/PptxMeta.kt PptxMetaTest.kt -include-runtime -d meta.jar && java -jar meta.jar deck.pptx
+    kotlinc $S/PptxMeta.kt $S/TransitionGeometry.kt PptxMetaTest.kt -include-runtime -d meta.jar && java -jar meta.jar deck.pptx
     kotlinc $S/SlideGeometry.kt GeometryTest.kt -include-runtime -d geo.jar && java -jar geo.jar
 
 Both print PASS/FAIL lines and `ALL PASS`.
@@ -33,3 +33,7 @@ Layer messages from the engine (which rectangle belongs to which animated object
 
     kotlinc $A/MiniJson.kt $A/LayerMessage.kt LayerMessageTest.kt -include-runtime -d layer.jar && java -jar layer.jar
 
+
+Transition shapes and 3-D scenes (`slides/TransitionGeometry.kt`, plain Kotlin; the Android drawing is in `SlideTransitions.kt`). Checks areas / faces and, with an argument, writes a contact sheet of every effect at six moments (orange = old slide, blue = new, white edge = top of a face):
+
+    kotlinc $S/TransitionGeometry.kt TransitionGeometryTest.kt -include-runtime -d tg.jar && java -Djava.awt.headless=true -jar tg.jar sheet.png

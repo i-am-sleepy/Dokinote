@@ -23,8 +23,11 @@ class SlideTransition(
     val name: String = "",
     /** The effect is approximated by a fade. */
     val approximated: Boolean = false,
+    /** For wheel: the number of spokes. */
+    val spokes: Int = 4,
 ) {
-    enum class Kind { CUT, FADE, PUSH, WIPE, COVER, PULL, SPLIT, ZOOM, MORPH }
+    /** EFFECT: one of the shapes / 3-D scenes of [TransitionMasks] and [TransitionScenes], picked by [name]. */
+    enum class Kind { CUT, FADE, PUSH, WIPE, COVER, PULL, SPLIT, ZOOM, MORPH, EFFECT }
 }
 
 enum class ShapeKind { SHAPE, PICTURE, GROUP, TABLE, VIDEO, AUDIO }
@@ -369,7 +372,9 @@ object PptxMeta {
             // keep whatever was read
         }
         // Morph is kept even though the file also offers a plain fade for old programs.
-        r.transition = plain ?: choice?.takeIf { it.kind == SlideTransition.Kind.MORPH } ?: fallback ?: choice
+        // The 2010+ effect wins over its old-style fallback whenever we can draw it (or it is morph); if not, the fallback is
+        // what PowerPoint itself chose for older readers.
+        r.transition = plain ?: choice?.takeIf { it.kind == SlideTransition.Kind.MORPH || !it.approximated } ?: fallback ?: choice
         r.advanceAfterMs = plainAdv ?: fallbackAdv ?: choiceAdv
         return r
     }
@@ -433,9 +438,34 @@ object PptxMeta {
             "zoom" -> SlideTransition(
                 SlideTransition.Kind.ZOOM, outwards = a.getValue("dir") != "in", durationMs = ms, name = name,
             )
-            // Everything else (dissolve, blinds, checker, circle, vortex, morph, ...) is shown as a fade.
-            else -> SlideTransition(SlideTransition.Kind.FADE, durationMs = ms, name = name, approximated = true)
+            // PowerPoint 2010's pan and reveal are a push and a pull with a longer travel.
+            "pan" -> dir().let { SlideTransition(SlideTransition.Kind.PUSH, it.first, it.second, durationMs = ms, name = name) }
+            "reveal" -> dir().let { SlideTransition(SlideTransition.Kind.PULL, it.first, it.second, durationMs = ms, name = name) }
+            else -> effect(name, a, ms, dir())
         }
+    }
+
+    /** Shapes and 3-D scenes (blinds, checker, circle, wheel, flip, doors, cube ...); anything unknown stays a fade. */
+    private fun effect(name: String, a: Attributes, ms: Int, d: Pair<Int, Int>): SlideTransition {
+        val dirName = a.getValue("dir")
+        val known = name in TransitionMasks.names || name in TransitionScenes.names || name == "shred"
+        if (!known) return SlideTransition(SlideTransition.Kind.FADE, durationMs = ms, name = name, approximated = true)
+        // doors / window name the axis the other way round to the blinds family; shred is a pattern of bars.
+        val horizontal = when (name) {
+            "doors", "window" -> dirName == "horz"
+            "shred" -> false
+            else -> dirName != "vert"
+        }
+        val outwards = when (name) {
+            "flythrough" -> dirName == "out"
+            "warp" -> dirName != "in"
+            else -> dirName != "in"
+        }
+        return SlideTransition(
+            SlideTransition.Kind.EFFECT, d.first, d.second, horizontal = horizontal, outwards = outwards, durationMs = ms,
+            name = if (name == "shred") "randomBar" else name,
+            spokes = a.getValue("spokes")?.toIntOrNull() ?: 4,
+        )
     }
 
     private fun parseNotes(xml: ByteArray): String {
