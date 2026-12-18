@@ -4,9 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import app.dokinote.office.lok.EngineB
 import app.dokinote.office.slides.anim.AnimPlayer
+import app.dokinote.office.slides.anim.AnimatedLayer
 import app.dokinote.office.slides.anim.Box
 import app.dokinote.office.viewer.EngineClient
-import org.json.JSONObject
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -14,7 +14,10 @@ import kotlin.math.min
 /** One animated object, cut out of its layer. [box] is the object itself, [drawBox] the (slightly larger) picture; both as fractions of the slide. */
 class AnimLayer(val box: Box, val drawBox: Box, val bitmap: Bitmap, val initVisible: Boolean)
 
-/** A slide painted in layers by the engine: everything that does not animate merged into [base], and each animated object on its own, in z-order. */
+/**
+ * A slide painted in layers by the engine. [base] is everything under the first animated object. [animated] is the rest,
+ * bottom to top: each animated object on its own, and the still objects lying above one (keys "still0", "still1" ...).
+ */
 class LayerSet(val index: Int, val base: Bitmap, val animated: LinkedHashMap<String, AnimLayer>) {
     fun recycle() {
         base.recycle()
@@ -44,6 +47,8 @@ class SlideLayerLoader(
         var width = w
         var height = h
         var base: Bitmap? = null
+        var above: Bitmap? = null // still objects painted since the last animated one, not yet put in [animated]
+        var stills = 0
         val animated = LinkedHashMap<String, AnimLayer>()
     }
 
@@ -78,6 +83,7 @@ class SlideLayerLoader(
                 val j = job ?: return true
                 if (!d.getBoolean("ok")) { finish(j, null); return true }
                 if (d.getBoolean("done")) {
+                    keepStills(j)
                     val base = j.base
                     finish(j, if (base == null) null else LayerSet(j.index, base, j.animated))
                     return true
@@ -99,6 +105,7 @@ class SlideLayerLoader(
         client.sendExtra(EngineB.SS_CLEANUP) { }
         renderer.endExclusive()
         if (result == null) {
+            j.above?.recycle()
             j.base?.recycle()
             for (l in j.animated.values) l.bitmap.recycle()
         }
@@ -111,43 +118,73 @@ class SlideLayerLoader(
         } catch (_: OutOfMemoryError) {
             return
         }
-        val o = try { JSONObject(json) } catch (_: Exception) { null }
-        if (o != null && o.optString("type") == "animated") {
-            val c = o.optJSONObject("content")
-            val hash = c?.optString("hash").orEmpty()
-            val b = o.optJSONObject("bounds")
-            if (hash.isNotEmpty() && b != null && twW > 0 && twH > 0) {
-                val fx = b.optDouble("x") / twW
-                val fy = b.optDouble("y") / twH
-                val fw = b.optDouble("width") / twW
-                val fh = b.optDouble("height") / twH
-                val pad = 3
-                val x0 = max(0, floor(fx * j.width).toInt() - pad)
-                val y0 = max(0, floor(fy * j.height).toInt() - pad)
-                val x1 = min(j.width, Math.ceil((fx + fw) * j.width).toInt() + pad)
-                val y1 = min(j.height, Math.ceil((fy + fh) * j.height).toInt() + pad)
-                if (x1 - x0 >= 2 && y1 - y0 >= 2) {
-                    try {
-                        val crop = Bitmap.createBitmap(bmp, x0, y0, x1 - x0, y1 - y0)
-                        if (crop !== bmp) bmp.recycle()
-                        j.animated[hash] = AnimLayer(
-                            Box(fx, fy, fw, fh),
-                            Box(x0.toDouble() / j.width, y0.toDouble() / j.height, (x1 - x0).toDouble() / j.width, (y1 - y0).toDouble() / j.height),
-                            crop, c?.optBoolean("initVisible", true) ?: true,
-                        )
-                        return
-                    } catch (_: OutOfMemoryError) {
-                        return
-                    }
+        val info = AnimatedLayer.parse(json)
+        if (info != null && twW > 0 && twH > 0) {
+            val fx = info.x / twW
+            val fy = info.y / twH
+            val fw = info.width / twW
+            val fh = info.height / twH
+            val pad = 3
+            val x0 = max(0, floor(fx * j.width).toInt() - pad)
+            val y0 = max(0, floor(fy * j.height).toInt() - pad)
+            val x1 = min(j.width, Math.ceil((fx + fw) * j.width).toInt() + pad)
+            val y1 = min(j.height, Math.ceil((fy + fh) * j.height).toInt() + pad)
+            if (x1 - x0 >= 2 && y1 - y0 >= 2) {
+                try {
+                    keepStills(j)
+                    val crop = Bitmap.createBitmap(bmp, x0, y0, x1 - x0, y1 - y0)
+                    if (crop !== bmp) bmp.recycle()
+                    j.animated[info.key] = AnimLayer(Box(fx, fy, fw, fh), boxOf(j, x0, y0, x1, y1), crop, info.initVisible)
+                } catch (_: OutOfMemoryError) {
                 }
+                return
             }
         }
-        // Background, master page and objects that do not animate are merged into one picture.
+        // A still layer: part of the background until something animated lies under it.
         try {
-            val base = j.base ?: Bitmap.createBitmap(j.width, j.height, Bitmap.Config.ARGB_8888).also { j.base = it }
-            Canvas(base).drawBitmap(bmp, 0f, 0f, null)
+            if (j.animated.isEmpty()) {
+                val base = j.base ?: Bitmap.createBitmap(j.width, j.height, Bitmap.Config.ARGB_8888).also { j.base = it }
+                Canvas(base).drawBitmap(bmp, 0f, 0f, null)
+            } else {
+                val above = j.above ?: Bitmap.createBitmap(j.width, j.height, Bitmap.Config.ARGB_8888).also { j.above = it }
+                Canvas(above).drawBitmap(bmp, 0f, 0f, null)
+            }
         } catch (_: OutOfMemoryError) {
         }
         bmp.recycle()
+    }
+
+    private fun boxOf(j: Job, x0: Int, y0: Int, x1: Int, y1: Int) =
+        Box(x0.toDouble() / j.width, y0.toDouble() / j.height, (x1 - x0).toDouble() / j.width, (y1 - y0).toDouble() / j.height)
+
+    /** Cuts the painted part out of [Job.above] and stacks it over the animated objects so far. */
+    private fun keepStills(j: Job) {
+        val above = j.above ?: return
+        j.above = null
+        var left = above.width
+        var right = 0
+        var top = -1
+        var bottom = 0
+        val row = IntArray(above.width)
+        for (y in 0 until above.height) {
+            above.getPixels(row, 0, above.width, 0, y, above.width, 1)
+            var first = 0
+            while (first < row.size && row[first] ushr 24 == 0) first++
+            if (first == row.size) continue
+            var last = row.size - 1
+            while (row[last] ushr 24 == 0) last--
+            left = min(left, first)
+            right = max(right, last + 1)
+            if (top < 0) top = y
+            bottom = y + 1
+        }
+        if (top < 0) { above.recycle(); return } // nothing visible
+        try {
+            val crop = Bitmap.createBitmap(above, left, top, right - left, bottom - top)
+            if (crop !== above) above.recycle()
+            val box = boxOf(j, left, top, right, bottom)
+            j.animated["still${j.stills++}"] = AnimLayer(box, box, crop, true)
+        } catch (_: OutOfMemoryError) {
+        }
     }
 }

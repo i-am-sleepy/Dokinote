@@ -28,7 +28,7 @@ Source reading: `https://raw.githubusercontent.com/LibreOffice/core/libreoffice-
 Tests (plain JVM, `tools/slides-tests/README.md`): PptxMeta, SlideGeometry, Morph planner, AnimPlayer (32 checks).
 
 ## OPEN BUG (first thing to fix): fly-in animations pop in without moving
-**Update 2026-12-17:** real engine data was checked on a desktop and the player moves it correctly, so the hypotheses below did not reproduce. A "Copy log" recorder is in the show's long-press bar; see the last section of `status/office-b.md`.
+**Update 2026-12-18: cause found** (layer loader read `bounds` from the wrong place, so no object was ever animated; see the last section of `status/office-b.md`). The hypotheses below were wrong. Fix is in, awaiting a phone test; a temporary "Copy log" recorder is still in the show's long-press bar.
 User screenshots (slide with a forest photo, Bengali title, Tom & Jerry picture that should fly in from below): before the tap the slide correctly shows WITHOUT Tom & Jerry (layers + initial visibility work); after a tap they are simply there, no motion; "after some tapping goes to next slide".
 So: layer loading, initVisible, set-visibility and click steps work; the MOVEMENT (animate x / y) is not applied. Hypotheses, in order:
 1. The attribute names or value strings in the real JSON differ from my assumptions. `AnimPlayer.animate()` only knows `x, y, width, height, rotate, skewx, skewy, *opacity, *visibility`. The exporter writes ODF tokens via `constAttributeNameToXMLEnum` (`unomodel.cxx` ~558) and values via `convertValue` (~1215); PowerPoint fly-in values come from the pptx import as formulas like `1+height/2;y` or `#ppt_y` (check what exactly arrives: `AnimExpr` accepts x,y,width,height,pi and strips `#`/`ppt_`).

@@ -28,3 +28,8 @@ Real engine data without a phone (Ubuntu: `apt-get install -t noble-backports li
     SAL_USE_VCLPLUGIN=svp ./engine_probe fly.pptx 0  # also prints the slide-show layers of slide 0
 
 `flyin_engine.json` (used by AnimTest) is such output. Object ids are addresses: they differ on every run.
+
+Layer messages from the engine (which rectangle belongs to which animated object; `slides/anim/LayerMessage.kt`):
+
+    kotlinc $A/MiniJson.kt $A/LayerMessage.kt LayerMessageTest.kt -include-runtime -d layer.jar && java -jar layer.jar
+
