@@ -68,8 +68,6 @@ class SlideUi private constructor(
     private val slideView: SlideView = SlideView(activity, this).also { slideViewRef = it }
     private val layers = SlideLayerLoader(client, info.wTwip, info.hTwip, renderer)
     private val animFailedSlides = HashSet<Int>()
-    /** Temporary diagnostic, see [app.dokinote.office.slides.anim.AnimTrace]. */
-    val trace = app.dokinote.office.slides.anim.AnimTrace { android.os.SystemClock.uptimeMillis() }
     private val frame = FrameLayout(activity)
     private val overviewView = ComposeView(activity)
     val media = SlideMedia(activity, frame, file, { slideViewRef.invalidate() }, { state.banner = it })
@@ -228,12 +226,6 @@ class SlideUi private constructor(
             val player = app.dokinote.office.slides.anim.AnimPlayer(
                 tree, set.animated.mapValues { it.value.box }, set.animated.mapValues { it.value.initVisible },
             )
-            trace.slide(
-                "slide ${i + 1}, layers ${set.base.width}x${set.base.height}\n" +
-                    set.animated.entries.joinToString("\n") { (key, l) ->
-                        "object $key box=${l.box.x},${l.box.y},${l.box.w},${l.box.h} initVisible=${l.initVisible} picture=${l.bitmap.width}x${l.bitmap.height}"
-                    } + "\ntimeline=$json",
-            )
             slideViewRef.animReady(SlideAnim(i, set, player), atEnd)
         }
     }
@@ -293,13 +285,6 @@ class SlideUi private constructor(
     fun close() = activity.finish()
 
     fun showInfo() = onReport()
-
-    /** Puts the animation log on the clipboard, to be pasted into the chat. */
-    fun copyAnimationLog() {
-        val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
-        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Dokinote animation log", trace.report()))
-        android.widget.Toast.makeText(activity, "Animation log copied", android.widget.Toast.LENGTH_SHORT).show()
-    }
 
     fun pick(i: Int) {
         setOverview(false)

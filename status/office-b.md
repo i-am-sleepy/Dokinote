@@ -62,5 +62,8 @@ Next: read the user's log (or their .pptx through the probe), fix, then remove t
 ## 2026-12-18: fly-in bug, CAUSE FOUND (fix untested on the phone)
 The phone test of the 12-17 build still showed only the finished slide while taps counted steps. Cause: `SlideLayerLoader.takeLayer` read an animated layer's rectangle from the top level of the engine's layer message, but the engine sends it inside `content` (`content.bounds`, next to `content.hash` / `content.initVisible`). With no rectangle every animated object was merged into the background picture, so there was nothing left to move. The 12-17 desktop check missed it because it compared ids and the timeline, not this message.
 Fixed: `anim/LayerMessage.kt` parses the message (test: `tools/slides-tests/LayerMessageTest.kt`, uses a real message). Also, still objects lying above an animated one (drawn later in z-order) are now kept as their own layers ("still0", ...) instead of being painted into the background, so a fly-in no longer ends up behind text that belongs above it.
-The "Copy log" recorder stays until the phone confirms the animations move; then remove `anim/AnimTrace.kt` and its hooks.
+
+## 2026-12-18 (later): CONFIRMED on the phone ("Okay works!")
+Fly-in animations now move. Removed the temporary recorder (`anim/AnimTrace.kt`, the "Copy log" button and all hooks); the wipe and auto-advance fixes stay. Still unseen on a phone: wipes, auto-advance during a running step, still objects stacked above animated ones.
+Next (user asked: make transitions, videos etc. show natively): see the roadmap in `docs/tracks/OFFICE_B_HANDOFF.md`.
 

@@ -270,10 +270,6 @@ internal fun Hud(ui: SlideUi, s: SlideState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("${s.index + 1} / ${s.count}", color = Color.White, style = MaterialTheme.typography.labelLarge)
-            // Temporary, until the animation bug is fixed (anim/AnimTrace.kt).
-            androidx.compose.material3.TextButton(onClick = { ui.copyAnimationLog() }) {
-                Text("Copy log", color = Color.White)
-            }
             IconButton(onClick = { ui.exitSlideshow() }) {
                 Icon(SlideIcons.FullscreenExit, "Leave full screen", tint = Color.White)
             }
