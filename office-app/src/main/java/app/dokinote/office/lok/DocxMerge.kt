@@ -35,7 +35,7 @@ object DocxMerge {
         val deleted: Int = 0,
     )
 
-    internal class Outcome(val xml: String?, val note: String, val patched: Int = 0, val inserted: Int = 0, val deleted: Int = 0)
+    internal class Outcome(val xml: String?, val note: String, val patched: Int = 0, val inserted: Int = 0, val deleted: Int = 0, val numbering: String? = null)
 
     private const val DOC = "word/document.xml"
     private const val W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -57,12 +57,14 @@ object DocxMerge {
                         if (n0 != n1) return Result(false, "parts differ between before and after")
                         var fontAdds: List<String> = emptyList()
                         for (n in n0) {
+                            if (n == NUMBERING) continue // list definitions are carried by NumberingMerge, only where a paragraph uses them
                             if (n == DOC || n.startsWith("docProps/")) continue
                             val a = z0.getInputStream(z0.getEntry(n)).use { it.readBytes() }
                             val b = z1.getInputStream(z1.getEntry(n)).use { it.readBytes() }
                             if (!a.contentEquals(b)) {
                                 // Using a new font makes LibreOffice add it to the font table: carry just those entries.
                                 if (n == FONT_TABLE) fontAdds = fontTableAdditions(String(a, Charsets.UTF_8), String(b, Charsets.UTF_8)) ?: return Result(false, "part changed: $n")
+                                else if (n == STYLES && stylesOnlyAdded(String(a, Charsets.UTF_8), String(b, Charsets.UTF_8))) continue // LibreOffice lists its own helper styles (Bullets, Numbering Symbols ...)
                                 else return Result(false, "part changed: $n")
                             }
                         }
@@ -70,7 +72,9 @@ object DocxMerge {
                         val xo = zo.getInputStream(eo).use { String(it.readBytes(), Charsets.UTF_8) }
                         val x0 = z0.getInputStream(z0.getEntry(DOC)).use { String(it.readBytes(), Charsets.UTF_8) }
                         val x1 = z1.getInputStream(z1.getEntry(DOC)).use { String(it.readBytes(), Charsets.UTF_8) }
-                        val r = mergeXml(xo, x0, x1)
+                        val text = { z: ZipFile -> z.getEntry(NUMBERING)?.let { e -> z.getInputStream(e).use { String(it.readBytes(), Charsets.UTF_8) } } }
+                        val nmerge = NumberingMerge(text(zo), text(z0), text(z1))
+                        val r = mergeXml(xo, x0, x1, nmerge)
                         val merged = r.xml ?: return Result(false, r.note)
                         out.parentFile?.mkdirs()
                         ZipOutputStream(out.outputStream().buffered(256 * 1024)).use { zos ->
@@ -83,6 +87,7 @@ object DocxMerge {
                                 zos.putNextEntry(ne)
                                 if (!e.isDirectory) {
                                     if (e.name == DOC) zos.write(merged.toByteArray(Charsets.UTF_8))
+                                    else if (e.name == NUMBERING && r.numbering != null) zos.write(r.numbering.toByteArray(Charsets.UTF_8))
                                     else if (e.name == FONT_TABLE && fontAdds.isNotEmpty()) {
                                         val ft = zo.getInputStream(e).use { String(it.readBytes(), Charsets.UTF_8) }
                                         zos.write(addFontEntries(ft, fontAdds).toByteArray(Charsets.UTF_8))
@@ -101,6 +106,35 @@ object DocxMerge {
     }
 
     private const val FONT_TABLE = "word/fontTable.xml"
+    private const val NUMBERING = "word/numbering.xml"
+    private const val STYLES = "word/styles.xml"
+
+    /** The `<w:style ...>...</w:style>` elements of a styles part by styleId. */
+    private fun styleEntries(x: String): LinkedHashMap<String, String> {
+        val m = LinkedHashMap<String, String>()
+        var i = x.indexOf("<w:style ")
+        while (i >= 0) {
+            val end = x.indexOf("</w:style>", i)
+            if (end < 0) return m
+            val tag = x.substring(i, x.indexOf('>', i))
+            val k = tag.indexOf("w:styleId=\"")
+            if (k >= 0) m[tag.substring(k + 11, tag.indexOf('"', k + 11))] = x.substring(i, end + "</w:style>".length)
+            i = x.indexOf("<w:style ", end)
+        }
+        return m
+    }
+
+    /**
+     * True when B1's styles part only ADDS styles to B0's (nothing existing changed, nothing removed, the rest of the part
+     * equal). The added styles are not copied: nothing the editor writes into the document refers to them.
+     */
+    internal fun stylesOnlyAdded(b0: String, b1: String): Boolean {
+        val e0 = styleEntries(b0)
+        val e1 = styleEntries(b1)
+        for ((id, xml) in e0) if (e1[id] != xml) return false
+        val strip = { t: String -> Regex("<w:style [^>]*>.*?</w:style>", RegexOption.DOT_MATCHES_ALL).replace(t, "") }
+        return strip(b0) == strip(b1)
+    }
 
     /** The `<w:font w:name="...">...</w:font>` entries of a font table, by lower-case name, in order. */
     private fun fontEntries(x: String): LinkedHashMap<String, String> {
@@ -215,14 +249,28 @@ object DocxMerge {
         return Regex("""xmlns(?::\w+)?="[^"]*"""").findAll(xml.substring(i, e)).joinToString(" ") { it.value }
     }
 
-    internal fun mergeXml(o: String, b0: String, b1: String): Outcome {
+    internal fun mergeXml(o: String, b0: String, b1: String, nm: NumberingMerge? = null): Outcome {
         val po = scan(o); val p0 = scan(b0); val p1 = scan(b1)
         if (po.isEmpty() || p0.isEmpty()) return Outcome(null, "no paragraphs found")
         if (skeleton(b0, p0) != skeleton(b1, p1)) return Outcome(null, "structure changed (tables, sections or shapes)")
         val nsO = rootDecl(o); val ns0 = rootDecl(b0); val ns1 = rootDecl(b1)
         val r0 = p0.map { b0.substring(it.start, it.end) }
         val r1 = p1.map { b1.substring(it.start, it.end) }
-        val pairs01 = align(r0, r1)
+        val listWork = nm != null && nm.usable
+        var pairs01 = if (listWork) align(r0.map { maskNum(it) }, r1.map { maskNum(it) }) else align(r0, r1)
+        if (nm != null && listWork) {
+            // LibreOffice renumbers its lists on every export: paragraphs equal but for the list ids are the same paragraphs
+            for ((i, j) in pairs01) {
+                val y = numIdOf(r0[i]); val x = numIdOf(r1[j])
+                if (y != null && x != null) nm.vote(y, x)
+            }
+            nm.settle()
+            // ... unless one of them moved to another list or a list with another definition
+            pairs01 = pairs01.filter { (i, j) ->
+                val y = numIdOf(r0[i]); val x = numIdOf(r1[j])
+                (y == null && x == null) || (y != null && x != null && nm.sameList(y, x))
+            }
+        }
         // hunks between B0 and B1
         class Hunk(val a: Int, val b: Int, val c: Int, val d: Int) // b0 [a,b) -> b1 [c,d)
         val hunks = ArrayList<Hunk>()
@@ -231,7 +279,7 @@ object DocxMerge {
             if (i - pi > 1 || j - pj > 1) hunks.add(Hunk(pi + 1, i, pj + 1, j))
             pi = i; pj = j
         }
-        if (hunks.isEmpty()) return Outcome(o, "no changes", 0, 0, 0)
+        if (hunks.isEmpty() && !listWork) return Outcome(o, "no changes", 0, 0, 0)
 
         // align the original with B0 by paragraph text
         val sigO = po.map { quickSig(o.substring(it.start, it.end)) }
@@ -239,6 +287,19 @@ object DocxMerge {
         val pairsO0 = align(sigO, sig0)
         val b0ToO = IntArray(p0.size) { -1 }
         for ((io, ib) in pairsO0) b0ToO[ib] = io
+        if (nm != null && listWork) {
+            // which B0 list is which original list: from the paragraphs that exist in both
+            for ((io, ib) in pairsO0) {
+                val a = numIdOf(o.substring(po[io].start, po[io].end))
+                val b = numIdOf(b0.substring(p0[ib].start, p0[ib].end))
+                if (a != null && b != null) nm.learn(b, a)
+            }
+            if (!nm.redefineAll()) return Outcome(null, "a list definition could not be carried")
+        }
+        if (hunks.isEmpty()) {
+            val numOnly = nm?.result()
+            return Outcome(o, if (numOnly != null) "merged: list definitions only" else "no changes", 0, 0, 0, numOnly)
+        }
 
         class Rep(val start: Int, val end: Int, val text: String)
         val reps = ArrayList<Rep>()
@@ -256,7 +317,7 @@ object DocxMerge {
                     val orig = o.substring(ps.start, ps.end)
                     val before = b0.substring(p0[h.a + k].start, p0[h.a + k].end)
                     val after = b1.substring(p1[h.c + k].start, p1[h.c + k].end)
-                    val res = patchParagraph(orig, nsO, before, ns0, after, ns1) ?: return Outcome(null, "paragraph not mergeable")
+                    val res = patchParagraph(orig, nsO, before, ns0, after, ns1, nm) ?: return Outcome(null, "paragraph not mergeable")
                     if (res != orig) { reps.add(Rep(ps.start, ps.end, res)); patched++ }
                 }
             } else if (n0 == 0) {
@@ -294,7 +355,7 @@ object DocxMerge {
         for (x in 1 until reps.size) if (reps[x].start < reps[x - 1].end) return Outcome(null, "overlapping changes")
         val sb = StringBuilder(o)
         for (r in reps.asReversed()) sb.replace(r.start, r.end, r.text)
-        return Outcome(sb.toString(), "merged: $patched paragraph(s) patched, $inserted added, $deleted removed", patched, inserted, deleted)
+        return Outcome(sb.toString(), "merged: $patched paragraph(s) patched, $inserted added, $deleted removed", patched, inserted, deleted, nm?.result())
     }
 
     // ---------------------------------------------------------------- alignment (patience diff with LCS fallback)
@@ -839,6 +900,10 @@ object DocxMerge {
         val after: Map<String, String>?,
         val node: Element? = null,
         val whole: Boolean = false,
+        /** "numPr.set": the paragraph joins B1's list [listId] (null = leaves its list) at level [ilvl]; [resolved] is the original numId. */
+        val listId: String? = null,
+        val ilvl: String = "0",
+        var resolved: String? = null,
     )
 
     private fun attrMap(e: Element?): Map<String, String>? {
@@ -853,7 +918,7 @@ object DocxMerge {
     }
 
     /** What changed between B0 and B1 in the paragraph properties (mark run properties excluded); null if something else changed. */
-    private fun pPrDelta(bP: Element, aP: Element): List<PDelta>? {
+    private fun pPrDelta(bP: Element, aP: Element, numbering: NumberingMerge? = null): List<PDelta>? {
         val pb = child(bP, "pPr"); val pa = child(aP, "pPr")
         val names = LinkedHashSet<String>()
         for (pp in listOfNotNull(pb, pa)) for (n in kids(pp)) if (n.nodeType == Node.ELEMENT_NODE && local(n) != "rPr") names.add(local(n))
@@ -862,9 +927,21 @@ object DocxMerge {
             val eb = pb?.let { child(it, nm) }; val ea = pa?.let { child(it, nm) }
             if ((eb?.let { serialize(it) }) == (ea?.let { serialize(it) })) continue
             if (nm == "numPr") {
-                // the list level of an item inside the same list (Increase / Decrease Indent); another list or no list is not carried
-                if (eb == null || ea == null) return null
-                if (attrMap(child(eb, "numId")) != attrMap(child(ea, "numId"))) return null
+                val idB = eb?.let { child(it, "numId")?.getAttributeNS(W, "val") }
+                val idA = ea?.let { child(it, "numId")?.getAttributeNS(W, "val") }
+                val sameList = eb != null && ea != null &&
+                    (attrMap(child(eb, "numId")) == attrMap(child(ea, "numId")) || (numbering != null && !idB.isNullOrEmpty() && !idA.isNullOrEmpty() && numbering.sameList(idB, idA)))
+                if (!sameList) {
+                    // joins another list, starts a list or leaves its list: needs the numbering definitions
+                    if (numbering == null || !numbering.usable) return null
+                    val id = ea?.let { child(it, "numId")?.getAttributeNS(W, "val") }
+                    if (ea != null && id.isNullOrEmpty()) return null
+                    val lvl = ea?.let { child(it, "ilvl")?.getAttributeNS(W, "val") }.let { if (it.isNullOrEmpty()) "0" else it }
+                    res.add(PDelta("numPr.set", null, null, listId = id, ilvl = lvl))
+                    continue
+                }
+                // the list level of an item inside the same list (Increase / Decrease Indent)
+                eb!!; ea!!
                 val rest = { e: Element -> kids(e).filter { it.nodeType == Node.ELEMENT_NODE && local(it) != "ilvl" && local(it) != "numId" }.map { serialize(it as Element) } }
                 if (rest(eb) != rest(ea)) return null
                 res.add(PDelta("numPr.ilvl", attrMap(child(eb, "ilvl")), attrMap(child(ea, "ilvl"))))
@@ -891,6 +968,27 @@ object DocxMerge {
             oP.insertBefore(pPr, oP.firstChild)
         }
         for (d in deltas) {
+            if (d.name == "numPr.set") {
+                val old = child(pPr, "numPr")
+                if (d.listId == null) {
+                    if (old != null) pPr.removeChild(old)
+                    continue
+                }
+                val id = d.resolved ?: continue
+                val np = doc.createElementNS(W, "$pre:numPr")
+                val il = doc.createElementNS(W, "$pre:ilvl").also { it.setAttributeNS(W, "$pre:val", d.ilvl) }
+                val ni = doc.createElementNS(W, "$pre:numId").also { it.setAttributeNS(W, "$pre:val", id) }
+                np.appendChild(il)
+                np.appendChild(ni)
+                if (old != null) {
+                    pPr.replaceChild(np, old)
+                } else {
+                    val myIdx = PPR_ORDER.indexOf("numPr")
+                    val before = kids(pPr).firstOrNull { n -> n.nodeType == Node.ELEMENT_NODE && PPR_ORDER.indexOf(local(n)).let { it > myIdx || it < 0 } }
+                    if (before != null) pPr.insertBefore(np, before) else pPr.appendChild(np)
+                }
+                continue
+            }
             if (d.name == "numPr.ilvl") {
                 val np = child(pPr, "numPr") ?: continue
                 var il = child(np, "ilvl")
@@ -938,7 +1036,30 @@ object DocxMerge {
         List(orig.size) { k -> if (k < b0.size && k < b1.size && b0[k] != b1[k]) b1[k] else orig[k] }
 
     /** Returns the patched original paragraph, or null when it cannot be merged safely. */
-    internal fun patchParagraph(orig: String, nsO: String, before: String, ns0: String, after: String, ns1: String): String? {
+    /** The paragraph with its list id blanked, to compare paragraphs across LibreOffice exports (which renumber lists). */
+    internal fun maskNum(p: String): String {
+        val k = p.indexOf("<w:numId w:val=\"")
+        if (k < 0) return p
+        val q = p.indexOf('"', k + 16)
+        return if (q < 0) p else p.substring(0, k + 16) + "#" + p.substring(q)
+    }
+
+    /** The numId of the paragraph's own `<w:pPr><w:numPr>`, or null. */
+    internal fun numIdOf(paraXml: String): String? {
+        val ppr = paraXml.indexOf("<w:pPr>")
+        if (ppr < 0) return null
+        val end = paraXml.indexOf("</w:pPr>", ppr)
+        if (end < 0) return null
+        val np = paraXml.indexOf("<w:numPr>", ppr)
+        if (np < 0 || np > end) return null
+        val k = paraXml.indexOf("<w:numId w:val=\"", np)
+        if (k < 0 || k > end) return null
+        val s = k + 16
+        val q = paraXml.indexOf('"', s)
+        return if (q > s) paraXml.substring(s, q) else null
+    }
+
+    internal fun patchParagraph(orig: String, nsO: String, before: String, ns0: String, after: String, ns1: String, nm: NumberingMerge? = null): String? {
         if (stripHeavy(before) == stripHeavy(after)) return orig
         val oP = parse(orig, nsO) ?: return null
         val bP = parse(stripHeavy(before), ns0) ?: return null
@@ -951,8 +1072,9 @@ object DocxMerge {
         // has text, because formatting a whole paragraph also touches its mark and the text carries the change.
         val markDiffers = markText(bP) != markText(aP)
         if (markDiffers && io.isEmpty()) return null
-        val delta: List<PDelta> = if (pPrNoMark(bP) != pPrNoMark(aP)) (pPrDelta(bP, aP) ?: return null) else emptyList()
+        val delta: List<PDelta> = if (pPrNoMark(bP) != pPrNoMark(aP)) (pPrDelta(bP, aP, nm) ?: return null) else emptyList()
         if (delta.any { it.name == "numPr.ilvl" } && child(oP, "pPr")?.let { child(it, "numPr") } == null) return null
+        for (d in delta) if (d.name == "numPr.set" && d.listId != null) d.resolved = nm?.resolve(d.listId) ?: return null
         if (io.size != ib.size || io.indices.any { io[it].ch != ib[it].ch }) return null
         val pairs = charLcs(CharArray(ib.size) { ib[it].ch }, CharArray(ia.size) { ia[it].ch }) ?: return null
         // tokens (objects, fields) must survive unchanged
