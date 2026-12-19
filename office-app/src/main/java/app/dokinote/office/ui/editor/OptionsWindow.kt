@@ -65,7 +65,7 @@ private fun SwitchRow(label: String, value: Boolean, onChange: (Boolean) -> Unit
 
 /** Look and feel: theme, colours and which edge the vertical ribbon sits on. */
 @Composable
-fun OptionsWindow(prefs: EditorPrefs, appPrefs: Prefs, onDismiss: () -> Unit) {
+fun OptionsWindow(prefs: EditorPrefs, appPrefs: Prefs, onProbe: () -> Unit = {}, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -91,6 +91,10 @@ fun OptionsWindow(prefs: EditorPrefs, appPrefs: Prefs, onDismiss: () -> Unit) {
                     prefs.ribbonSide,
                 ) { prefs.ribbonSide = it }
                 SwitchRow("Show render statistics", prefs.showStats) { prefs.showStats = it }
+                Text(
+                    "Probe LibreOffice dialogs (diagnostic)", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onProbe(); onDismiss() }.padding(vertical = 10.dp),
+                )
                 Text(
                     "Long-press a ribbon button to see its name.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

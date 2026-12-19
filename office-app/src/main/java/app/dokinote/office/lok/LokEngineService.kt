@@ -32,9 +32,10 @@ class LokEngineService : Service() {
     private var big: ByteBuffer? = null
     private var currentPart = -1
     @Volatile private var uiReply: Messenger? = null
+    @Volatile private var forwardAll = false // diagnostic: forward every callback (EngProto.DIAG)
     private val forwarded = setOf(0, 1, 2, 3, 4, 5, 8, 13, 16) // 8 = state changes (bold, alignment ...)
     private val docCb = Document.MessageCallback { signal, payload ->
-        if (signal in forwarded) {
+        if (signal in forwarded || forwardAll) {
             val b = Bundle()
             b.putInt("signal", signal)
             b.putString("payload", payload ?: "")
@@ -65,6 +66,7 @@ class LokEngineService : Service() {
                 val mod = m.data.getInt("mod")
                 worker.execute { specialKey(code, mod) }
             }
+            EngProto.DIAG -> forwardAll = Bundle(m.data).getBoolean("on")
             EngProto.SAVECHOICE -> {
                 val d = Bundle(m.data)
                 val reply = m.replyTo
