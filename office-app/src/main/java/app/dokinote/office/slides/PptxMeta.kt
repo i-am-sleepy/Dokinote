@@ -46,6 +46,28 @@ class ShapeBox(
     val rotation: Float,
     val key: String,
     val media: String?,
+    /** The shape id, which the slide's animation timeline refers to (-1 = unknown). */
+    val id: Int = -1,
+) {
+    /** How the file wants this video / audio clip played; null when it says nothing. */
+    var cue: MediaCue? = null
+
+    internal var trim0 = 0
+    internal var trim1 = 0
+}
+
+/**
+ * Playing instructions for a clip. [auto]: it starts by itself when the slide appears (the first animation step is
+ * automatic and calls "play"); the trim values are milliseconds cut from the start and from the end of the clip.
+ */
+class MediaCue(
+    val auto: Boolean,
+    val loop: Boolean,
+    val muted: Boolean,
+    /** 0..1 */
+    val volume: Float,
+    val trimStartMs: Int,
+    val trimEndMs: Int,
 )
 
 /** What the engine does not tell us about a slide, read from the file itself. */
@@ -201,6 +223,9 @@ object PptxMeta {
 
     private class ShapeRec(var kind: ShapeKind, val depth: Int) {
         var name = ""
+        var id = -1
+        var trimStart = 0
+        var trimEnd = 0
         var x = 0L
         var y = 0L
         var cx = 0L
@@ -222,6 +247,9 @@ object PptxMeta {
         var plainAdv: Int? = null
         var fallbackAdv: Int? = null
         var choiceAdv: Int? = null
+        val played = HashMap<Int, Int>() // shape id -> first click group that plays it
+        val nodeOpts = HashMap<Int, FloatArray>() // shape id -> volume, mute, loop
+        var autoFirst = false
         try {
             sax(xml, object : DefaultHandler() {
                 var depth = 0
@@ -242,6 +270,17 @@ object PptxMeta {
                 val stack = ArrayList<String>()
                 var rec: ShapeRec? = null
 
+                // The animation timeline: which clips it plays, and whether it does so by itself.
+                var tnDepth = 0
+                var mainSeqDepth = -1
+                var group = -1
+                val groupAuto = ArrayList<Boolean>()
+                var inCmdPlay = false
+                var inMediaNode = 0
+                var nodeVol = 0.5f
+                var nodeMute = false
+                var nodeLoop = false
+
                 private fun trackStart(uri: String?, ln: String, a: Attributes) {
                     val parent = stack.lastOrNull()
                     stack.add(ln)
@@ -259,7 +298,14 @@ object PptxMeta {
                         return
                     }
                     when {
-                        uri == NS_P && ln == "cNvPr" && cur.name.isEmpty() -> cur.name = a.getValue("name") ?: ""
+                        uri == NS_P && ln == "cNvPr" && cur.id < 0 -> {
+                            cur.name = a.getValue("name") ?: ""
+                            cur.id = a.getValue("id")?.toIntOrNull() ?: -1
+                        }
+                        uri == NS_P14 && ln == "trim" -> {
+                            cur.trimStart = a.getValue("st")?.toDoubleOrNull()?.toInt() ?: 0
+                            cur.trimEnd = a.getValue("end")?.toDoubleOrNull()?.toInt() ?: 0
+                        }
                         ln == "xfrm" && !cur.hasOff -> cur.rot = (a.getValue("rot")?.toFloatOrNull() ?: 0f) / 60000f
                         uri == NS_A && ln == "off" && !cur.hasOff -> {
                             cur.x = a.getValue("x")?.toLongOrNull() ?: 0L
@@ -312,6 +358,31 @@ object PptxMeta {
                             paraOpen = true
                         }
                         uri == NS_A && ln == "t" && inShape > 0 -> inText = true
+                        uri == NS_P && ln == "cTn" -> {
+                            tnDepth++
+                            if (a.getValue("nodeType") == "mainSeq") mainSeqDepth = tnDepth
+                            else if (mainSeqDepth > 0 && tnDepth == mainSeqDepth + 1) {
+                                group++
+                                groupAuto.add(false)
+                            }
+                            if (inMediaNode > 0 && a.getValue("repeatCount") == "indefinite") nodeLoop = true
+                        }
+                        uri == NS_P && ln == "cond" && a.getValue("evt") == "onBegin" && group >= 0 && tnDepth == mainSeqDepth + 1 ->
+                            groupAuto[group] = true
+                        uri == NS_P && ln == "cmd" -> inCmdPlay = a.getValue("cmd")?.startsWith("play") == true
+                        uri == NS_P && ln == "cMediaNode" -> {
+                            inMediaNode++
+                            nodeVol = (a.getValue("vol")?.toFloatOrNull() ?: 50000f) / 100000f
+                            nodeMute = a.getValue("mute") == "1"
+                            nodeLoop = false
+                        }
+                        uri == NS_P && ln == "spTgt" -> {
+                            val spid = a.getValue("spid")?.toIntOrNull()
+                            if (spid != null) {
+                                if (inCmdPlay && (played[spid] ?: Int.MAX_VALUE) > group) played[spid] = group
+                                if (inMediaNode > 0) nodeOpts[spid] = floatArrayOf(nodeVol, if (nodeMute) 1f else 0f, if (nodeLoop) 1f else 0f)
+                            }
+                        }
                         uri == NS_P && ln == "transition" -> {
                             inTrans++
                             transSeen = false
@@ -351,6 +422,12 @@ object PptxMeta {
                         uri == NS_MC && ln == "Choice" -> inChoice--
                         uri == NS_MC && ln == "Fallback" -> inFallback--
                         uri == NS_P && ln == "transition" -> inTrans--
+                        uri == NS_P && ln == "cTn" -> {
+                            tnDepth--
+                            if (tnDepth < mainSeqDepth) mainSeqDepth = -1
+                        }
+                        uri == NS_P && ln == "cmd" -> inCmdPlay = false
+                        uri == NS_P && ln == "cMediaNode" -> inMediaNode--
                         uri == NS_P && ln == "sp" -> {
                             inShape--
                             if (shapeIsTitle && !firstTitleDone && text.isNotBlank()) {
@@ -366,6 +443,7 @@ object PptxMeta {
 
                 override fun endDocument() {
                     r.title = titleText.toString().replace(Regex("\\s+"), " ").trim()
+                    autoFirst = groupAuto.firstOrNull() == true
                 }
             })
         } catch (_: Exception) {
@@ -376,6 +454,20 @@ object PptxMeta {
         // what PowerPoint itself chose for older readers.
         r.transition = plain ?: choice?.takeIf { it.kind == SlideTransition.Kind.MORPH || !it.approximated } ?: fallback ?: choice
         r.advanceAfterMs = plainAdv ?: fallbackAdv ?: choiceAdv
+        for (sh in r.shapes) {
+            if ((sh.kind != ShapeKind.VIDEO && sh.kind != ShapeKind.AUDIO) || sh.id < 0) continue
+            val grp = played[sh.id]
+            val opts = nodeOpts[sh.id]
+            if (grp == null && opts == null && sh.trim0 == 0 && sh.trim1 == 0) continue
+            sh.cue = MediaCue(
+                auto = grp == 0 && autoFirst,
+                loop = opts != null && opts[2] > 0f,
+                muted = opts != null && opts[1] > 0f,
+                volume = opts?.get(0) ?: 0.5f,
+                trimStartMs = sh.trim0,
+                trimEndMs = sh.trim1,
+            )
+        }
         return r
     }
 
@@ -400,8 +492,8 @@ object PptxMeta {
         }
         return ShapeBox(
             cur.name, kind, cur.x.toFloat() / sldW, cur.y.toFloat() / sldH,
-            cur.cx.toFloat() / sldW, cur.cy.toFloat() / sldH, cur.rot, key, media,
-        )
+            cur.cx.toFloat() / sldW, cur.cy.toFloat() / sldH, cur.rot, key, media, cur.id,
+        ).also { it.trim0 = cur.trimStart; it.trim1 = cur.trimEnd }
     }
 
     private fun buildTransition(uri: String?, name: String, a: Attributes, spd: String, dur: Int): SlideTransition {

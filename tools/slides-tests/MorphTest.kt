@@ -11,7 +11,7 @@ fun near(a: Float, b: Float, e: Float = 0.002f) = abs(a - b) <= e
 
 fun main(args: Array<String>) {
     val m = PptxMeta.read(File(args[0]))
-    check("3 slides read", m != null && m.size == 3, "${m?.size}")
+    check("5 slides read", m != null && m.size == 5, "${m?.size}")
     m ?: return
     val s1 = m[0].shapes; val s2 = m[1].shapes; val s3 = m[2].shapes
     check("slide 1 has 4 positioned objects", s1.size == 4, s1.joinToString { it.name })
@@ -34,5 +34,11 @@ fun main(args: Array<String>) {
     check("embedded movie found with its zip path", v != null && v.media != null && v.media!!.startsWith("ppt/media/") && v.media!!.endsWith(".mp4"), "${v?.media}")
     check("movie box is on the slide", v != null && near(v.x, 0.2f) && near(v.w, 0.4f), "${v?.x} ${v?.w}")
     check("videos are never morphed", MorphPlanner.plan(s3, s3).isEmpty())
+    val a = m[3].shapes.firstOrNull { it.kind == ShapeKind.VIDEO }?.cue
+    check("automatic video: plays by itself, looped, volume 0.3, not muted", a != null && a.auto && a.loop && !a.muted && near(a.volume, 0.3f), "${a?.auto} ${a?.loop} ${a?.volume}")
+    check("automatic video: trimmed 1500 ms at the start, 2000 at the end", a != null && a.trimStartMs == 1500 && a.trimEndMs == 2000, "${a?.trimStartMs} ${a?.trimEndMs}")
+    val c = m[4].shapes.firstOrNull { it.kind == ShapeKind.VIDEO }?.cue
+    check("click video: not automatic, not looped, full volume, not trimmed", c != null && !c.auto && !c.loop && near(c.volume, 1f) && c.trimStartMs == 0 && c.trimEndMs == 0, "${c?.auto} ${c?.loop} ${c?.volume}")
+    check("a video that only has a media node (python-pptx default) is not automatic, volume 0.8", s3.firstOrNull { it.kind == ShapeKind.VIDEO }?.cue.let { it != null && !it.auto && !it.loop && near(it.volume, 0.8f) })
     println(if (fails == 0) "ALL PASS" else "$fails FAILED"); if (fails > 0) System.exit(1)
 }

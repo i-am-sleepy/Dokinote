@@ -91,6 +91,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         ty = 0f
         dragX = 0f
         refocus()
+        if (w > 0 && h > 0) startAutoMedia() // turning the phone stopped the clip: a show starts it again
     }
 
     // ------------------------------------------------------------------ navigation
@@ -148,6 +149,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         refocus()
         val backward = backwardNav
         backwardNav = false
+        startAutoMedia()
         requestAnim(backward)
         ui.onIndexChanged(index)
         contentDescription = ui.describe(index)
@@ -552,6 +554,16 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     private val mediaInk = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val mediaPath = android.graphics.Path()
 
+    /** In a slide show, starts the video or audio the file says plays by itself when its slide appears. */
+    private fun startAutoMedia() {
+        if (!ui.slideshow) return
+        val clips = ui.mediaShapes(index)
+        if (clips.none { it.cue?.auto == true }) return
+        val f = fit()
+        val d = floatArrayOf(f[0], f[1], f[2], f[3])
+        ui.media.autoplay(clips) { shapeRect(it, d) }
+    }
+
     private fun shapeRect(s: ShapeBox, d: FloatArray) =
         RectF(d[0] + s.x * d[2], d[1] + s.y * d[3], d[0] + (s.x + s.w) * d[2], d[1] + (s.y + s.h) * d[3])
 
@@ -563,6 +575,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         for (c in clips) {
             val active = media.active === c
             if (active && media.videoShown) continue
+            if (ui.slideshow && c.cue?.auto == true) continue // it starts by itself, as in PowerPoint: no button
             val r = shapeRect(c, d)
             val rad = (minOf(r.width(), r.height()) * 0.28f).coerceIn(16f * density, 34f * density)
             val cx = r.centerX()
@@ -620,6 +633,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     fun slideshowChanged() {
         clearAnim()
         requestAnim(false)
+        if (width > 0) startAutoMedia()
         invalidate()
     }
 

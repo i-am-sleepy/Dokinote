@@ -15,6 +15,8 @@ import java.util.zip.ZipFile
  * Plays the video and audio clips embedded in a presentation. A clip is copied out of the file into the cache when it
  * is first played (the platform players need a real file), a video is shown in a player laid over the slide's picture
  * of it, audio plays without a picture. Tap again to pause or resume; changing slide, zooming or leaving stops it.
+ * The file's own instructions ([MediaCue]) are followed: volume or mute, loop, trimmed start and end; in a slide show a
+ * clip that is set to start by itself is started by [autoplay] when its slide appears.
  */
 class SlideMedia(
     private val activity: Activity,
@@ -38,6 +40,15 @@ class SlideMedia(
     private var video: VideoView? = null
     private var audio: MediaPlayer? = null
     private var generation = 0
+
+    /** Starts the first clip of the slide that the file says plays by itself (a video before audio). */
+    fun autoplay(clips: List<ShapeBox>, rectOf: (ShapeBox) -> RectF) {
+        val pick = clips.firstOrNull { it.cue?.auto == true && it.kind == ShapeKind.VIDEO }
+            ?: clips.firstOrNull { it.cue?.auto == true }
+            ?: return
+        if (active != null) return
+        start(pick, rectOf(pick))
+    }
 
     /** Starts [shape], or pauses / resumes it when it is the one playing. [rect] is where it is on screen. */
     fun toggle(shape: ShapeBox, rect: RectF) {
@@ -108,17 +119,24 @@ class SlideMedia(
 
     private fun play(shape: ShapeBox, rect: RectF, f: File) {
         preparing = false
+        val cue = shape.cue
+        val vol = if (cue == null) 1f else if (cue.muted) 0f else cue.volume.coerceIn(0f, 1f)
+        val trimmed = cue != null && (cue.trimStartMs > 0 || cue.trimEndMs > 0)
+        val startAt = cue?.trimStartMs ?: 0
         try {
             if (shape.kind == ShapeKind.VIDEO) {
                 val v = VideoView(activity)
                 v.setVideoPath(f.path)
                 v.setOnPreparedListener {
-                    it.isLooping = false
+                    it.isLooping = cue?.loop == true && !trimmed
+                    if (cue != null) it.setVolume(vol, vol)
+                    if (startAt > 0) v.seekTo(startAt)
                     v.start()
                     playing = true
+                    watchEnd(shape)
                     onChange()
                 }
-                v.setOnCompletionListener { stop() }
+                v.setOnCompletionListener { again(shape) }
                 v.setOnErrorListener { _, _, _ ->
                     stop()
                     message("This video format cannot be played here.")
@@ -134,11 +152,15 @@ class SlideMedia(
                 val a = MediaPlayer()
                 a.setDataSource(f.path)
                 a.setOnPreparedListener {
+                    it.isLooping = cue?.loop == true && !trimmed
+                    if (cue != null) it.setVolume(vol, vol)
+                    if (startAt > 0) it.seekTo(startAt)
                     it.start()
                     playing = true
+                    watchEnd(shape)
                     onChange()
                 }
-                a.setOnCompletionListener { stop() }
+                a.setOnCompletionListener { again(shape) }
                 a.setOnErrorListener { _, _, _ ->
                     stop()
                     message("This audio format cannot be played here.")
@@ -154,7 +176,48 @@ class SlideMedia(
         onChange()
     }
 
+    /** The clip reached its end: start over if it loops, otherwise stop. */
+    private fun again(shape: ShapeBox) {
+        val cue = shape.cue
+        if (active !== shape || cue == null || !cue.loop) {
+            stop()
+            return
+        }
+        seekTo(cue.trimStartMs)
+        runCatching { video?.start() ?: audio?.start() }
+    }
+
+    private fun seekTo(ms: Int) {
+        runCatching { video?.seekTo(ms) ?: audio?.seekTo(ms) }
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val shape = active ?: return
+            val cue = shape.cue ?: return
+            val v = video
+            val a = audio
+            val (pos, dur) = try {
+                if (v != null) v.currentPosition to v.duration else if (a != null) a.currentPosition to a.duration else return
+            } catch (_: IllegalStateException) {
+                return
+            }
+            if (dur > 0 && pos >= dur - cue.trimEndMs) {
+                again(shape)
+                if (active !== shape) return
+            }
+            main.postDelayed(this, 100)
+        }
+    }
+
+    /** Looks out for the trimmed end of the clip (the player itself only knows the end of the file). */
+    private fun watchEnd(shape: ShapeBox) {
+        main.removeCallbacks(ticker)
+        if ((shape.cue?.trimEndMs ?: 0) > 0) main.postDelayed(ticker, 100)
+    }
+
     fun stop() {
+        main.removeCallbacks(ticker)
         generation++
         active = null
         playing = false
