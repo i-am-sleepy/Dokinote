@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -51,7 +52,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     private var hasNext = false
     private var hasPrev = false
 
-    private class Playing(val from: Int, val to: Int, val tr: SlideTransition, val scene: MorphScene? = null) {
+    private class Playing(val from: Int, val to: Int, val tr: SlideTransition, val scene: MorphScene? = null, val toPic: Bitmap? = null) {
         var t = 0f
     }
 
@@ -151,6 +152,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         backwardNav = false
         startAutoMedia()
         requestAnim(backward)
+        prefetchNext()
         ui.onIndexChanged(index)
         contentDescription = ui.describe(index)
         scheduleAuto()
@@ -160,9 +162,11 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     private fun playTransition(target: Int, trIn: SlideTransition) {
         var tr = trIn
         var scene: MorphScene? = null
+        // A slide with animations comes in as it looks before its first click, from the layers fetched in advance.
+        val entry = entryPicture(target)
         if (tr.kind == SlideTransition.Kind.MORPH) {
             val f = ui.renderer.full(index)?.bmp
-            val t2 = ui.renderer.full(target)?.bmp
+            val t2 = entry ?: ui.renderer.full(target)?.bmp
             if (f != null && t2 != null) {
                 val pairs = MorphPlanner.plan(ui.slideMeta(index)?.shapes.orEmpty(), ui.slideMeta(target)?.shapes.orEmpty())
                 scene = MorphScene.build(f, t2, pairs)
@@ -172,7 +176,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
                 tr = SlideTransition(SlideTransition.Kind.FADE, durationMs = tr.durationMs.coerceAtMost(1000), name = tr.name, approximated = true)
             }
         }
-        val p = Playing(index, target, tr, scene)
+        val p = Playing(index, target, tr, scene, entry)
         playing = p
         val a = ValueAnimator.ofFloat(0f, 1f)
         a.duration = tr.durationMs.toLong()
@@ -503,7 +507,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
                 rect.set(fit[0], fit[1], fit[0] + fit[2], fit[1] + fit[3])
                 SlideTransitions.draw(
                     canvas, p.tr, rect, ui.renderer.full(p.from)?.bmp ?: ui.renderer.thumb(p.from),
-                    ui.renderer.full(p.to)?.bmp ?: ui.renderer.thumb(p.to), p.t, paint,
+                    p.toPic?.takeIf { !it.isRecycled } ?: ui.renderer.full(p.to)?.bmp ?: ui.renderer.thumb(p.to), p.t, paint,
                 )
             }
             zoom > 1.001f -> drawZoomed(canvas)
@@ -623,6 +627,40 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         slideAnim = null
     }
 
+    /** The slide [i] before its first click, put together from layers fetched ahead; null when they are not there. */
+    private fun entryPicture(i: Int): Bitmap? {
+        if (!ui.slideshow) return null
+        val a = ui.preloaded(i) ?: return null
+        a.layers.entry?.let { return it }
+        val base = a.layers.base
+        val bmp = try {
+            Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            return null
+        }
+        val c = Canvas(bmp)
+        val r = RectF(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat())
+        animPaint.alpha = 255
+        c.drawBitmap(base, null, r, animPaint)
+        val state = a.player.stateAt(-1, 0.0)
+        for ((hash, layer) in a.layers.animated) {
+            val p = state[hash] ?: continue
+            if (p.visible == false) continue
+            drawLayer(c, r, layer, p)
+        }
+        a.layers.entry = bmp
+        return bmp
+    }
+
+    /** In a show, quietly fetches the layers of the slide that comes next, if it has animations. */
+    private fun prefetchNext() {
+        if (!ui.slideshow || width <= 0) return
+        val n = neighbor(1)
+        if (n == index || !ui.animationAvailable(n)) return
+        val px = SlideGeometry.mainPixels(fit()[2], ui.renderer.aspect, 1.0f, 1_800_000)
+        ui.prefetchAnimation(n, px[0], px[1])
+    }
+
     private fun requestAnim(atEnd: Boolean) {
         if (!wantsAnim(index) || width <= 0) return
         val px = SlideGeometry.mainPixels(fit()[2], ui.renderer.aspect, 1.0f, 1_800_000)
@@ -633,6 +671,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     fun slideshowChanged() {
         clearAnim()
         requestAnim(false)
+        if (ui.slideshow) prefetchNext() else if (playing == null) ui.dropPrefetch()
         if (width > 0) startAutoMedia()
         invalidate()
     }

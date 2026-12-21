@@ -19,7 +19,12 @@ class AnimLayer(val box: Box, val drawBox: Box, val bitmap: Bitmap, val initVisi
  * bottom to top: each animated object on its own, and the still objects lying above one (keys "still0", "still1" ...).
  */
 class LayerSet(val index: Int, val base: Bitmap, val animated: LinkedHashMap<String, AnimLayer>) {
+    /** The slide as it looks before its first click, composed on demand for the transition into it. */
+    var entry: Bitmap? = null
+
     fun recycle() {
+        entry?.recycle()
+        entry = null
         base.recycle()
         for (l in animated.values) l.bitmap.recycle()
     }
@@ -49,20 +54,33 @@ class SlideLayerLoader(
         var base: Bitmap? = null
         var above: Bitmap? = null // still objects painted since the last animated one, not yet put in [animated]
         var stills = 0
+        var hash = ""
         val animated = LinkedHashMap<String, AnimLayer>()
     }
 
     private var job: Job? = null
 
+    // The renderer holds only one waiting exclusive task, so requests are queued here and handed over one at a time.
+    private val queue = ArrayDeque<Job>()
+    private var requested = false
+
     fun load(index: Int, hash: String, w: Int, h: Int, done: (LayerSet?) -> Unit) {
-        val j = Job(index, w, h, done)
+        queue.addLast(Job(index, w, h, done).also { it.hash = hash })
+        kick()
+    }
+
+    private fun kick() {
+        if (job != null || requested) return
+        val j = queue.removeFirstOrNull() ?: return
+        requested = true
         renderer.runExclusive {
+            requested = false
             job = j
             client.sendExtra(EngineB.SS_BEGIN) {
-                it.putString("hash", hash)
-                it.putInt("slide", index)
-                it.putInt("w", w)
-                it.putInt("h", h)
+                it.putString("hash", j.hash)
+                it.putInt("slide", j.index)
+                it.putInt("w", j.w)
+                it.putInt("h", j.h)
                 it.putBoolean("background", true)
                 it.putBoolean("master", true)
             }
@@ -110,6 +128,7 @@ class SlideLayerLoader(
             for (l in j.animated.values) l.bitmap.recycle()
         }
         j.done(result)
+        kick()
     }
 
     private fun takeLayer(j: Job, json: String) {
