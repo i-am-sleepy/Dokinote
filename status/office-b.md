@@ -67,3 +67,10 @@ Fixed: `anim/LayerMessage.kt` parses the message (test: `tools/slides-tests/Laye
 Fly-in animations now move. Removed the temporary recorder (`anim/AnimTrace.kt`, the "Copy log" button and all hooks); the wipe and auto-advance fixes stay. Still unseen on a phone: wipes, auto-advance during a running step, still objects stacked above animated ones.
 Next (user asked: make transitions, videos etc. show natively): see the roadmap in `docs/tracks/OFFICE_B_HANDOFF.md`.
 
+
+## 2026-12-21: transitions, media, preloading (CI builds only; none seen on a phone yet)
+- Transitions: PowerPoint's other effects are drawn instead of a fade (`slides/TransitionGeometry.kt` + `SlideTransitions.kt`, parsed in `PptxMeta.effect`). 2010+ effects win over their fade fallback when we can draw them; pan = push, reveal = pull, shred = vertical random bars. Tests: `TransitionGeometryTest.kt` (areas, faces, contact sheet), `PptxMetaTest.kt` (14-slide deck).
+- Media: `PptxMeta` reads `MediaCue` from the timeline; `SlideMedia` follows loop/volume/trim; `SlideView.startAutoMedia` starts automatic clips in a show (slide appears, show starts, phone turned). Test: `MorphTest.kt` + `gen2.py` slides 4 and 5.
+- Preloading: `SlideLayerLoader` queues (fixes a latent bug: a second request could replace a waiting first one); `SlideUi.prefetchAnimation/preloaded/dropPrefetch`; `SlideView.entryPicture/prefetchNext`.
+- To check on the phone: each new transition (esp. flip, doors, cube, wheel, dissolve) looks right and runs smoothly; a video set to "start automatically" starts by itself, loops/trims as in PowerPoint; entering an animated slide shows it before its first click with no blank moment; wipes and auto-advance (from 12-17).
+- Open: the user must still decide on merging Stage 2 into `track/office` (he said merge only once it works; fly-ins now work).
