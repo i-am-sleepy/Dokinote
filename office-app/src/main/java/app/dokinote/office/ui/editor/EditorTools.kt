@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -168,6 +169,7 @@ internal fun ParagraphTools(ui: EditorState, prefs: EditorPrefs, a: EditorAction
     RibbonButton("Align right", onClick = { a.uno(".uno:RightPara") }, selected = ui.align == 2, hint = hint) { Icon(Icons.FormatAlignRight, null) }
     RibbonButton("Justify", onClick = { a.uno(".uno:JustifyPara") }, selected = ui.align == 3, hint = hint) { Icon(Icons.FormatAlignJustify, null) }
     Box(Modifier.padding(vertical = 3.dp)) { RibbonDivider(24.dp, 1.dp) }
+    WindowButton(label = "Bullets, numbering and multilevel lists", hint = hint, icon = { Icon(Icons.FormatListBulleted, null) }) { close -> ListWindow(a, close) }
     RibbonButton("Decrease indent", onClick = { a.uno(".uno:DecrementIndent") }, hint = hint) { Icon(Icons.FormatIndentDecrease, null) }
     RibbonButton("Increase indent", onClick = { a.uno(".uno:IncrementIndent") }, hint = hint) { Icon(Icons.FormatIndentIncrease, null) }
     WindowButton(label = "Line spacing", hint = hint, icon = { Icon(Icons.FormatLineSpacing, null) }) { close ->
@@ -253,6 +255,54 @@ private fun ColorChooser(
             onPick = onPick,
             onCommit = onCommit,
             onFavorite = { prefs.toggleFavorite(it) },
+        )
+    }
+}
+
+
+private fun presetArg(name: String, n: Int) = "{\"$name\":{\"type\":\"short\",\"value\":\"$n\"}}"
+
+@Composable
+private fun ListChip(label: String, wide: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.then(if (wide) Modifier.width(132.dp) else Modifier.width(52.dp)).height(44.dp)
+            .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = if (wide) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleMedium, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ChipGrid(labels: List<String>, perRow: Int, wide: Boolean, onPick: (Int) -> Unit) {
+    labels.chunked(perRow).forEachIndexed { r, row ->
+        Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            row.forEachIndexed { c, label -> ListChip(label, wide) { onPick(r * perRow + c) } }
+        }
+    }
+}
+
+/**
+ * LibreOffice's own list library: seven bullet styles, seven numbering styles and seven multilevel styles, applied to the
+ * selected paragraphs (commands SetBullet / SetNumber / SetOutline, argument = the style number). The level of an item is
+ * the indent buttons. Each choice is written into the file's numbering definitions when saving.
+ */
+@Composable
+private fun ListWindow(a: EditorActions, close: () -> Unit) {
+    fun title(t: String) = @Composable { Text(t, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)) }
+    Column(Modifier.width(300.dp).padding(14.dp)) {
+        title("Bullets")()
+        ChipGrid(listOf("•", "●", "◆", "■", "➔", "➢", "✗"), 5, false) { i -> a.uno(".uno:SetBullet", presetArg("SetBullet", i + 1)); close() }
+        title("Numbering")()
+        ChipGrid(listOf("1)", "1.", "(1)", "I.", "A)", "a)", "(a)"), 5, false) { i -> a.uno(".uno:SetNumber", presetArg("SetNumber", i + 1)); close() }
+        title("Multilevel")()
+        ChipGrid(
+            listOf("I. A. 1. a.", "A. 1. a. 1.", "1. 1. 1. 1.", "1. 1.1. a) •", "A. I. a. i.", "1) a) 1) A)", "1  1.1  1.1.1"),
+            2, true,
+        ) { i -> a.uno(".uno:SetOutline", presetArg("SetOutline", i + 1)); close() }
+        Text(
+            "No list", style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { a.uno(".uno:RemoveBullets"); close() }.padding(vertical = 12.dp, horizontal = 8.dp),
         )
     }
 }

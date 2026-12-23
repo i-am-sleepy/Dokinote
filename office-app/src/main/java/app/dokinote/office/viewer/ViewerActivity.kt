@@ -409,8 +409,34 @@ class ViewerActivity : ComponentActivity(), EngineClient.Listener, EditorActions
         createDoc.launch("${base}_edited.docx")
     }
 
+    private var diagActive = false
+    private val diagLog = ArrayList<String>()
+
     override fun onCallback(signal: Int, payload: String) {
+        if (diagActive && signal !in setOf(0, 1, 2, 3, 4, 5, 8, 13)) diagLog.add("$signal: " + payload.take(90).replace('\n', ' '))
         if (signal == 8) onState(payload) else docView.onCallback(signal, payload)
+    }
+
+    /** Diagnostic for the list editor decision: does the engine send dialog descriptions (LibreOffice's own dialogs)? */
+    override fun probeDialogs() {
+        if (!ui.editing) {
+            showStatus("Start editing first (Edit), then try again.", false, 4000)
+            return
+        }
+        diagLog.clear()
+        diagActive = true
+        client.diag(true)
+        docView.uno(".uno:OutlineBullet")
+        showStatus("Asking LibreOffice for its Bullets and Numbering dialog ...", true)
+        main.postDelayed({
+            diagActive = false
+            client.diag(false)
+            showStatus(
+                "Dialog probe (.uno:OutlineBullet): " + (if (diagLog.isEmpty()) "no callbacks at all" else "${diagLog.size} callback(s)") +
+                    diagLog.take(8).joinToString("") { "\n$it" },
+                true,
+            )
+        }, 5000)
     }
 
     /** STATE_CHANGED from the engine: ".uno:Bold=true", ".uno:FontHeight=12" ... drives the ribbon buttons' selected look. */

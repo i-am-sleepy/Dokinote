@@ -210,7 +210,7 @@ private fun TopBar(ui: EditorState, prefs: EditorPrefs, appPrefs: Prefs, actions
             }
         }
     }
-    if (options) OptionsWindow(prefs, appPrefs) { options = false }
+    if (options) OptionsWindow(prefs, appPrefs, onProbe = { actions.probeDialogs() }) { options = false }
 }
 
 @Composable
@@ -241,7 +241,7 @@ private fun ReadingBar(ui: EditorState, prefs: EditorPrefs, appPrefs: Prefs, act
             BarAction(Icons.Tune, "Options") { options = true }
         }
     }
-    if (options) OptionsWindow(prefs, appPrefs) { options = false }
+    if (options) OptionsWindow(prefs, appPrefs, onProbe = { actions.probeDialogs() }) { options = false }
 }
 
 /** The floating horizontal ribbon: the tabs, then minimize and done. */

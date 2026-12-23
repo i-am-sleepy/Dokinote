@@ -71,6 +71,9 @@ interface EditorActions {
     fun paste()
     fun dismissStatus()
 
+    /** Diagnostic: asks LibreOffice for its Bullets and Numbering dialog and reports what it sends back. */
+    fun probeDialogs()
+
     /** The installed font families (name as spelled, file for a preview); empty until the font scan has run. */
     fun fontFamilies(): List<Pair<String, String>>
 }
