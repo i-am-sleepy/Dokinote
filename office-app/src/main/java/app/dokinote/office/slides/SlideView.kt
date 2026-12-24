@@ -60,6 +60,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
 
     // ------------------------------------------------------------------ animations in a slide show
     private var slideAnim: SlideAnim? = null
+    private var resumeStep: Int? = null
     private var backwardNav = false
     private val animPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val animRect = RectF()
@@ -92,6 +93,15 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         ty = 0f
         dragX = 0f
         refocus()
+        if (ui.slideshow && w > 0 && h > 0) {
+            // A show turns the phone sideways: the layers fetched for the old size would be stretched and soft, so fetch them
+            // again at the new size and carry on from the same step.
+            slideAnim?.let { if (it.index == index) resumeStep = it.step }
+            clearAnim()
+            ui.dropPrefetch()
+            requestAnim(false)
+            prefetchNext()
+        }
         if (w > 0 && h > 0) startAutoMedia() // turning the phone stopped the clip: a show starts it again
     }
 
@@ -652,13 +662,15 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         return bmp
     }
 
-    /** In a show, quietly fetches the layers of the slide that comes next, if it has animations. */
+    /** In a show, quietly fetches the layers of the slides on either side, so stepping to them does not wait. */
     private fun prefetchNext() {
         if (!ui.slideshow || width <= 0) return
-        val n = neighbor(1)
-        if (n == index || !ui.animationAvailable(n)) return
+        val next = neighbor(1)
+        val prev = neighbor(-1)
+        ui.keepPrefetch(index, next, prev)
         val px = SlideGeometry.mainPixels(fit()[2], ui.renderer.aspect, 1.0f, 1_800_000)
-        ui.prefetchAnimation(n, px[0], px[1])
+        if (next != index && ui.animationAvailable(next)) ui.prefetchAnimation(next, px[0], px[1])
+        if (prev != index && prev != next && ui.animationAvailable(prev)) ui.prefetchAnimation(prev, px[0], px[1])
     }
 
     private fun requestAnim(atEnd: Boolean) {
@@ -676,14 +688,22 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         invalidate()
     }
 
+    /** Layers are asked for at the picture width of the moment; an answer for another width is for a window size that is gone. */
+    private fun animWidth(): Int = SlideGeometry.mainPixels(fit()[2], ui.renderer.aspect, 1.0f, 1_800_000)[0]
+
     fun animReady(a: SlideAnim, atEnd: Boolean) {
-        if (a.index != index || !ui.slideshow) {
+        if (a.index != index || !ui.slideshow || (a.reqW != 0 && width > 0 && a.reqW != animWidth())) {
             a.layers.recycle()
             return
         }
         clearAnim()
         slideAnim = a
-        if (atEnd && a.player.stepCount > 0) {
+        val resume = resumeStep
+        resumeStep = null
+        if (resume != null && resume >= 0 && resume < a.player.stepCount) {
+            a.step = resume
+            a.t = FOREVER_T
+        } else if (atEnd && a.player.stepCount > 0) {
             a.step = a.player.stepCount - 1
             a.t = FOREVER_T
         } else if (a.player.firstStepIsAutomatic && a.player.stepCount > 0) {

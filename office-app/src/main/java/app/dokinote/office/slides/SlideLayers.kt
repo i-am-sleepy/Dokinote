@@ -31,7 +31,8 @@ class LayerSet(val index: Int, val base: Bitmap, val animated: LinkedHashMap<Str
 }
 
 /** A slide in a show with its animation timeline: [step] -1 = before the first click, [t] = seconds into the step. */
-class SlideAnim(val index: Int, val layers: LayerSet, val player: AnimPlayer) {
+/** [reqW] is the picture width the layers were asked for, so layers for an old window size can be told apart. */
+class SlideAnim(val index: Int, val layers: LayerSet, val player: AnimPlayer, val reqW: Int = 0) {
     var step = -1
     var t = 0.0
     var running = false

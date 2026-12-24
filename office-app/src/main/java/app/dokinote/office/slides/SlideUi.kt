@@ -205,27 +205,28 @@ class SlideUi private constructor(
     /** True when the engine says this slide has animations and they can be played. */
     fun animationAvailable(i: Int): Boolean = lo?.slides?.getOrNull(i)?.hasAnimations == true && i !in animFailedSlides
 
-    /** Layers fetched ahead of time for the slide that comes next in a show, so stepping into it does not wait. */
+    /** Layers fetched ahead of time for a slide next to the current one, so stepping into it does not wait. */
     private class Pre(val index: Int, val w: Int, val h: Int) {
         var anim: SlideAnim? = null
         var done = false
         var waiter: ((SlideAnim?) -> Unit)? = null
     }
 
-    private var pre: Pre? = null
+    private val pres = ArrayList<Pre>(3)
 
     /** Starts fetching the layers of slide [i] quietly in the background (see [prepareAnimation], [preloaded]). */
     fun prefetchAnimation(i: Int, w: Int, h: Int) {
         val s = lo?.slides?.getOrNull(i) ?: return
         val json = s.raw.optJSONObject("animations")?.toString()
         if (!s.hasAnimations || json == null || i in animFailedSlides) return
-        val cur = pre
-        if (cur != null && cur.index == i && cur.w == w && cur.h == h) return
-        dropPrefetch()
+        pres.firstOrNull { it.index == i }?.let { old ->
+            if (old.w == w && old.h == h) return
+            drop(old)
+        }
         val p = Pre(i, w, h)
-        pre = p
+        pres.add(p)
         layers.load(i, s.hash, w, h) { set ->
-            if (released || pre !== p) {
+            if (released || p !in pres) {
                 set?.recycle()
                 return@load
             }
@@ -233,48 +234,56 @@ class SlideUi private constructor(
             if (set == null || tree == null) {
                 set?.recycle()
                 p.done = true
-                pre = null
+                pres.remove(p)
                 p.waiter?.invoke(null)
                 return@load
             }
             val player = app.dokinote.office.slides.anim.AnimPlayer(
                 tree, set.animated.mapValues { it.value.box }, set.animated.mapValues { it.value.initVisible },
             )
-            val a = SlideAnim(i, set, player)
+            val a = SlideAnim(i, set, player, w)
             p.anim = a
             p.done = true
             val w2 = p.waiter
             if (w2 != null) {
-                pre = null
+                pres.remove(p)
                 w2(a)
             }
         }
     }
 
     /** The layers already fetched for slide [i] (not handed over yet), if any. */
-    fun preloaded(i: Int): SlideAnim? = pre?.takeIf { it.index == i }?.anim
+    fun preloaded(i: Int): SlideAnim? = pres.firstOrNull { it.index == i }?.anim
+
+    /** Throws away every prefetched slide that is not one of [keep] (a slide someone is waiting for is always kept). */
+    fun keepPrefetch(vararg keep: Int) {
+        for (p in pres.toList()) if (p.index !in keep && p.waiter == null) drop(p)
+    }
 
     fun dropPrefetch() {
-        pre?.anim?.layers?.recycle()
-        pre = null
+        for (p in pres.toList()) drop(p)
+    }
+
+    private fun drop(p: Pre) {
+        p.anim?.layers?.recycle()
+        pres.remove(p)
     }
 
     /** Fetches the slide's layers and timeline; [SlideView.animReady] / [SlideView.animFailed] answers. */
     fun prepareAnimation(i: Int, atEnd: Boolean, w: Int, h: Int) {
-        val p = pre
-        if (p != null && p.index == i && p.w == w && p.h == h && !atEnd) {
+        val p = pres.firstOrNull { it.index == i && it.w == w && it.h == h }
+        if (p != null) {
             val a = p.anim
             if (a != null) {
-                pre = null
-                slideViewRef.animReady(a, false)
+                pres.remove(p)
+                slideViewRef.animReady(a, atEnd)
                 return
             }
             if (!p.done) {
-                p.waiter = { got -> if (got != null) slideViewRef.animReady(got, false) else loadAnimation(i, atEnd, w, h) }
+                p.waiter = { got -> if (got != null) slideViewRef.animReady(got, atEnd) else loadAnimation(i, atEnd, w, h) }
                 return
             }
         }
-        if (p != null && p.index != i) dropPrefetch()
         loadAnimation(i, atEnd, w, h)
     }
 
@@ -298,7 +307,7 @@ class SlideUi private constructor(
             val player = app.dokinote.office.slides.anim.AnimPlayer(
                 tree, set.animated.mapValues { it.value.box }, set.animated.mapValues { it.value.initVisible },
             )
-            slideViewRef.animReady(SlideAnim(i, set, player), atEnd)
+            slideViewRef.animReady(SlideAnim(i, set, player, w), atEnd)
         }
     }
 

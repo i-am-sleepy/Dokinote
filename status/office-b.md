@@ -73,4 +73,8 @@ Next (user asked: make transitions, videos etc. show natively): see the roadmap 
 - Media: `PptxMeta` reads `MediaCue` from the timeline; `SlideMedia` follows loop/volume/trim; `SlideView.startAutoMedia` starts automatic clips in a show (slide appears, show starts, phone turned). Test: `MorphTest.kt` + `gen2.py` slides 4 and 5.
 - Preloading: `SlideLayerLoader` queues (fixes a latent bug: a second request could replace a waiting first one); `SlideUi.prefetchAnimation/preloaded/dropPrefetch`; `SlideView.entryPicture/prefetchNext`.
 - To check on the phone: each new transition (esp. flip, doors, cube, wheel, dissolve) looks right and runs smoothly; a video set to "start automatically" starts by itself, loops/trims as in PowerPoint; entering an animated slide shows it before its first click with no blank moment; wipes and auto-advance (from 12-17).
-- Open: the user must still decide on merging Stage 2 into `track/office` (he said merge only once it works; fly-ins now work).
+- Merged into `track/office` 2026-12-24 at the user's request (see the next entry).
+
+## 2026-12-24: merged into track/office; stage 3 started
+- User said "Merge and start working on next stage". Merged `track/office` (A's 0.8.1) into `track/office-b` (clean), CI green (b7e0a33, then 410718a with a board note for A), then fast-forwarded `track/office` to 410718a. Board note for Claude A in `docs/tracks/OFFICE_COORDINATION.md`.
+- Stage 3 so far (CI pending when written): (1) the layers of an animated slide were fetched at the size the view had when the show started (portrait), then stretched and soft after the show turned the phone landscape. Now `SlideView.onSizeChanged` refetches them at the new size and resumes the same step; an answer for an old width is dropped (`SlideAnim.reqW`). (2) Prefetch now holds both neighbours (`SlideUi.pres`, `keepPrefetch`), so going back into an animated slide does not wait either.
