@@ -1,0 +1,143 @@
+run: 51826987110  branch: track/office-b  sha: c5f7d7e8837b7450bd024b6d35e815f4a86d6348  status: success
+-----
+fetch: https://f-droid.org/repo/org.documentfoundation.libreoffice_135.apk
+  % Total    % Received % Xferd  Average Speed  Time    Time    Time   Current
+                                 Dload  Upload  Total   Spent   Left   Speed
+  0      0   0      0   0      0      0      0                              0  0 83.47M   0 207.6k   0      0 196.3k      0   07:15   00:01   07:14 196.4k 14 83.47M  14 11.98M   0      0  5.82M      0   00:14   00:02   00:12  5.82M 36 83.47M  36 30.43M   0      0  9.93M      0   00:08   00:03   00:05  9.93M 60 83.47M  60 50.29M   0      0 12.30M      0   00:06   00:04   00:02 12.30M 84 83.47M  84 70.24M   0      0 13.76M      0   00:06   00:05   00:01 13.76M100 83.47M 100 83.47M   0      0 14.41M      0   00:05   00:05         13.76M100 83.47M 100 83.47M   0      0 14.41M      0   00:05   00:05         13.76M100 83.47M 100 83.47M   0      0 14.41M      0   00:05   00:05         13.76M
+ok: org.documentfoundation.libreoffice_135.apk verified
+unpacked: 14 libs, 87 asset files
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.14.3/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :office-app
+Checking the license for package NDK (Side by side) 27.0.12077973 in /usr/local/lib/android/sdk/licenses
+License for package NDK (Side by side) 27.0.12077973 accepted.
+Preparing "Install NDK (Side by side) 27.0.12077973 v.27.0.12077973".
+"Install NDK (Side by side) 27.0.12077973 v.27.0.12077973" ready.
+Installing NDK (Side by side) 27.0.12077973 in /usr/local/lib/android/sdk/ndk/27.0.12077973
+"Install NDK (Side by side) 27.0.12077973 v.27.0.12077973" complete.
+"Install NDK (Side by side) 27.0.12077973 v.27.0.12077973" finished.
+
+> Task :office-app:preBuild UP-TO-DATE
+> Task :pdf-app:preBuild UP-TO-DATE
+> Task :pdf-app:preDebugBuild UP-TO-DATE
+> Task :office-app:preDebugBuild UP-TO-DATE
+> Task :pdf-app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :pdf-app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :pdf-app:checkDebugAarMetadata
+> Task :pdf-app:processDebugNavigationResources FROM-CACHE
+> Task :pdf-app:compileDebugNavigationResources FROM-CACHE
+> Task :pdf-app:generateDebugResValues FROM-CACHE
+> Task :pdf-app:mapDebugSourceSetPaths
+> Task :pdf-app:generateDebugResources FROM-CACHE
+> Task :pdf-app:mergeDebugResources FROM-CACHE
+> Task :pdf-app:packageDebugResources FROM-CACHE
+> Task :pdf-app:parseDebugLocalResources FROM-CACHE
+> Task :pdf-app:createDebugCompatibleScreenManifests
+> Task :pdf-app:extractDeepLinksDebug FROM-CACHE
+> Task :pdf-app:processDebugMainManifest FROM-CACHE
+> Task :pdf-app:processDebugManifest FROM-CACHE
+> Task :pdf-app:processDebugManifestForPackage FROM-CACHE
+> Task :pdf-app:processDebugResources FROM-CACHE
+> Task :pdf-app:compileDebugKotlin FROM-CACHE
+> Task :pdf-app:javaPreCompileDebug FROM-CACHE
+> Task :pdf-app:compileDebugJavaWithJavac NO-SOURCE
+> Task :pdf-app:mergeDebugShaders
+> Task :pdf-app:compileDebugShaders NO-SOURCE
+> Task :pdf-app:generateDebugAssets UP-TO-DATE
+> Task :pdf-app:mergeDebugAssets
+> Task :pdf-app:compressDebugAssets FROM-CACHE
+> Task :pdf-app:desugarDebugFileDependencies FROM-CACHE
+> Task :pdf-app:dexBuilderDebug FROM-CACHE
+> Task :pdf-app:mergeDebugGlobalSynthetics FROM-CACHE
+> Task :pdf-app:processDebugJavaRes
+> Task :pdf-app:mergeDebugJniLibFolders
+> Task :pdf-app:checkDebugDuplicateClasses
+> Task :pdf-app:mergeDebugNativeLibs
+> Task :pdf-app:mergeExtDexDebug FROM-CACHE
+> Task :pdf-app:mergeLibDexDebug FROM-CACHE
+> Task :pdf-app:mergeProjectDexDebug FROM-CACHE
+> Task :pdf-app:validateSigningDebug
+> Task :pdf-app:writeDebugAppMetadata
+> Task :pdf-app:writeDebugSigningConfigVersions
+> Task :pdf-app:mergeDebugJavaResource
+> Task :pdf-app:stripDebugDebugSymbols
+
+> Task :office-app:configureCMakeDebug[arm64-v8a]
+Checking the license for package CMake 3.22.1 in /usr/local/lib/android/sdk/licenses
+License for package CMake 3.22.1 accepted.
+Preparing "Install CMake 3.22.1 v.3.22.1".
+"Install CMake 3.22.1 v.3.22.1" ready.
+Installing CMake 3.22.1 in /usr/local/lib/android/sdk/cmake/3.22.1
+"Install CMake 3.22.1 v.3.22.1" complete.
+"Install CMake 3.22.1 v.3.22.1" finished.
+
+> Task :pdf-app:packageDebug
+> Task :pdf-app:createDebugApkListingFileRedirect
+> Task :pdf-app:assembleDebug
+> Task :office-app:buildCMakeDebug[arm64-v8a]
+> Task :office-app:mergeDebugJniLibFolders
+> Task :office-app:desugarDebugFileDependencies
+> Task :office-app:mergeDebugArtProfile
+> Task :office-app:buildKotlinToolingMetadata
+> Task :office-app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :office-app:checkDebugAarMetadata
+> Task :office-app:processDebugNavigationResources
+> Task :office-app:compileDebugNavigationResources FROM-CACHE
+> Task :office-app:generateDebugResValues FROM-CACHE
+> Task :office-app:mapDebugSourceSetPaths
+> Task :office-app:generateDebugResources
+> Task :office-app:mergeDebugNativeLibs
+> Task :office-app:packageDebugResources
+> Task :office-app:createDebugCompatibleScreenManifests
+> Task :office-app:extractDeepLinksDebug FROM-CACHE
+> Task :office-app:parseDebugLocalResources
+
+> Task :office-app:processDebugMainManifest
+/home/runner/work/Dokinote/Dokinote/office-app/src/main/AndroidManifest.xml:10:9-41 Warning:
+	android:extractNativeLibs should not be specified in this source AndroidManifest.xml file. See https://d.android.com/guide/topics/manifest/application-element#extractNativeLibs for more information.
+The AGP Upgrade Assistant can remove the attribute from the AndroidManifest.xml file and update the build file accordingly. See https://d.android.com/studio/build/agp-upgrade-assistant for more information.
+
+> Task :office-app:mergeDebugResources
+> Task :office-app:processDebugManifest
+> Task :office-app:javaPreCompileDebug FROM-CACHE
+> Task :office-app:stripDebugDebugSymbols
+> Task :office-app:processDebugManifestForPackage
+> Task :office-app:extractDebugNativeSymbolTables
+> Task :office-app:checkDebugDuplicateClasses
+> Task :office-app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :office-app:mergeDebugStartupProfile
+> Task :office-app:processDebugResources
+> Task :office-app:mergeDebugShaders
+> Task :office-app:compileDebugShaders NO-SOURCE
+> Task :office-app:generateDebugAssets UP-TO-DATE
+> Task :office-app:mergeDebugAssets
+> Task :office-app:extractDebugVersionControlInfo
+> Task :office-app:extractProguardFiles
+> Task :office-app:optimizeDebugResources
+> Task :office-app:collectDebugDependencies
+> Task :office-app:compressDebugAssets
+> Task :office-app:sdkDebugDependencyData
+> Task :office-app:validateSigningDebug
+> Task :office-app:writeDebugAppMetadata
+> Task :office-app:writeDebugSigningConfigVersions
+> Task :office-app:mergeExtDexDebug
+> Task :office-app:compileDebugKotlin
+> Task :office-app:compileDebugJavaWithJavac
+> Task :office-app:dexBuilderDebug
+> Task :office-app:mergeDebugGlobalSynthetics
+> Task :office-app:generateDebugLintVitalReportModel
+> Task :office-app:mergeDexDebug
+> Task :office-app:processDebugJavaRes
+> Task :office-app:mergeDebugJavaResource
+> Task :office-app:compileDebugArtProfile
+> Task :office-app:lintVitalAnalyzeDebug
+> Task :office-app:lintVitalReportDebug
+> Task :office-app:lintVitalDebug
+> Task :office-app:packageDebug
+> Task :office-app:createDebugApkListingFileRedirect
+> Task :office-app:assembleDebug
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_2-1798222220569.json
+
+BUILD SUCCESSFUL in 2m 15s
+90 actionable tasks: 65 executed, 25 from cache
