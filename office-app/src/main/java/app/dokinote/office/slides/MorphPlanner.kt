@@ -8,9 +8,14 @@ import kotlin.math.min
 class MorphPair(val a: ShapeBox, val b: ShapeBox)
 
 /**
- * Chooses which objects a morph moves. Like PowerPoint, two objects are "the same" when they have the same name or the
- * same content (the same picture, the same text). Objects that do not change are left alone (the slides' own pictures
- * already show them), and so are rotated ones, which cannot be moved faithfully from a flat picture. Plain Kotlin, tested on a desktop.
+ * Chooses which objects a morph moves. Like PowerPoint, two objects are "the same" when they hold the same content (the
+ * same picture, the same text) or when both carry the same name that starts with "!!" (PowerPoint's way to force a
+ * match). A plain name is not enough: duplicated slides keep default names such as "Picture 4", so two unrelated pictures
+ * often share one and must not be turned into each other; only text objects of a similar shape that share a plain name
+ * are still matched (a title that moves and changes a word). Objects that do not change are left alone (the slides' own
+ * pictures already show them), and so are rotated ones, which cannot be moved faithfully from a flat picture. Pairs whose
+ * old place is covered by another pair's new place are dropped, because that place cannot be cleaned from the other
+ * slide. Plain Kotlin, tested on a desktop.
  */
 object MorphPlanner {
     private const val MAX_PAIRS = 8
@@ -24,10 +29,14 @@ object MorphPlanner {
             for (j in to.indices) {
                 val b = to[j]
                 if (!movable(b) || a.kind != b.kind) continue
-                var score = 0
-                if (a.name.isNotEmpty() && a.name == b.name) score += 4
-                if (a.key.isNotEmpty() && a.key == b.key) score += 3
-                if (score < 3) continue
+                val sameName = a.name.isNotEmpty() && a.name == b.name
+                var score = when {
+                    sameName && a.name.startsWith("!!") -> 6
+                    a.key.isNotEmpty() && a.key == b.key -> 3
+                    sameName && a.kind == ShapeKind.SHAPE && similarShape(a, b) -> 3
+                    else -> continue
+                }
+                if (sameName) score += 1
                 val ratio = (a.w * a.h) / max(1e-6f, b.w * b.h)
                 if (ratio in 0.25f..4f) score += 1
                 cands.add(Cand(i, j, score))
@@ -44,11 +53,25 @@ object MorphPlanner {
             val a = from[c.i]
             val b = to[c.j]
             if (!changes(a, b)) continue
+            // Where this pair's old object stands, another pair's new object arrives (or the reverse): that place cannot be cleaned.
+            if (out.any { overlap(a, it.b) || overlap(b, it.a) }) continue
             out.add(MorphPair(a, b))
             if (out.size >= MAX_PAIRS) break
         }
         return out
     }
+
+    /** Two text objects of about the same shape (aspect ratio within 1.4x, area within 4x). */
+    private fun similarShape(a: ShapeBox, b: ShapeBox): Boolean {
+        val ra = a.w / max(1e-6f, a.h)
+        val rb = b.w / max(1e-6f, b.h)
+        val aspect = if (ra > rb) ra / max(1e-6f, rb) else rb / max(1e-6f, ra)
+        val area = (a.w * a.h) / max(1e-6f, b.w * b.h)
+        return aspect <= 1.4f && area in 0.25f..4f
+    }
+
+    private fun overlap(a: ShapeBox, b: ShapeBox): Boolean =
+        min(a.x + a.w, b.x + b.w) - max(a.x, b.x) > 0.005f && min(a.y + a.h, b.y + b.h) - max(a.y, b.y) > 0.005f
 
     /** Whole-slide pictures (backgrounds), media, tiny objects and rotated objects are not moved as patches. */
     private fun movable(s: ShapeBox): Boolean {

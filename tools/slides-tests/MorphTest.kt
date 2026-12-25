@@ -1,5 +1,6 @@
 import app.dokinote.office.slides.MorphPlanner
 import app.dokinote.office.slides.PptxMeta
+import app.dokinote.office.slides.ShapeBox
 import app.dokinote.office.slides.ShapeKind
 import app.dokinote.office.slides.SlideTransition.Kind
 import java.io.File
@@ -29,6 +30,18 @@ fun main(args: Array<String>) {
     check("plan pairs the picture with its new name", plan.any { it.a.name == "Pic" && it.b.name == "Other name" })
     check("unchanged and rotated objects are left alone", plan.none { it.a.name == "Static" || it.a.name == "Spin" })
     check("a new object is not paired", plan.none { it.b.name == "Brand new" })
+    // Duplicated slides keep default names: same name but a different picture must not be morphed (PowerPoint needs "!!" for that).
+    fun pic(n: String, key: String, x: Float, y: Float, w: Float, h: Float) = ShapeBox(n, ShapeKind.PICTURE, x, y, w, h, 0f, key, null)
+    fun txt(n: String, key: String, x: Float, y: Float, w: Float, h: Float) = ShapeBox(n, ShapeKind.SHAPE, x, y, w, h, 0f, key, null)
+    check("same default name, different picture: not paired", MorphPlanner.plan(listOf(pic("Picture 4", "img:a", 0.5f, 0.2f, 0.4f, 0.5f)), listOf(pic("Picture 4", "img:b", 0.1f, 0.6f, 0.2f, 0.3f))).isEmpty())
+    check("same name starting with !!: paired even with another picture", MorphPlanner.plan(listOf(pic("!!hero", "img:a", 0.5f, 0.2f, 0.4f, 0.5f)), listOf(pic("!!hero", "img:b", 0.1f, 0.6f, 0.2f, 0.3f))).size == 1)
+    check("a !! name does not match a plain one", MorphPlanner.plan(listOf(pic("!!hero", "img:a", 0.5f, 0.2f, 0.4f, 0.5f)), listOf(pic("hero", "img:b", 0.1f, 0.6f, 0.2f, 0.3f))).isEmpty())
+    check("same picture under any name: paired", MorphPlanner.plan(listOf(pic("Picture 1", "img:a", 0.5f, 0.2f, 0.4f, 0.5f)), listOf(pic("Picture 9", "img:a", 0.1f, 0.6f, 0.2f, 0.3f))).size == 1)
+    check("a wide title turning into a short one with the same name: not stretched into it", MorphPlanner.plan(listOf(txt("Title 1", "many words here", 0.19f, 0.08f, 0.6f, 0.11f)), listOf(txt("Title 1", "thanks", 0.18f, 0.24f, 0.31f, 0.17f))).isEmpty())
+    check("same-named text of a similar shape that moves: paired", MorphPlanner.plan(listOf(txt("Title 1", "step 1", 0.1f, 0.08f, 0.4f, 0.12f)), listOf(txt("Title 1", "step 2", 0.1f, 0.5f, 0.4f, 0.12f))).size == 1)
+    check("a pair whose new place covers another pair's old place is dropped", MorphPlanner.plan(
+        listOf(pic("p", "img:a", 0.1f, 0.1f, 0.2f, 0.2f), pic("q", "img:b", 0.6f, 0.6f, 0.2f, 0.2f)),
+        listOf(pic("p", "img:a", 0.6f, 0.6f, 0.2f, 0.2f), pic("q", "img:b", 0.1f, 0.5f, 0.2f, 0.2f))).size == 1)
     check("nothing to move between unrelated slides", MorphPlanner.plan(s1, emptyList()).isEmpty())
     val v = s3.firstOrNull { it.kind == ShapeKind.VIDEO }
     check("embedded movie found with its zip path", v != null && v.media != null && v.media!!.startsWith("ppt/media/") && v.media!!.endsWith(".mp4"), "${v?.media}")
