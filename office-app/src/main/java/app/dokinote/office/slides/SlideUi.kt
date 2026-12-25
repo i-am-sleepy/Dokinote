@@ -62,6 +62,8 @@ class SlideUi private constructor(
     private val onReport: () -> Unit,
     private val status: () -> String?,
 ) {
+    private val wTwip = info.wTwip
+    private val hTwip = info.hTwip
     val state = SlideState(info.parts, fileTitle)
     private val main = Handler(Looper.getMainLooper())
     private lateinit var slideViewRef: SlideView
@@ -284,8 +286,8 @@ class SlideUi private constructor(
     /** The shapes that start an interactive sequence when tapped, from the engine's "triggers" (twips), as slide fractions. */
     private fun triggerBoxes(s: LoSlide): Map<String, Box> {
         val arr = s.raw.optJSONArray("triggers") ?: return emptyMap()
-        val tw = info.wTwip.toDouble()
-        val th = info.hTwip.toDouble()
+        val tw = wTwip.toDouble()
+        val th = hTwip.toDouble()
         if (tw <= 0 || th <= 0) return emptyMap()
         val out = HashMap<String, Box>()
         for (k in 0 until arr.length()) {
