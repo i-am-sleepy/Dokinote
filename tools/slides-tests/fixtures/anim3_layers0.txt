@@ -1,0 +1,11 @@
+No language allowlisted, turning off the language support.
+begin ok=1 640x359
+layer 0 done=0 bitmap=1 scale=0 { "group": "Background", "index": 0, "slideHash": "94023542379504", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}}
+layer 1 done=0 bitmap=0 scale=0 { "group": "MasterPage", "index": 0, "slideHash": "94023542379504", "isField": true, "type": "placeholder", "content": { "type": "DateTime", "hash": "139"}}
+layer 2 done=0 bitmap=0 scale=0 { "group": "MasterPage", "index": 1, "slideHash": "94023542379504", "isField": true, "type": "placeholder", "content": { "type": "Footer", "hash": "140"}}
+layer 3 done=0 bitmap=0 scale=0 { "group": "MasterPage", "index": 2, "slideHash": "94023542379504", "isField": true, "type": "placeholder", "content": { "type": "SlideNumber", "hash": "141"}}
+layer 4 done=0 bitmap=1 scale=0 { "group": "DrawPage", "index": 0, "slideHash": "94023542379504", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}}
+layer 5 done=0 bitmap=1 scale=0 { "group": "DrawPage", "index": 1, "slideHash": "94023542379504", "type": "animated", "content": { "hash": "94023562099752_0", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1417, "y": 1417, "width": 15748, "height": 6300}, "fontColor": "#000000"}}
+layer 6 done=0 bitmap=1 scale=0 { "group": "DrawPage", "index": 2, "slideHash": "94023542379504", "type": "animated", "content": { "hash": "94023562099752_1", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1417, "y": 1417, "width": 15748, "height": 6300}, "fontColor": "#000000"}}
+layer 7 done=0 bitmap=1 scale=0 { "group": "DrawPage", "index": 3, "slideHash": "94023542379504", "type": "animated", "content": { "hash": "94023562099752_2", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1417, "y": 1417, "width": 15748, "height": 6300}, "fontColor": "#000000"}}
+layer 8 done=1 bitmap=0 scale=0 

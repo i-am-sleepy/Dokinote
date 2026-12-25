@@ -9,6 +9,13 @@ sealed class Begin {
 }
 
 /**
+ * How a text build ("by word", "by letter", ...) is timed, as the pptx file states it: the engine's JSON leaves the gap
+ * between two words out. [type] is the file's own letter code: el (paragraph), wd (word), lt (letter). [pct] is a fraction
+ * of the effect's duration (PowerPoint's "% delay between letters"), [abs] seconds.
+ */
+class IterSpec(val type: String, val abs: Double?, val pct: Double?)
+
+/**
  * One node of the animation timeline as LibreOffice exports it (SMIL: par, seq, iterate, set, animate, animateMotion,
  * animateTransform, animateColor, transitionFilter). Parsed from the engine's `animations` JSON.
  */
@@ -49,18 +56,56 @@ class AnimNode(
     val filterOut: Boolean,
     val filterReverse: Boolean,
     val iterateType: String?,
+    /** Seconds between two pieces of a text build; 0 when the engine gave none. */
     val iterateInterval: Double,
+    /** The engine says there is a gap between pieces but not how long it is (its JSON writes an empty string). */
+    val iterateIntervalLost: Boolean,
+    /** From the pptx file when it was read: seconds / fraction of the effect's duration. */
+    val iterateAbs: Double?,
+    val iteratePct: Double?,
+    /** For colour animations: "rgb" / "hsl", and "clockwise" / "counterClockwise". */
+    val colorSpace: String?,
+    val colorDirection: String?,
     val children: List<AnimNode>,
 ) {
     val isHold: Boolean get() = fill.equals("hold", true) || fill.equals("freeze", true)
 }
 
 object AnimTree {
-    /** [json] is the `animations` object of a slide (it has a `root`). */
-    fun parse(json: String): AnimNode? {
+    /**
+     * [json] is the `animations` object of a slide (it has a `root`). [iterates] are the text builds of the same slide
+     * as the pptx file lists them, in order; they are used only when they match the engine's builds one to one.
+     */
+    fun parse(json: String, iterates: List<IterSpec> = emptyList()): AnimNode? {
         val m = MiniJson.parse(json) as? Map<*, *> ?: return null
         val root = m["root"] as? Map<*, *> ?: return null
-        return node(root, null)
+        val kinds = ArrayList<String?>()
+        collectIterateTypes(root, kinds)
+        val usable = iterates.size == kinds.size && iterates.indices.all { codeOf(kinds[it]) == iterates[it].type }
+        return node(root, null, if (usable) ArrayDeque(iterates) else null)
+    }
+
+    /** The shapes (or paragraphs) whose text builds by word or by letter: their pictures have to be cut into pieces. */
+    fun textBuildTargets(root: AnimNode): Set<String> {
+        val out = LinkedHashSet<String>()
+        fun walk(n: AnimNode) {
+            if ((n.iterateType.equals("ByWord", true) || n.iterateType.equals("ByLetter", true))) n.target?.let { out.add(it) }
+            for (c in n.children) walk(c)
+        }
+        walk(root)
+        return out
+    }
+
+    private fun codeOf(engine: String?): String? = when (engine) {
+        "ByParagraph" -> "el"
+        "ByWord" -> "wd"
+        "ByLetter" -> "lt"
+        else -> null
+    }
+
+    private fun collectIterateTypes(m: Map<*, *>, out: MutableList<String?>) {
+        if (str(m, "iterateType") != null) out.add(str(m, "iterateType"))
+        for (c in (m["children"] as? List<*>).orEmpty()) if (c is Map<*, *>) collectIterateTypes(c, out)
     }
 
     private fun str(m: Map<*, *>, k: String): String? = (m[k] as? String)?.takeIf { it.isNotEmpty() }
@@ -95,13 +140,14 @@ object AnimTree {
 
     private fun list(s: String?): List<String> = if (s.isNullOrEmpty()) emptyList() else s.split(';').map { it.trim() }
 
-    private fun node(m: Map<*, *>, parent: AnimNode?): AnimNode {
+    private fun node(m: Map<*, *>, parent: AnimNode?, specs: ArrayDeque<IterSpec>?): AnimNode {
         val dur: Double? = (m["dur"] as? String)?.let { seconds(it) }
         val repeat: Double = when (val r = m["repeatCount"]) {
             is String -> if (r == "indefinite") Double.POSITIVE_INFINITY else r.toDoubleOrNull() ?: 1.0
             is Double -> r
             else -> 1.0
         }
+        val spec = if (str(m, "iterateType") != null) specs?.removeFirstOrNull() else null
         val kids = ArrayList<AnimNode>()
         val kidMaps = (m["children"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
         // children need the parent to exist only for inheritance of fillDefault, which we resolve while parsing:
@@ -121,9 +167,12 @@ object AnimTree {
             filterType = str(m, "transitionType"), filterSubType = str(m, "transitionSubType"),
             filterOut = str(m, "transitionMode") == "out", filterReverse = str(m, "transitionDirection") == "reverse",
             iterateType = str(m, "iterateType"), iterateInterval = dbl(m, "iterateInterval", 0.0),
+            iterateIntervalLost = m.containsKey("iterateInterval") && dbl(m, "iterateInterval", 0.0) == 0.0,
+            iterateAbs = spec?.abs, iteratePct = spec?.pct,
+            colorSpace = str(m, "colorInterpolation"), colorDirection = str(m, "colorInterpolationDirection"),
             children = kids,
         )
-        for (km in kidMaps) kids.add(node(km, me))
+        for (km in kidMaps) kids.add(node(km, me, specs))
         return me
     }
 }

@@ -1,0 +1,376 @@
+{
+ "animations": {
+  "root": {
+   "id": "93987614654592",
+   "nodeName": "Par",
+   "dur": "indefinite",
+   "restart": "Never",
+   "nodeType": "TimingRoot",
+   "children": [
+    {
+     "id": "93987615719584",
+     "nodeName": "Seq",
+     "dur": "indefinite",
+     "nodeType": "MainSequence",
+     "children": [
+      {
+       "id": "93987615720400",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "93987615721216",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "93987615722032",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Emphasis",
+           "presetId": "ooo-emphasis-spin",
+           "children": [
+            {
+             "id": "93987615723072",
+             "nodeName": "AnimateTransform",
+             "dur": "2s",
+             "fill": "Hold",
+             "targetElement": "93987613064240",
+             "title": "",
+             "by": "360",
+             "attributeName": "transform",
+             "transformType": "Rotate"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "93987615723888",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "93987615724704",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "93987615725520",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Emphasis",
+           "presetId": "ooo-emphasis-grow-and-shrink",
+           "children": [
+            {
+             "id": "93987615726336",
+             "nodeName": "AnimateTransform",
+             "dur": "2s",
+             "fill": "Hold",
+             "targetElement": "93987614613184",
+             "title": "",
+             "by": "0.5,0.5",
+             "attributeName": "transform",
+             "transformType": "Scale"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "93987615727152",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "93987615727968",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "93987615728784",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Emphasis",
+           "presetId": "ooo-emphasis-color-blend",
+           "children": [
+            {
+             "id": "93987615729696",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "93987614623504",
+             "title": "",
+             "attributeName": "FillStyle",
+             "to": "Solid"
+            },
+            {
+             "id": "93987615730736",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "93987614623504",
+             "title": "",
+             "attributeName": "invalid",
+             "to": ""
+            },
+            {
+             "id": "93987615731680",
+             "nodeName": "AnimateColor",
+             "dur": "1s",
+             "fill": "Hold",
+             "targetElement": "93987614623504",
+             "title": "",
+             "attributeName": "FillColor",
+             "to": "#ff0000",
+             "colorInterpolation": "rgb",
+             "colorInterpolationDirection": "clockwise"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "93987615732560",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "93987615733440",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "93987615734448",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Emphasis",
+           "presetId": "ooo-emphasis-font-color",
+           "children": [
+            {
+             "id": "93987615735600",
+             "nodeName": "AnimateColor",
+             "dur": "1s",
+             "fill": "Hold",
+             "targetElement": "93987614779136",
+             "title": "",
+             "attributeName": "CharColor",
+             "to": "#ff0000",
+             "colorInterpolation": "rgb",
+             "colorInterpolationDirection": "clockwise"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "93987615736640",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "93987615737552",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "93987615738592",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Emphasis",
+           "presetId": "ooo-emphasis-transparency",
+           "children": [
+            {
+             "id": "93987615739744",
+             "nodeName": "Set",
+             "dur": "0.5s",
+             "fill": "Hold",
+             "targetElement": "93987600822480",
+             "title": "",
+             "attributeName": "Opacity",
+             "to": "0.5"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "93987615740784",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "93987615741696",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "93987615742736",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Emphasis",
+           "presetId": "ooo-emphasis-complementary-color",
+           "children": [
+            {
+             "id": "93987615743888",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "93987615055168",
+             "title": "",
+             "attributeName": "FillStyle",
+             "to": "Solid"
+            },
+            {
+             "id": "93987615744928",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "93987615055168",
+             "title": "",
+             "attributeName": "invalid",
+             "to": ""
+            },
+            {
+             "id": "93987615745872",
+             "nodeName": "AnimateColor",
+             "dur": "2s",
+             "fill": "Hold",
+             "targetElement": "93987615055168",
+             "title": "",
+             "attributeName": "FillColor",
+             "by": "hsl(108,0%,0%)",
+             "colorInterpolation": "hsl",
+             "colorInterpolationDirection": "clockwise"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "93987615746752",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "93987615747632",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "93987615748640",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Emphasis",
+           "presetId": "ooo-emphasis-teeter",
+           "children": [
+            {
+             "id": "93987615749904",
+             "nodeName": "AnimateTransform",
+             "dur": "0.25s",
+             "fill": "Hold",
+             "autoreverse": "true",
+             "repeatCount": "3",
+             "targetElement": "93987615432752",
+             "title": "",
+             "by": "-5",
+             "attributeName": "transform",
+             "transformType": "Rotate"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "93987615750944",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "93987615751856",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "93987615752896",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Emphasis",
+           "presetId": "ooo-emphasis-bold-reveal",
+           "children": [
+            {
+             "id": "93987615753936",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "93987615625360",
+             "title": "",
+             "attributeName": "CharWeight",
+             "to": ""
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "triggers": [],
+ "docWidth": 19201,
+ "docHeight": 10801
+}

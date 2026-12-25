@@ -1,0 +1,122 @@
+{
+ "animations": {
+  "root": {
+   "id": "94842959932752",
+   "nodeName": "Par",
+   "dur": "indefinite",
+   "restart": "Never",
+   "nodeType": "TimingRoot",
+   "children": [
+    {
+     "id": "94842960072912",
+     "nodeName": "Seq",
+     "dur": "indefinite",
+     "nodeType": "MainSequence",
+     "children": [
+      {
+       "id": "94842960304112",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "94842960304928",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "94842960305744",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Exit",
+           "presetId": "ooo-exit-fade-out",
+           "children": [
+            {
+             "id": "94842960306784",
+             "nodeName": "TransitionFilter",
+             "dur": "0.5s",
+             "targetElement": "94842956671440",
+             "title": "",
+             "transitionType": "Fade",
+             "transitionSubType": "CrossFade",
+             "transitionMode": "out"
+            },
+            {
+             "id": "94842960307600",
+             "nodeName": "Set",
+             "begin": "0.499s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "94842956671440",
+             "title": "",
+             "attributeName": "Visibility",
+             "to": "hidden"
+            }
+           ]
+          },
+          {
+           "id": "94842960308416",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "MotionPath",
+           "presetId": "",
+           "children": [
+            {
+             "id": "94842960309232",
+             "nodeName": "AnimateMotion",
+             "dur": "2s",
+             "fill": "Hold",
+             "targetElement": "94842960016848",
+             "title": "",
+             "path": "M 0 0 L 0.35 0.0"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "id": "94842960310048",
+         "nodeName": "Par",
+         "begin": "0.5s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "94842960310864",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "AfterPrevious",
+           "presetClass": "Emphasis",
+           "presetId": "ooo-emphasis-spin",
+           "children": [
+            {
+             "id": "94842960311792",
+             "nodeName": "AnimateTransform",
+             "dur": "2s",
+             "fill": "Hold",
+             "targetElement": "94842960039120",
+             "title": "",
+             "by": "360",
+             "attributeName": "transform",
+             "transformType": "Rotate"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "triggers": [],
+ "docWidth": 19201,
+ "docHeight": 10801
+}

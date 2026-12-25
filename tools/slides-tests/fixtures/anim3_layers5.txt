@@ -1,0 +1,10 @@
+No language allowlisted, turning off the language support.
+begin ok=1 640x359
+layer 0 done=0 bitmap=1 scale=0 { "group": "Background", "index": 0, "slideHash": "94842959391472", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}}
+layer 1 done=0 bitmap=0 scale=0 { "group": "MasterPage", "index": 0, "slideHash": "94842959391472", "isField": true, "type": "placeholder", "content": { "type": "DateTime", "hash": "139"}}
+layer 2 done=0 bitmap=0 scale=0 { "group": "MasterPage", "index": 1, "slideHash": "94842959391472", "isField": true, "type": "placeholder", "content": { "type": "Footer", "hash": "140"}}
+layer 3 done=0 bitmap=0 scale=0 { "group": "MasterPage", "index": 2, "slideHash": "94842959391472", "isField": true, "type": "placeholder", "content": { "type": "SlideNumber", "hash": "141"}}
+layer 4 done=0 bitmap=1 scale=0 { "group": "DrawPage", "index": 0, "slideHash": "94842959391472", "type": "animated", "content": { "hash": "94842956671440", "initVisible": true, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1346, "y": 1383, "width": 3922, "height": 2189}, "fillColor": "#3366CC", "lineColor": "#4A7EBB"}}
+layer 5 done=0 bitmap=1 scale=0 { "group": "DrawPage", "index": 1, "slideHash": "94842959391472", "type": "animated", "content": { "hash": "94842960016848", "initVisible": true, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1346, "y": 4690, "width": 3922, "height": 2189}, "fillColor": "#33AA55", "lineColor": "#4A7EBB"}}
+layer 6 done=0 bitmap=1 scale=0 { "group": "DrawPage", "index": 2, "slideHash": "94842959391472", "type": "animated", "content": { "hash": "94842960039120", "initVisible": true, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 7803, "y": 1383, "width": 3922, "height": 2189}, "fillColor": "#CC6633", "lineColor": "#4A7EBB"}}
+layer 7 done=1 bitmap=0 scale=0 

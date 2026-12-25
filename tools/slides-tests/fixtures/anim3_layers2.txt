@@ -1,0 +1,8 @@
+No language allowlisted, turning off the language support.
+begin ok=1 640x359
+layer 0 done=0 bitmap=1 scale=0 { "group": "Background", "index": 0, "slideHash": "93983720799344", "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}}
+layer 1 done=0 bitmap=0 scale=0 { "group": "MasterPage", "index": 0, "slideHash": "93983720799344", "isField": true, "type": "placeholder", "content": { "type": "DateTime", "hash": "139"}}
+layer 2 done=0 bitmap=0 scale=0 { "group": "MasterPage", "index": 1, "slideHash": "93983720799344", "isField": true, "type": "placeholder", "content": { "type": "Footer", "hash": "140"}}
+layer 3 done=0 bitmap=0 scale=0 { "group": "MasterPage", "index": 2, "slideHash": "93983720799344", "isField": true, "type": "placeholder", "content": { "type": "SlideNumber", "hash": "141"}}
+layer 4 done=0 bitmap=1 scale=0 { "group": "DrawPage", "index": 0, "slideHash": "93983720799344", "type": "animated", "content": { "hash": "93983693750768", "initVisible": false, "type": "bitmap", "content": { "type": "%IMAGETYPE%", "checksum": "%IMAGECHECKSUM%"}, "bounds": { "x": 1417, "y": 2362, "width": 15748, "height": 4725}}}
+layer 5 done=1 bitmap=0 scale=0 

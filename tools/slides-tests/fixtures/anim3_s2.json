@@ -1,0 +1,71 @@
+{
+ "animations": {
+  "root": {
+   "id": "93983721420528",
+   "nodeName": "Par",
+   "dur": "indefinite",
+   "restart": "Never",
+   "nodeType": "TimingRoot",
+   "children": [
+    {
+     "id": "93983721421344",
+     "nodeName": "Seq",
+     "dur": "indefinite",
+     "nodeType": "MainSequence",
+     "children": [
+      {
+       "id": "93983721365840",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "93983721366656",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "93983721367536",
+           "nodeName": "Iterate",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Entrance",
+           "presetId": "ooo-entrance-wipe",
+           "presetSubType": "from-left",
+           "targetElement": "93983693750768",
+           "iterateType": "ByLetter",
+           "iterateInterval": "",
+           "children": [
+            {
+             "id": "93983721376624",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "attributeName": "Visibility",
+             "to": "visible"
+            },
+            {
+             "id": "93983721377568",
+             "nodeName": "TransitionFilter",
+             "dur": "0.5s",
+             "transitionType": "BarWipe",
+             "transitionSubType": "LeftToRight"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "triggers": [],
+ "docWidth": 19201,
+ "docHeight": 10801
+}

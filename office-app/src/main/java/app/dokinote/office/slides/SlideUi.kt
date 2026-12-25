@@ -22,6 +22,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.dokinote.office.lok.EngProto
 import app.dokinote.office.lok.EngineB
+import app.dokinote.office.slides.anim.AnimNode
+import app.dokinote.office.slides.anim.AnimPlayer
+import app.dokinote.office.slides.anim.AnimTree
+import app.dokinote.office.slides.anim.Box
+import app.dokinote.office.slides.anim.PieceInfo
+import app.dokinote.office.slides.anim.TextPieces
 import app.dokinote.office.viewer.EngineClient
 import java.io.File
 import java.util.WeakHashMap
@@ -230,7 +236,7 @@ class SlideUi private constructor(
                 set?.recycle()
                 return@load
             }
-            val tree = if (set != null) app.dokinote.office.slides.anim.AnimTree.parse(json) else null
+            val tree = if (set != null) AnimTree.parse(json, state.slide(i)?.iterates.orEmpty()) else null
             if (set == null || tree == null) {
                 set?.recycle()
                 p.done = true
@@ -238,9 +244,7 @@ class SlideUi private constructor(
                 p.waiter?.invoke(null)
                 return@load
             }
-            val player = app.dokinote.office.slides.anim.AnimPlayer(
-                tree, set.animated.mapValues { it.value.box }, set.animated.mapValues { it.value.initVisible },
-            )
+            val player = makePlayer(tree, set, s)
             val a = SlideAnim(i, set, player, w)
             p.anim = a
             p.done = true
@@ -250,6 +254,48 @@ class SlideUi private constructor(
                 w2(a)
             }
         }
+    }
+
+    /**
+     * The player for a slide. For text that builds by word or letter the picture of the text is cut into its words and
+     * letters here (the engine paints a paragraph as one picture); [triggers] are the shapes a tap on which starts effects.
+     */
+    private fun makePlayer(tree: AnimNode, set: LayerSet, s: LoSlide): AnimPlayer {
+        val pieces = HashMap<String, PieceInfo>()
+        for (key in AnimTree.textBuildTargets(tree)) {
+            val layer = set.animated[key] ?: continue
+            val tp = layer.pieces ?: pieceMap(layer.bitmap)?.also { layer.pieces = it } ?: continue
+            pieces[key] = PieceInfo(tp.words.size, tp.letters.size, tp.wordOfLetter)
+        }
+        return AnimPlayer(
+            tree, set.animated.mapValues { it.value.box }, set.animated.mapValues { it.value.initVisible }, pieces,
+            triggerBoxes(s),
+        )
+    }
+
+    private fun pieceMap(bmp: android.graphics.Bitmap): TextPieces? = try {
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        TextPieces.analyze(px, bmp.width, bmp.height)
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** The shapes that start an interactive sequence when tapped, from the engine's "triggers" (twips), as slide fractions. */
+    private fun triggerBoxes(s: LoSlide): Map<String, Box> {
+        val arr = s.raw.optJSONArray("triggers") ?: return emptyMap()
+        val tw = info.wTwip.toDouble()
+        val th = info.hTwip.toDouble()
+        if (tw <= 0 || th <= 0) return emptyMap()
+        val out = HashMap<String, Box>()
+        for (k in 0 until arr.length()) {
+            val o = arr.optJSONObject(k) ?: continue
+            val b = o.optJSONObject("bounds") ?: continue
+            val hash = o.optString("hash").removePrefix("id")
+            if (hash.isEmpty()) continue
+            out[hash] = Box(b.optDouble("x") / tw, b.optDouble("y") / th, b.optDouble("width") / tw, b.optDouble("height") / th)
+        }
+        return out
     }
 
     /** The layers already fetched for slide [i] (not handed over yet), if any. */
@@ -296,7 +342,7 @@ class SlideUi private constructor(
                 set?.recycle()
                 return@load
             }
-            val tree = if (set != null) app.dokinote.office.slides.anim.AnimTree.parse(json) else null
+            val tree = if (set != null) AnimTree.parse(json, state.slide(i)?.iterates.orEmpty()) else null
             if (set == null || tree == null) {
                 set?.recycle()
                 animFailedSlides.add(i)
@@ -304,9 +350,7 @@ class SlideUi private constructor(
                 slideViewRef.animFailed()
                 return@load
             }
-            val player = app.dokinote.office.slides.anim.AnimPlayer(
-                tree, set.animated.mapValues { it.value.box }, set.animated.mapValues { it.value.initVisible },
-            )
+            val player = makePlayer(tree, set, s)
             slideViewRef.animReady(SlideAnim(i, set, player, w), atEnd)
         }
     }

@@ -6,13 +6,26 @@ import app.dokinote.office.lok.EngineB
 import app.dokinote.office.slides.anim.AnimPlayer
 import app.dokinote.office.slides.anim.AnimatedLayer
 import app.dokinote.office.slides.anim.Box
+import app.dokinote.office.slides.anim.TextPieces
 import app.dokinote.office.viewer.EngineClient
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
 /** One animated object, cut out of its layer. [box] is the object itself, [drawBox] the (slightly larger) picture; both as fractions of the slide. */
-class AnimLayer(val box: Box, val drawBox: Box, val bitmap: Bitmap, val initVisible: Boolean)
+class AnimLayer(val box: Box, val drawBox: Box, val bitmap: Bitmap, val initVisible: Boolean, val fontColor: Int? = null) {
+    /** Where the words and letters of the picture are; found when a text build needs them (see [SlideUi]). */
+    var pieces: TextPieces? = null
+
+    /** Fill and text colours of the picture and masks for recolouring it; made when a colour animation needs them. */
+    var colors: LayerColors? = null
+
+    fun recycle() {
+        colors?.recycle()
+        colors = null
+        bitmap.recycle()
+    }
+}
 
 /**
  * A slide painted in layers by the engine. [base] is everything under the first animated object. [animated] is the rest,
@@ -26,13 +39,15 @@ class LayerSet(val index: Int, val base: Bitmap, val animated: LinkedHashMap<Str
         entry?.recycle()
         entry = null
         base.recycle()
-        for (l in animated.values) l.bitmap.recycle()
+        for (l in animated.values) l.recycle()
     }
 }
 
 /** A slide in a show with its animation timeline: [step] -1 = before the first click, [t] = seconds into the step. */
 /** [reqW] is the picture width the layers were asked for, so layers for an old window size can be told apart. */
 class SlideAnim(val index: Int, val layers: LayerSet, val player: AnimPlayer, val reqW: Int = 0) {
+    /** Interactive sequences a tap started: sequence number -> uptime (ms) of the tap, oldest first. */
+    val triggered = LinkedHashMap<Int, Long>()
     var step = -1
     var t = 0.0
     var running = false
@@ -126,7 +141,7 @@ class SlideLayerLoader(
         if (result == null) {
             j.above?.recycle()
             j.base?.recycle()
-            for (l in j.animated.values) l.bitmap.recycle()
+            for (l in j.animated.values) l.recycle()
         }
         j.done(result)
         kick()
@@ -154,7 +169,7 @@ class SlideLayerLoader(
                     keepStills(j)
                     val crop = Bitmap.createBitmap(bmp, x0, y0, x1 - x0, y1 - y0)
                     if (crop !== bmp) bmp.recycle()
-                    j.animated[info.key] = AnimLayer(Box(fx, fy, fw, fh), boxOf(j, x0, y0, x1, y1), crop, info.initVisible)
+                    j.animated[info.key] = AnimLayer(Box(fx, fy, fw, fh), boxOf(j, x0, y0, x1, y1), crop, info.initVisible, info.fontColor)
                 } catch (_: OutOfMemoryError) {
                 }
                 return

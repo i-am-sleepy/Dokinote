@@ -1,5 +1,6 @@
 package app.dokinote.office.slides
 
+import app.dokinote.office.slides.anim.IterSpec
 import org.xml.sax.Attributes
 import org.xml.sax.EntityResolver
 import org.xml.sax.InputSource
@@ -80,6 +81,8 @@ class SlideMeta(
     val advanceAfterMs: Int?,
     /** Positioned top-level objects (those that carry their own position), for morph and for media buttons. */
     val shapes: List<ShapeBox> = emptyList(),
+    /** The text builds (by paragraph / word / letter) of the slide's animations in file order, with their timing. */
+    val iterates: List<IterSpec> = emptyList(),
 )
 
 /**
@@ -130,7 +133,7 @@ object PptxMeta {
                 val notesPath = resolve(path.substringBeforeLast('/') + "/", notesRel.target)
                 bytes(zip, notesPath)?.let { notes = parseNotes(it) }
             }
-            out.add(SlideMeta(s.title, s.hidden, notes, s.transition, s.advanceAfterMs, s.shapes))
+            out.add(SlideMeta(s.title, s.hidden, notes, s.transition, s.advanceAfterMs, s.shapes, s.iterates))
         }
         return out
     }
@@ -219,6 +222,7 @@ object PptxMeta {
         var transition: SlideTransition? = null
         var advanceAfterMs: Int? = null
         val shapes = ArrayList<ShapeBox>()
+        val iterates = ArrayList<IterSpec>()
     }
 
     private class ShapeRec(var kind: ShapeKind, val depth: Int) {
@@ -276,6 +280,10 @@ object PptxMeta {
                 var group = -1
                 val groupAuto = ArrayList<Boolean>()
                 var inCmdPlay = false
+                var inIterate = false
+                var iterType = "el"
+                var iterAbs: Double? = null
+                var iterPct: Double? = null
                 var inMediaNode = 0
                 var nodeVol = 0.5f
                 var nodeMute = false
@@ -370,6 +378,15 @@ object PptxMeta {
                         uri == NS_P && ln == "cond" && a.getValue("evt") == "onBegin" && group >= 0 && tnDepth == mainSeqDepth + 1 ->
                             groupAuto[group] = true
                         uri == NS_P && ln == "cmd" -> inCmdPlay = a.getValue("cmd")?.startsWith("play") == true
+                        uri == NS_P && ln == "iterate" -> {
+                            inIterate = true
+                            iterType = a.getValue("type") ?: "el"
+                            iterAbs = null
+                            iterPct = null
+                        }
+                        // The gap between two pieces: a share (in 1/1000 %) of the effect's duration, or an absolute time (ms).
+                        uri == NS_P && ln == "tmPct" && inIterate -> iterPct = (a.getValue("val")?.toDoubleOrNull() ?: 0.0) / 100000.0
+                        uri == NS_P && ln == "tmAbs" && inIterate -> iterAbs = (a.getValue("val")?.toDoubleOrNull() ?: 0.0) / 1000.0
                         uri == NS_P && ln == "cMediaNode" -> {
                             inMediaNode++
                             nodeVol = (a.getValue("vol")?.toFloatOrNull() ?: 50000f) / 100000f
@@ -427,6 +444,10 @@ object PptxMeta {
                             if (tnDepth < mainSeqDepth) mainSeqDepth = -1
                         }
                         uri == NS_P && ln == "cmd" -> inCmdPlay = false
+                        uri == NS_P && ln == "iterate" -> {
+                            inIterate = false
+                            r.iterates.add(IterSpec(iterType, iterAbs, iterPct))
+                        }
                         uri == NS_P && ln == "cMediaNode" -> inMediaNode--
                         uri == NS_P && ln == "sp" -> {
                             inShape--

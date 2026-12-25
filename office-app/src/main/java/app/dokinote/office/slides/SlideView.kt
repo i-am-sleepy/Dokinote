@@ -18,8 +18,6 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
-import app.dokinote.office.slides.anim.Props
-import app.dokinote.office.slides.anim.wipeRegion
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -64,6 +62,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
     private var backwardNav = false
     private val animPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val animRect = RectF()
+    private val painter = LayerPainter()
 
     private val count get() = ui.renderer.count
 
@@ -408,6 +407,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
             return
         }
         if (ui.slideshow) {
+            if (tapTrigger(x, y)) return
             if (x < width * 0.3f) advance(-1) else advance(1)
         } else {
             ui.toggleChrome()
@@ -655,8 +655,7 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         val state = a.player.stateAt(-1, 0.0)
         for ((hash, layer) in a.layers.animated) {
             val p = state[hash] ?: continue
-            if (p.visible == false) continue
-            drawLayer(c, r, layer, p)
+            painter.draw(c, r, layer, p)
         }
         a.layers.entry = bmp
         return bmp
@@ -726,6 +725,44 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         invalidate()
     }
 
+    /** Seconds since each started interactive sequence began, oldest first (for the player). */
+    private fun triggeredList(a: SlideAnim, now: Long): List<Pair<Int, Double>> =
+        if (a.triggered.isEmpty()) emptyList() else a.triggered.map { (i, at) -> i to (now - at) / 1000.0 }
+
+    private fun triggersRunning(a: SlideAnim, now: Long): Boolean =
+        a.triggered.any { (i, at) -> (now - at) / 1000.0 < a.player.interactiveDuration(i) }
+
+    /**
+     * A tap on a shape that starts effects (PowerPoint's "trigger") plays them instead of stepping on. A shape that is
+     * not on the slide yet cannot be tapped, and a running sequence is not restarted. True when the tap was used.
+     */
+    private fun tapTrigger(x: Float, y: Float): Boolean {
+        val a = slideAnim ?: return false
+        if (a.index != index || a.player.interactiveCount == 0) return false
+        val f = fit()
+        val fx = ((x - f[0]) / f[2]).toDouble()
+        val fy = ((y - f[1]) / f[3]).toDouble()
+        val hits = a.player.interactivesAt(fx, fy)
+        if (hits.isEmpty()) return false
+        val now = SystemClock.uptimeMillis()
+        val t = if (a.running) (now - a.startMs) / 1000.0 else a.t
+        val state = a.player.stateAt(a.step, t, triggeredList(a, now))
+        var used = false
+        for (i in hits) {
+            if (state[a.player.interactiveTrigger(i)]?.visible == false) continue
+            used = true
+            val started = a.triggered[i]
+            if (started != null && (now - started) / 1000.0 < a.player.interactiveDuration(i)) continue
+            a.triggered.remove(i)
+            a.triggered[i] = now
+        }
+        if (used) {
+            removeCallbacks(autoTask)
+            invalidate()
+        }
+        return used
+    }
+
     /** A click / key inside a slide with animations plays the next step (or finishes the running one). True when it was used. */
     private fun stepAnimation(dir: Int): Boolean {
         val a = slideAnim ?: return false
@@ -770,47 +807,14 @@ class SlideView(context: Context, private val ui: SlideUi) : View(context) {
         }
         animPaint.alpha = 255
         canvas.drawBitmap(a.layers.base, null, r, animPaint)
-        val state = a.player.stateAt(a.step, t)
+        val now = SystemClock.uptimeMillis()
+        if (triggersRunning(a, now)) postInvalidateOnAnimation()
+        val state = a.player.stateAt(a.step, t, triggeredList(a, now))
         for ((hash, layer) in a.layers.animated) {
             val p = state[hash] ?: continue
-            if (p.visible == false) continue
-            drawLayer(canvas, r, layer, p)
+            painter.draw(canvas, r, layer, p)
         }
         drawMedia(canvas, floatArrayOf(r.left, r.top, r.width(), r.height()))
-    }
-
-    private fun drawLayer(canvas: Canvas, r: RectF, layer: AnimLayer, p: Props) {
-        val b = layer.box
-        val d = layer.drawBox
-        val cx = (p.cx ?: b.cx) + p.dx
-        val cy = (p.cy ?: b.cy) + p.dy
-        val sx = (((p.w ?: b.w) / max(b.w, 1e-6)) * p.sx).toFloat()
-        val sy = (((p.h ?: b.h) / max(b.h, 1e-6)) * p.sy).toFloat()
-        val w = r.width()
-        val h = r.height()
-        val pcx = r.left + (cx * w).toFloat()
-        val pcy = r.top + (cy * h).toFloat()
-        val left = pcx + ((d.x - b.cx) * w).toFloat() * sx
-        val top = pcy + ((d.y - b.cy) * h).toFloat() * sy
-        animRect.set(left, top, left + (d.w * w).toFloat() * sx, top + (d.h * h).toFloat() * sy)
-        var alpha = p.opacity ?: 1.0
-        var wipe: DoubleArray? = null
-        p.filter?.let { f ->
-            wipe = f.wipeRegion()
-            if (wipe == null) alpha *= if (f.out) 1.0 - f.progress else f.progress // Fade, and the effects we do not draw exactly
-        }
-        animPaint.alpha = (255 * alpha).toInt().coerceIn(0, 255)
-        canvas.save()
-        if (p.rot != 0.0) canvas.rotate(p.rot.toFloat(), pcx, pcy)
-        wipe?.let {
-            canvas.clipRect(
-                animRect.left + (it[0] * animRect.width()).toFloat(), animRect.top + (it[1] * animRect.height()).toFloat(),
-                animRect.left + (it[2] * animRect.width()).toFloat(), animRect.top + (it[3] * animRect.height()).toFloat(),
-            )
-        }
-        canvas.drawBitmap(layer.bitmap, null, animRect, animPaint)
-        canvas.restore()
-        animPaint.alpha = 255
     }
 
     /** Called by the renderer when a picture arrived. */

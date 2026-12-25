@@ -1,0 +1,165 @@
+{
+ "animations": {
+  "root": {
+   "id": "94023569699680",
+   "nodeName": "Par",
+   "dur": "indefinite",
+   "restart": "Never",
+   "nodeType": "TimingRoot",
+   "children": [
+    {
+     "id": "94023569701264",
+     "nodeName": "Seq",
+     "dur": "indefinite",
+     "nodeType": "MainSequence",
+     "children": [
+      {
+       "id": "94023569702080",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "94023569702896",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "94023569703712",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Entrance",
+           "presetId": "ooo-entrance-fade-in",
+           "children": [
+            {
+             "id": "94023569704528",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "94023562099752_0",
+             "title": "",
+             "attributeName": "Visibility",
+             "to": "visible"
+            },
+            {
+             "id": "94023569705712",
+             "nodeName": "TransitionFilter",
+             "dur": "0.5s",
+             "targetElement": "94023562099752_0",
+             "title": "",
+             "transitionType": "Fade",
+             "transitionSubType": "CrossFade"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "94023569706528",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "94023569707344",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "94023569708160",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Entrance",
+           "presetId": "ooo-entrance-fade-in",
+           "children": [
+            {
+             "id": "94023569708976",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "94023562099752_1",
+             "title": "",
+             "attributeName": "Visibility",
+             "to": "visible"
+            },
+            {
+             "id": "94023569709792",
+             "nodeName": "TransitionFilter",
+             "dur": "0.5s",
+             "targetElement": "94023562099752_1",
+             "title": "",
+             "transitionType": "Fade",
+             "transitionSubType": "CrossFade"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "94023569710608",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "94023569711424",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "94023569712240",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Entrance",
+           "presetId": "ooo-entrance-fade-in",
+           "children": [
+            {
+             "id": "94023569713056",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "94023562099752_2",
+             "title": "",
+             "attributeName": "Visibility",
+             "to": "visible"
+            },
+            {
+             "id": "94023569713872",
+             "nodeName": "TransitionFilter",
+             "dur": "0.5s",
+             "targetElement": "94023562099752_2",
+             "title": "",
+             "transitionType": "Fade",
+             "transitionSubType": "CrossFade"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "triggers": [],
+ "docWidth": 19201,
+ "docHeight": 10801
+}

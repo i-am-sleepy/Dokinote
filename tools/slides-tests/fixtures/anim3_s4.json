@@ -1,0 +1,138 @@
+{
+ "animations": {
+  "root": {
+   "id": "94590067868736",
+   "nodeName": "Par",
+   "dur": "indefinite",
+   "restart": "Never",
+   "nodeType": "TimingRoot",
+   "children": [
+    {
+     "id": "94590068239440",
+     "nodeName": "Seq",
+     "dur": "indefinite",
+     "nodeType": "MainSequence",
+     "children": [
+      {
+       "id": "94590068240256",
+       "nodeName": "Par",
+       "begin": "OnNext",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "94590068241072",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "94590068241888",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Entrance",
+           "presetId": "ooo-entrance-fade-in",
+           "children": [
+            {
+             "id": "94590068242816",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "94590067977936",
+             "title": "",
+             "attributeName": "Visibility",
+             "to": "visible"
+            },
+            {
+             "id": "94590068243744",
+             "nodeName": "TransitionFilter",
+             "dur": "0.5s",
+             "targetElement": "94590067977936",
+             "title": "",
+             "transitionType": "Fade",
+             "transitionSubType": "CrossFade"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "94590068244816",
+     "nodeName": "Seq",
+     "fill": "Hold",
+     "restart": "WhenNotActive",
+     "endSync": "All",
+     "nodeType": "InteractiveSequence",
+     "children": [
+      {
+       "id": "94590068245632",
+       "nodeName": "Par",
+       "begin": "id94590064942816.OnClick+0s",
+       "fill": "Hold",
+       "children": [
+        {
+         "id": "94590068246448",
+         "nodeName": "Par",
+         "begin": "0s",
+         "fill": "Hold",
+         "children": [
+          {
+           "id": "94590068247264",
+           "nodeName": "Par",
+           "begin": "0s",
+           "fill": "Hold",
+           "nodeType": "OnClick",
+           "presetClass": "Entrance",
+           "presetId": "ooo-entrance-fade-in",
+           "children": [
+            {
+             "id": "94590068248080",
+             "nodeName": "Set",
+             "begin": "0s",
+             "dur": "0.001s",
+             "fill": "Hold",
+             "targetElement": "94590067953568",
+             "title": "",
+             "attributeName": "Visibility",
+             "to": "visible"
+            },
+            {
+             "id": "94590068249072",
+             "nodeName": "TransitionFilter",
+             "dur": "0.5s",
+             "targetElement": "94590067953568",
+             "title": "",
+             "transitionType": "Fade",
+             "transitionSubType": "CrossFade"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "triggers": [
+  {
+   "hash": "id94590064942816",
+   "bounds": {
+    "x": 1417,
+    "y": 4724,
+    "width": 4725,
+    "height": 1890
+   }
+  }
+ ],
+ "docWidth": 19201,
+ "docHeight": 10801
+}
